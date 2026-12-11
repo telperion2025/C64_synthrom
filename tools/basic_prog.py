@@ -14,6 +14,8 @@ GOTO = 0x89
 END = 0x80
 IF = 0x8B
 THEN = 0xA7
+REM = 0x8F
+SYS = 0x9E
 FOR = 0x81
 NEXT = 0x82
 TO = 0xA4
@@ -51,6 +53,12 @@ class Interpreter(Runner):
             t0 = toks[0]
             if t0 == END:
                 break
+            if t0 == REM:
+                pc += 1
+                continue
+            if t0 == SYS:
+                pc += 1
+                continue
             if t0 == PRINT:
                 try:
                     out.append(fmt(evaluate(toks[1:], self.vars)))

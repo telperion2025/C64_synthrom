@@ -96,7 +96,21 @@ def test_basic_entry():
     with open(os.path.join(ROOT, "src/basic/basic.asm")) as f:
         text = f.read()
     assert re.search(r"\.org\s+\$A000", text)
-    assert re.search(r"^\s*jmp\s+basic_cold", text, re.MULTILINE)
+    assert re.search(r"\.word\s+basic_cold", text)
+    assert re.search(r"\.word\s+basic_warm", text)
+    assert re.search(r'\.text\s+"CBMBASIC"', text)
+    import subprocess
+    subprocess.run([sys.executable, "tools/asm6502.py", "src/basic/basic.asm",
+                    "-o", "/tmp/synth-basic-entry.bin"], cwd=ROOT, check=True)
+    img = open("/tmp/synth-basic-entry.bin", "rb").read()
+    cold = img[0] | (img[1] << 8)
+    warm = img[2] | (img[3] << 8)
+    assert 0xA000 <= cold < 0xC000 and 0xA000 <= warm < 0xC000
+    assert img[4:12] == b"CBMBASIC"
+    with open(os.path.join(ROOT, "src/kernal/kernal.asm")) as f:
+        ktext = f.read()
+    assert re.search(r"jmp\s+\(\$A000\)", ktext)
+    assert re.search(r"jmp\s+\(\$A002\)", ktext)
 
 
 def test_fp_package_labels():

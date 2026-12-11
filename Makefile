@@ -32,6 +32,7 @@ test: build-check
 	$(PY) tests/test_tod.py
 	$(PY) tests/test_kbd.py
 	$(PY) tests/test_vectors.py
+	$(PY) tests/test_boot.py
 	$(PY) tools/acceptance.py
 
 m0:

@@ -55,5 +55,30 @@ rso_delay:
     rts
 
 rs232_in:
+    lda RS232_ICR
+    and #RS232_FLAG
+    bne rsi_start
     lda #0
+    rts
+rsi_start:
+    lda #0
+    sta $02
+    ldx #8
+rsi_bit:
+    ldy #10
+rsi_delay:
+    dey
+    bne rsi_delay
+    lda RS232_ICR
+    and #RS232_FLAG
+    beq rsi_zero
+    sec
+    jmp rsi_rol
+rsi_zero:
+    clc
+rsi_rol:
+    ror $02
+    dex
+    bne rsi_bit
+    lda $02
     rts

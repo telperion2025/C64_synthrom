@@ -68,8 +68,21 @@ reset:
     sta $0318
     lda #>nmi_handler
     sta $0319
+    jsr do_restor
     jsr do_clr
+    ldy #0
+cart_loop:
+    lda $8004,y
+    cmp cart_sig,y
+    bne no_cart
+    iny
+    cpy #5
+    bne cart_loop
+    jmp ($8000)
+no_cart:
     jmp ($A000)
+cart_sig:
+    .text "CBM80"
 
 nmi_handler:
     rti
@@ -121,7 +134,10 @@ scn_col:
     lda $DC01
     ldy #0
 scn_row:
-    bit bitmask,y
+    lda bitmask,y
+    sta $02
+    lda $DC01
+    and $02
     beq scn_next
     txa
     asl a
@@ -172,6 +188,8 @@ do_chrout:
     beq do_del
     cmp #$13
     beq do_home
+    cmp #$93
+    beq do_home
     cmp #$20
     bcc chrout_done
     cmp #$60
@@ -183,14 +201,16 @@ chrout_chk40:
     cmp #$40
     bcc chrout_store
     sec
-    sbc #$3F
+    sbc #$40
 chrout_store:
+    sta $04
     ldy ROW
     lda linelo,y
     sta $02
     lda linehi,y
     sta $03
     ldy PNTR
+    lda $04
     sta ($02),y
     inc PNTR
     lda PNTR
@@ -335,12 +355,10 @@ do_rts:
     rts
 
 warm_start:
-    lda #<irq_main
-    sta $0314
-    lda #>irq_main
-    sta $0315
+    jsr do_restor
+    jsr do_ioinit
     jsr do_clr
-    jmp ($A000)
+    jmp ($A002)
 
 brk_handler:
     jmp irq_exit

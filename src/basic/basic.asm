@@ -11,7 +11,9 @@ KLPTRL = $08
 KLPTRH = $09
 
 .org $A000
-    jmp basic_cold
+    .word basic_cold
+    .word basic_warm
+    .text "CBMBASIC"
 
 basic_cold:
     ldx #0
@@ -33,6 +35,7 @@ banner_done:
     sta $33
     lda #$A0
     sta $34
+basic_warm:
 main_loop:
     jsr print_ready
     jsr read_line
@@ -114,7 +117,7 @@ pr_done:
 read_line:
     ldy #0
 rl_loop:
-    jsr $FFCC
+    jsr $FFE4
     beq rl_loop
     cmp #$0D
     beq rl_done

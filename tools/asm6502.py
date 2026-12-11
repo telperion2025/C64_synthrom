@@ -8,19 +8,41 @@ import os
 import re
 import sys
 
+IMP = {"impl": 0, "acc": 0}
+GRID = {
+    "lda": {"imm": 0xA9, "zp": 0xA5, "zpx": 0xB5, "abs": 0xAD, "abx": 0xBD, "aby": 0xB9, "izx": 0xA1, "izy": 0xB1},
+    "ldx": {"imm": 0xA2, "zp": 0xA6, "zpy": 0xB6, "abs": 0xAE, "aby": 0xBE},
+    "ldy": {"imm": 0xA0, "zp": 0xA4, "zpx": 0xB4, "abs": 0xAC, "abx": 0xBC},
+    "sta": {"zp": 0x85, "zpx": 0x95, "abs": 0x8D, "abx": 0x9D, "aby": 0x99, "izx": 0x81, "izy": 0x91},
+    "stx": {"zp": 0x86, "zpy": 0x96, "abs": 0x8E},
+    "sty": {"zp": 0x84, "zpx": 0x94, "abs": 0x8C},
+    "and": {"imm": 0x29, "zp": 0x25, "zpx": 0x35, "abs": 0x2D, "abx": 0x3D, "aby": 0x39, "izx": 0x21, "izy": 0x31},
+    "ora": {"imm": 0x09, "zp": 0x05, "zpx": 0x15, "abs": 0x0D, "abx": 0x1D, "aby": 0x19, "izx": 0x01, "izy": 0x11},
+    "eor": {"imm": 0x49, "zp": 0x45, "zpx": 0x55, "abs": 0x4D, "abx": 0x5D, "aby": 0x59, "izx": 0x41, "izy": 0x51},
+    "adc": {"imm": 0x69, "zp": 0x65, "zpx": 0x75, "abs": 0x6D, "abx": 0x7D, "aby": 0x79, "izx": 0x61, "izy": 0x71},
+    "sbc": {"imm": 0xE9, "zp": 0xE5, "zpx": 0xF5, "abs": 0xED, "abx": 0xFD, "aby": 0xF9, "izx": 0xE1, "izy": 0xF1},
+    "cmp": {"imm": 0xC9, "zp": 0xC5, "zpx": 0xD5, "abs": 0xCD, "abx": 0xDD, "aby": 0xD9, "izx": 0xC1, "izy": 0xD1},
+    "bit": {"zp": 0x24, "abs": 0x2C},
+    "cpx": {"imm": 0xE0, "zp": 0xE4, "abs": 0xEC},
+    "cpy": {"imm": 0xC0, "zp": 0xC4, "abs": 0xCC},
+    "inc": {"zp": 0xE6, "zpx": 0xF6, "abs": 0xEE, "abx": 0xFE},
+    "dec": {"zp": 0xC6, "zpx": 0xD6, "abs": 0xCE, "abx": 0xDE},
+    "asl": {"acc": 0x0A, "zp": 0x06, "zpx": 0x16, "abs": 0x0E, "abx": 0x1E},
+    "lsr": {"acc": 0x4A, "zp": 0x46, "zpx": 0x56, "abs": 0x4E, "abx": 0x5E},
+    "rol": {"acc": 0x2A, "zp": 0x26, "zpx": 0x36, "abs": 0x2E, "abx": 0x3E},
+    "ror": {"acc": 0x6A, "zp": 0x66, "zpx": 0x76, "abs": 0x6E, "abx": 0x7E},
+}
 OPS = {
-    "lda": 0xA9, "ldx": 0xA2, "ldy": 0xA0, "sta": 0x8D, "stx": 0x8E, "sty": 0x8C,
     "tax": 0xAA, "tay": 0xA8, "txa": 0x8A, "tya": 0x98, "tsx": 0xBA, "txs": 0x9A,
     "pha": 0x48, "pla": 0x68, "php": 0x08, "plp": 0x28,
-    "and": 0x29, "ora": 0x09, "eor": 0x49, "bit": 0x24,
-    "adc": 0x69, "sbc": 0xE9, "cmp": 0xC9, "cpx": 0xE0, "cpy": 0xC0,
-    "inc": 0xE6, "dec": 0xC6, "inx": 0xE8, "iny": 0xC8, "dex": 0xCA, "dey": 0x88,
-    "asl": 0x0A, "lsr": 0x4A, "rol": 0x2A, "ror": 0x6A,
+    "inx": 0xE8, "iny": 0xC8, "dex": 0xCA, "dey": 0x88,
     "jmp": 0x4C, "jsr": 0x20, "rts": 0x60, "rti": 0x40,
     "bcc": 0x90, "bcs": 0xB0, "beq": 0xF0, "bne": 0xD0, "bmi": 0x30, "bpl": 0x10,
     "bvc": 0x50, "bvs": 0x70, "clc": 0x18, "sec": 0x38, "cli": 0x58, "sei": 0x78,
     "clv": 0xB8, "cld": 0xD8, "sed": 0xF8, "nop": 0xEA,
 }
+OPS.update({op: modes["imm"] for op, modes in GRID.items() if "imm" in modes})
+OPS.update({op: modes["abs"] for op, modes in GRID.items() if "abs" in modes and "imm" not in modes})
 ZP_OPS = {"lda", "ldx", "ldy", "sta", "stx", "sty", "and", "ora", "eor", "bit",
           "adc", "sbc", "cmp", "cpx", "cpy", "inc", "dec", "asl", "lsr", "rol", "ror"}
 ACC_OPS = {"asl", "lsr", "rol", "ror"}
@@ -79,9 +101,9 @@ def classify(op, arg):
             return "izy"
         return "ind"
     if arg.endswith(",x"):
-        return "abx" if op == "jmp" else "zpx"
+        return "abx"
     if arg.endswith(",y"):
-        return "aby" if op == "jmp" else "zpy"
+        return "aby"
     return "abs"
 
 
@@ -178,7 +200,12 @@ def assemble(path):
             out += item[1].encode("ascii")
         else:
             op, arg, mode = item
-            out.append(0x6C if (op == "jmp" and mode == "ind") else OPS[op])
+            if op == "jmp" and mode == "ind":
+                out.append(0x6C)
+            elif op in GRID:
+                out.append(GRID[op][mode])
+            else:
+                out.append(OPS[op])
             if mode in ("impl", "acc"):
                 pass
             elif mode == "imm":
@@ -200,7 +227,10 @@ def assemble(path):
                     raise SyntaxError("branch out of range at $%04X" % addr)
                 out.append(off & 0xFF)
             else:
-                w = value(arg[1:arg.index(")")]) if mode == "ind" else value(arg)
+                a2 = arg[1:arg.index(")")] if mode == "ind" else arg
+                if a2.endswith(",x") or a2.endswith(",y"):
+                    a2 = a2[:-2]
+                w = value(a2)
                 out += bytes([w & 0xFF, (w >> 8) & 0xFF])
     if base is not None and len(out) < 8192:
         out.extend(b"\x00" * (8192 - len(out)))
