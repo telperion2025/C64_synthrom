@@ -144,6 +144,23 @@ class IecBus:
             return None
         return self.devices[self.talker[0]].next_byte()
 
+    def directory(self):
+        self.set_atn(True)
+        self.listen(8, 0)
+        for b in b'LOAD"$",8':
+            self.ciout(b)
+        self.set_atn(False)
+        self.unlisten()
+        self.talk(8, 0)
+        out = bytearray()
+        while True:
+            b = self.acptr()
+            if b is None:
+                break
+            out.append(b)
+        self.untalk()
+        return bytes(out).decode("ascii", "replace")
+
     def load_prg(self, name, mem, verify=False):
         disk = self.devices[8]
         self.set_atn(True)

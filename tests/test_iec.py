@@ -122,6 +122,21 @@ def test_verify_mismatch():
     assert ok is False
 
 
+def test_directory_via_bus():
+    bus, disk = make()
+    disk.files["DEMO"] = b"\x01\x08\x00\x00"
+    text = bus.directory()
+    assert '"GAME"' in text and '"DEMO"' in text
+
+
+def test_verify_match():
+    bus, disk = make()
+    mem = bytearray(65536)
+    bus.load_prg("GAME", mem)
+    addr, n, ok = bus.load_prg("GAME", mem, verify=True)
+    assert ok is True
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

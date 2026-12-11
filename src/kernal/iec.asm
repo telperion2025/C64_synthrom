@@ -185,6 +185,7 @@ do_clrchn:
     rts
 
 do_load:
+    sta $03
     lda FA
     cmp #8
     bne do_load_done
@@ -210,11 +211,21 @@ do_load_cmd_done:
 load_rx:
     jsr iec_acptr
     ldy #0
+    ldx $03
+    bne load_verify
     sta ($FB),y
+    jmp load_adv
+load_verify:
+    cmp ($FB),y
+    bne load_mismatch
+load_adv:
     inc $FB
     bne load_rx
     inc $FC
     jmp load_rx
+load_mismatch:
+    lda #$10
+    sta STATUS
 do_load_done:
     rts
 
