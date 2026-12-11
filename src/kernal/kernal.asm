@@ -60,6 +60,10 @@ reset:
     sta $0314
     lda #>irq_main
     sta $0315
+    lda #<brk_handler
+    sta $0316
+    lda #>brk_handler
+    sta $0317
     lda #<nmi_handler
     sta $0318
     lda #>nmi_handler
@@ -70,18 +74,30 @@ reset:
 nmi_handler:
     rti
 
-; hardware IRQ enters here via $FFFE: preserve A/X/Y, dispatch through $0314
-.org $EA31
+; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the
+; stacked status byte, dispatch through ($0316) for BRK or ($0314) for IRQ
+.org $FF48
 irq_entry:
     pha
     txa
     pha
     tya
     pha
+    tsx
+    lda $0104,x
+    and #$10
+    bne brk_dispatch
     jmp ($0314)
+brk_dispatch:
+    jmp ($0316)
+
+; NMI stub via ($0318)
+.org $FE43
+nmi_entry:
+    jmp ($0318)
 
 ; default IRQ handler at the standard chained address
-.org $EA81
+.org $EA31
 irq_main:
     jsr do_udtim
 irq_scan:
@@ -94,8 +110,15 @@ irq_scan:
     inc NDX
 irq_nokey:
     lda $DC0D
-    ply
-    plx
+    jmp irq_exit
+
+; standard exit: restore Y/X/A, RTI
+.org $EA81
+irq_exit:
+    pla
+    tay
+    pla
+    tax
     pla
     rti
 
@@ -329,7 +352,7 @@ do_iobase:
 .org $FF80
     .byte $03        ; KERNAL version byte, revision 3
 .org $FF81
-SCINIT: jmp do_scinit
+CINT:   jmp do_scinit
 IOINIT: jmp do_ioinit
 RAMTAS: jmp do_ramtas
 RESTOR: jmp do_restor
@@ -339,41 +362,42 @@ SECOND: rts
 TKSA:   rts
 MEMTOP: jmp do_memtop
 MEMBOT: jmp do_membot
-KEY:    jmp scnkey_impl
-SETNAM: jmp do_setnam
+SCNKEY: jmp scnkey_impl
+SETTMO: rts
+ACPTR:  jmp iec_acptr
+CIOUT:  jmp iec_ciout
+UNTLK:  jmp iec_untlk
+UNLSN:  jmp iec_unlsn
+LISTEN: jmp iec_listen
+TALK:   jmp iec_talk
+READST: jmp do_readst
 SETLFS: jmp do_setlfs
-OPEN:   jmp do_open
-CLOSE:  jmp do_close
-CHKIN:  jmp do_chkin
-CHKOUT: jmp do_chkout
-CLRCHN: jmp do_clrchn
-BASIN:  jmp do_getin
-BSOUT:  jmp do_chrout
-LOAD:   jmp do_load
-SAVE:   jmp do_save
+SETNAM: jmp do_setnam
+OPEN:   jmp ($031A)
+CLOSE:  jmp ($031C)
+CHKIN:  jmp ($031E)
+CHKOUT: jmp ($0320)
+CLRCHN: jmp ($0322)
+CHRIN:  jmp ($0324)
+CHROUT: jmp ($0326)
+LOAD:   jmp ($032E)
+SAVE:   jmp ($0330)
 SETTIM: jmp do_settim
 RDTIM:  jmp do_rdtim
-STOP:   jmp do_stop
-GETIN:  jmp do_getin
-CLALL:  jmp do_clall
+STOP:   jmp ($0328)
+GETIN:  jmp ($032A)
+CLALL:  jmp ($032C)
 UDTIM:  jmp do_udtim
 SCREEN: jmp do_screen
 PLOT:   rts
 IOBASE: jmp do_iobase
-SLOT_FFDE: rts
-CINT:   jmp do_scinit
 
-.include "iec.asm"
-.include "tape.asm"
-.include "clock.asm"
-
-; --- vectors ---
 brk_handler:
     pha
     pla
     rti
 
 .org $FFFA
-    .word nmi_handler
+    .word nmi_entry
     .word reset
     .word irq_entry

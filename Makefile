@@ -12,10 +12,13 @@ build: dirs
 setup:
 	git config core.hooksPath hooks
 
+build-check:
+	@if command -v $(VASM) >/dev/null 2>&1; then $(MAKE) build; else echo "vasm not found; skipping assemble check"; fi
+
 dirs:
 	mkdir -p src/kernal src/basic src/chargen build
 
-test:
+test: build-check
 	$(PY) tests/test_tools.py
 	$(PY) tests/test_kernal_layout.py
 	$(PY) tests/test_m2_data.py
