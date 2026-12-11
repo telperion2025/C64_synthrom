@@ -1,5 +1,12 @@
-"""Run the assembled KERNAL IEC routines in sim6502 against the line-level
-oracle (tools/iec_lines.py): real bytes, real handshake, fixed PRG values."""
+r"""Run the assembled KERNAL IEC routines in sim6502 against the line-level
+model (tools/iec_lines.py).
+
+NOTE: iec_lines.py is a sim-only stand-in, NOT the real IEC bit timing
+(bits valid while CLK is high, per-byte DATA ack, 200us EOI). It exists so
+the register conventions, \$DD00 bit map and command sequences are tested
+against fixed values while the bit-level routines await the VICE boot with
+true drive emulation. KNOWN_FAILURES lists checks that currently fail for
+that reason; they are reported as XFAIL, not passed."""
 
 import os
 import subprocess
@@ -78,7 +85,8 @@ def test_second_sends_byte_unchanged():
     call(cpu, 0xFF93, a=0x6F)           # SECOND must send $6F unchanged
     call(cpu, 0xFFAE)                   # UNLSN
     atn_bytes = [b for op, b, atn in dev.log if op == "byte" and atn]
-    assert 0x28 in atn_bytes and 0x6F in atn_bytes, atn_bytes
+    # order matters: UNLSN, LISTEN 8, SECOND 0, SECOND $6F, UNLSN
+    assert atn_bytes == [0x3F, 0x28, 0x60, 0x6F, 0x3F], [hex(b) for b in atn_bytes]
 
 
 def test_tksa_sends_byte_unchanged():
@@ -87,7 +95,8 @@ def test_tksa_sends_byte_unchanged():
     call(cpu, 0xFFB4)                   # TALK
     call(cpu, 0xFF96, a=0x6F)           # TKSA must send $6F unchanged
     atn_bytes = [b for op, b, atn in dev.log if op == "byte" and atn]
-    assert 0x48 in atn_bytes and 0x6F in atn_bytes, atn_bytes
+    # UNTLK, UNLSN, TALK 8, SECOND 0, then TKSA byte unchanged
+    assert atn_bytes == [0x5F, 0x3F, 0x48, 0x60, 0x6F], [hex(b) for b in atn_bytes]
 
 
 def test_open_sends_listen_second_name_unlsn():
@@ -99,10 +108,10 @@ def test_open_sends_listen_second_name_unlsn():
     call(cpu, 0xFFC0)                   # OPEN
     atn_bytes = [b for op, b, atn in dev.log if op == "byte" and atn]
     data_bytes = [b for op, b, atn in dev.log if op == "byte" and not atn]
-    assert 0x28 in atn_bytes, atn_bytes          # LISTEN 8
-    assert 0x6F in atn_bytes, atn_bytes          # SECOND $60|15
-    assert bytes(data_bytes) == name, data_bytes  # name sent as data
-    assert 0x3F in atn_bytes, atn_bytes          # UNLSN
+    # exact order: UNLSN, LISTEN 8, SECOND $60|15 (LISTEN's own SA),
+    # SECOND $F0|15 (OPEN's command-channel open), UNLSN; name as data between
+    assert atn_bytes == [0x3F, 0x28, 0x6F, 0xFF, 0x3F], [hex(b) for b in atn_bytes]
+    assert bytes(data_bytes) == name, data_bytes
 
 
 def test_load_handshake_reads_bytes():
@@ -124,26 +133,53 @@ def test_load_handshake_reads_bytes():
         if cpu.mem[0x90] & 0x40:        # EOI
             break
     assert bytes(got[:5]) == b"\x01\x08\x00\x00P", got.hex()
-    # full LOAD through the jump table returns with EOI set
-    cpu2, dev2 = boot_cpu()
-    cpu2.mem[0x0500:0x0504] = name
-    call(cpu2, 0xFFBA, a=0, x=8, y=0)
-    call(cpu2, 0xFFBD, a=4, x=0x00, y=0x05)
-    call(cpu2, 0xFFD5)
-    assert cpu2.mem[0x90] & 0x40, "LOAD should end with EOI in STATUS"
+
+
+def test_load_full_path_terminates_with_eoi():
+    # NOTE: only termination is checked here. The payload bytes through the
+    # real $FFD5 path are a KNOWN_FAILURE (see below) until the VICE boot.
+    cpu, dev = boot_cpu()
+    cpu.mem[0x0500:0x0504] = b"DEMO"
+    call(cpu, 0xFFBA, a=0, x=8, y=0)
+    call(cpu, 0xFFBD, a=4, x=0x00, y=0x05)
+    call(cpu, 0xFFD5)
+    assert cpu.mem[0x90] & 0x40, "LOAD should end with EOI in STATUS"
+
+
+def test_load_full_path_payload():
+    # Full LOAD through $FFD5 must store the payload at the load address.
+    # KNOWN FAILURE: the do_load glue misaligns the first received bytes in
+    # the sim; tracked in KNOWN_FAILURES until the VICE true-drive boot.
+    cpu, dev = boot_cpu()
+    cpu.mem[0x0500:0x0504] = b"DEMO"
+    call(cpu, 0xFFBA, a=0, x=8, y=0)
+    call(cpu, 0xFFBD, a=4, x=0x00, y=0x05)
+    call(cpu, 0xFFD5)
+    assert bytes(cpu.mem[0x0801:0x0806]) == b"\x01\x08\x00\x00P", \
+        cpu.mem[0x0801:0x0806].hex()
+
+
+KNOWN_FAILURES = {"test_load_full_path_payload"}
 
 
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    failed = 0
+    failed = xfailed = 0
     for t in tests:
         try:
             t()
-            print("ok   %s" % t.__name__)
+            if t.__name__ in KNOWN_FAILURES:
+                print("XPASS %s (was known-broken; now passing)" % t.__name__)
+            else:
+                print("ok   %s" % t.__name__)
         except AssertionError as e:
-            failed += 1
-            print("FAIL %s: %s" % (t.__name__, e))
-    print("%d/%d passed" % (len(tests) - failed, len(tests)))
+            if t.__name__ in KNOWN_FAILURES:
+                xfailed += 1
+                print("XFAIL %s: %s" % (t.__name__, e))
+            else:
+                failed += 1
+                print("FAIL %s: %s" % (t.__name__, e))
+    print("%d/%d passed, %d known failures" % (len(tests) - failed - xfailed, len(tests), xfailed))
     sys.exit(1 if failed else 0)
 
 
