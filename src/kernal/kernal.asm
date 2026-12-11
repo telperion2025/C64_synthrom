@@ -16,6 +16,9 @@ RVS    = $C7        ; reverse-on flag
 QTSW   = $D4
 INSRT  = $D8
 COLOR  = $0286      ; current text colour
+MODE   = $0291      ; bit 7 set: SHIFT+C= may not switch the character set
+LSTSHF = $028E      ; SHFLAG on the previous scan
+CTL_LAST = 15       ; last index in ctl_codes
 XMAX   = $0289      ; keyboard buffer size
 STATUS = $90
 
@@ -89,6 +92,28 @@ keytab_shift:
     .byte $DB,$D0,$CC,$DD,$3E,$5B,$BA,$3C
     .byte $A9,$C0,$5D,$93,$00,$3D,$DE,$3F
     .byte $21,$5F,$00,$22,$A0,$00,$D1,$83
+; the same positions with C= held: the left-hand graphic on each key cap
+; ($A0-$BF), colours 9-16 on 1-8 (User's Guide)
+keytab_cbm:
+    .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91
+    .byte $96,$B3,$B0,$97,$AD,$AE,$B1,$00
+    .byte $98,$B2,$AC,$99,$BC,$BB,$A3,$BD
+    .byte $9A,$B7,$A5,$9B,$BF,$B4,$B8,$BE
+    .byte $29,$A2,$B5,$30,$A7,$A1,$B9,$AA
+    .byte $A6,$AF,$B6,$DC,$3E,$5B,$A4,$3C
+    .byte $A8,$DF,$5D,$93,$00,$3D,$DE,$3F
+    .byte $81,$5F,$00,$95,$A0,$00,$AB,$83
+; with CTRL held: colours 1-8 on 1-8, RVS ON/OFF on 9/0, letters give
+; control codes $01-$1A; 0 = nothing
+keytab_ctrl:
+    .byte $00,$00,$00,$00,$00,$00,$00,$00
+    .byte $1C,$17,$01,$9F,$1A,$13,$05,$00
+    .byte $9C,$12,$04,$1E,$03,$06,$14,$18
+    .byte $1F,$19,$07,$9E,$02,$08,$15,$16
+    .byte $12,$09,$0A,$92,$0D,$0B,$0F,$0E
+    .byte $00,$10,$0C,$00,$00,$1B,$00,$00
+    .byte $1C,$00,$1D,$00,$00,$1F,$1E,$00
+    .byte $90,$00,$00,$05,$00,$00,$11,$00
 
 ; SCNKEY: scan the whole matrix; on a newly pressed key put its PETSCII code
 ; in the keyboard buffer ($0277, count in $C6, at most XMAX $0289 keys).
@@ -143,6 +168,18 @@ scn_next:
     bne scn_col
     lda #$7F
     sta $DC00
+    lda SHFLAG              ; SHIFT + C= pressed together: switch the
+    cmp LSTSHF              ; character set, unless locked by CHR$(8)
+    beq scn_keys
+    sta LSTSHF
+    cmp #3
+    bne scn_keys
+    bit MODE
+    bmi scn_keys
+    lda $D018
+    eor #$02
+    sta $D018
+scn_keys:
     ldy SFDX
     cpy LSTX
     beq scn_none            ; same key still down (or still none)
@@ -150,6 +187,16 @@ scn_next:
     cpy #64
     beq scn_none
     lda SHFLAG
+    cmp #4
+    bcc scn_not_ctrl
+    lda keytab_ctrl,y
+    jmp scn_have
+scn_not_ctrl:
+    cmp #2
+    bcc scn_not_cbm
+    lda keytab_cbm,y
+    jmp scn_have
+scn_not_cbm:
     lsr a
     bcc scn_plain
     lda keytab_shift,y
@@ -225,9 +272,40 @@ scr_chrout:
 
 chrout_screen:
     cmp #$0D
-    beq ch_cr
+    beq ch_cr_far
     cmp #$8D
-    beq ch_cr
+    bne ch_not_cr
+ch_cr_far:
+    jmp ch_cr
+ch_not_cr:
+    ldx QTSW                ; quote mode or pending inserts: control codes
+    bne ch_quoted           ; are shown as reversed characters
+    ldx INSRT
+    beq ch_live
+; quote mode / insert mode: $00-$1F show as reversed screen codes $80-$9F,
+; $80-$9F as reversed $C0-$DF (PETSCII code minus $40). DEL still deletes
+; in quote mode, but not while inserts are pending.
+ch_quoted:
+    cmp #$14
+    bne ch_q_ctl
+    ldx INSRT
+    beq ch_live
+ch_q_ctl:
+    cmp #$20
+    bcc ch_q_low
+    cmp #$80
+    bcc ch_q_print
+    cmp #$A0
+    bcs ch_q_print
+    and #$7F
+    ora #$C0                ; $80-$9F -> $C0-$DF
+    jmp ch_store
+ch_q_low:
+    ora #$80
+    jmp ch_store
+ch_q_print:
+    jmp ch_printable
+ch_live:
     ldx #15
 ch_colour_find:
     cmp colour_codes,x
@@ -238,18 +316,32 @@ ch_colour_find:
 ch_colour_next:
     dex
     bpl ch_colour_find
-    ldx #9
+    ldx #CTL_LAST
 ch_ctl_find:
     cmp ctl_codes,x
-    beq ch_ctl_go
+    bne ch_ctl_next
+    jmp ch_ctl_go
+ch_ctl_next:
     dex
     bpl ch_ctl_find
+    bmi ch_printable        ; always (X wrapped to $FF)
+ch_ret_near:
+    rts
+ch_printable:
     cmp #$20
-    bcc ch_ret
+    bcc ch_ret_near
+    cmp #$22
+    bne ch_not_quote
+    pha
+    lda QTSW
+    eor #1
+    sta QTSW
+    pla
+ch_not_quote:
     cmp #$80
     bcc ch_low
     cmp #$A0
-    bcc ch_ret              ; other $80-$9F control codes: ignored
+    bcc ch_ret_near         ; other $80-$9F control codes: ignored
     cmp #$FF
     beq ch_pi
     cmp #$C0
@@ -276,6 +368,10 @@ ch_put:
     beq ch_store
     ora #$80
 ch_store:
+    ldx INSRT
+    beq ch_store2
+    dec INSRT
+ch_store2:
     pha
     jsr set_line_ptrs
     pla
@@ -376,6 +472,55 @@ ch_del_end:
     sta (PNT),y
     rts
 
+ch_lower:
+    lda $D018
+    ora #$02
+    sta $D018
+    rts
+ch_upper:
+    lda $D018
+    and #$FD
+    sta $D018
+    rts
+ch_lock:
+    lda #$80
+    sta MODE
+    rts
+ch_unlock:
+    lda #0
+    sta MODE
+    rts
+; INST: open a space at the cursor by pushing the rest of the line right
+; (nothing happens when the last column is in use); the next character
+; typed fills it, and control codes show reversed meanwhile.
+ch_insert:
+    jsr set_line_ptrs
+    ldy #39
+    lda (PNT),y
+    cmp #$20
+    bne ch_ins_done
+ch_ins_loop:
+    cpy PNTR
+    beq ch_ins_gap
+    bcc ch_ins_done
+    dey
+    lda (USER),y            ; colour of the cell to the left, kept on the stack
+    pha
+    lda (PNT),y
+    iny
+    sta (PNT),y
+    pla
+    sta (USER),y
+    dey
+    jmp ch_ins_loop
+ch_ins_gap:
+    lda #$20
+    sta (PNT),y
+    lda COLOR
+    sta (USER),y
+    inc INSRT
+ch_ins_done:
+    rts
 ; PNT ($D1) and USER ($F3) point at the cursor row's screen and colour line
 set_line_ptrs:
     ldx ROW
@@ -437,9 +582,11 @@ su_blank:
 ; editor control codes and their handlers
 ctl_codes:
     .byte $14,$13,$93,$12,$92,$1D,$9D,$11,$91,$0D
+    .byte $0E,$8E,$08,$09,$94,$8D
 ctl_addr:
     .word ch_del, ch_home, ch_clear, ch_rvs_on, ch_rvs_off
     .word ch_right, ch_left, ch_down, ch_up, ch_cr
+    .word ch_lower, ch_upper, ch_lock, ch_unlock, ch_insert, ch_cr
 
 ; PETSCII colour codes and the VIC colour each selects (PRG colour table)
 colour_codes:

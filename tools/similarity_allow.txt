@@ -2,6 +2,8 @@
 # <image> <label> <reason>. A run must lie entirely inside the label's span.
 synth-kernal.bin keytab        keyboard matrix -> PETSCII: hardware wiring and PETSCII are facts (PRG)
 synth-kernal.bin keytab_shift  same matrix with SHIFT: fixed by PETSCII (PRG)
+synth-kernal.bin keytab_cbm    same matrix with C=: the key-cap graphics and colours, fixed by PETSCII (User's Guide)
+synth-kernal.bin keytab_ctrl   same matrix with CTRL: colour, RVS and control codes, fixed by PETSCII (User's Guide)
 synth-kernal.bin linelo        low bytes of $0400 + 40*row: arithmetic, no choice
 synth-kernal.bin colour_codes  PETSCII colour codes in VIC colour order 0-15 (PRG)
 synth-kernal.bin OPEN..GETIN   jump table $FFC0-: JMP ($031A)...($0326) is the documented vectored contract

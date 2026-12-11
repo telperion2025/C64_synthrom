@@ -258,9 +258,13 @@ class Vice:
             keys = ["space", "BackSpace"] + list(keys)
             self._kbd_warm = True
         for k in keys:
-            subprocess.run(["xdotool", "keydown", k], env=self.env)
-            time.sleep(hold_s)
-            subprocess.run(["xdotool", "keyup", k], env=self.env)
+            # "Control_L+k": hold the keys together (a modifier chord)
+            parts = k.split("+") if len(k) > 1 and "+" in k else [k]
+            for p in parts:
+                subprocess.run(["xdotool", "keydown", p], env=self.env)
+                time.sleep(hold_s)
+            for p in reversed(parts):
+                subprocess.run(["xdotool", "keyup", p], env=self.env)
             time.sleep(gap_s)
         time.sleep(0.5)
 
@@ -675,6 +679,21 @@ def _font_case(set_no):
 FONT_CASES = [(_font_case(1), font_args), (_font_case(2), font_args)]
 
 
+def case_keyboard_cbm_ctrl_keys(v):
+    """C= and CTRL through VICE's keyboard (host Tab = C=, Control_L = CTRL
+    in VICE 3.7.1's default keymap, as observed): C=+K types the left half block (screen $61),
+    CTRL+9 turns reverse on, SHIFT+C= switches the character set."""
+    v.press_keys(["Tab+k", "Control_L+9", "a"])
+    raw = v.mem(0x0400, 0x07E7)
+    row = v.mem(0x00D6, 0x00D6)[0]
+    line = list(raw[row * 40:row * 40 + 40])
+    assert line[:2] == [0x61, 0x81], "cursor line: %s" % " ".join("%02X" % b for b in line[:8])
+    before = v.mem(0xD018, 0xD018)[0]
+    v.press_keys(["Shift_L+Tab"])
+    after = v.mem(0xD018, 0xD018)[0]
+    assert before ^ after == 0x02, "$D018 %02X -> %02X" % (before, after)
+
+
 ACCEPTANCE = os.path.join(ROOT, "tests", "acceptance")
 
 
@@ -732,6 +751,7 @@ CASES = [
     case_screen_scrolls,
     case_screen_is_40_columns,
     case_keyboard_matrix,
+    case_keyboard_cbm_ctrl_keys,
 ] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory
