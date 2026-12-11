@@ -8,6 +8,7 @@ all: dirs
 build: dirs
 	$(VASM) src/kernal/kernal.asm -o build/synth-kernal.bin --labels build/synth-kernal.lbl
 	$(VASM) src/basic/basic.asm -o build/synth-basic.bin --labels build/synth-basic.lbl
+	$(PY) tools/mkchargen.py src/chargen/font.txt -o build/synth-chargen.bin --labels build/synth-chargen.lbl
 
 setup:
 	git config core.hooksPath hooks
@@ -28,6 +29,7 @@ test: build-check
 	$(PY) tests/test_basic_prog.py
 	$(PY) tests/test_fp_funcs.py
 	$(PY) tests/test_iec.py
+	$(PY) tests/test_chargen.py
 	$(PY) tests/test_tape.py
 	$(PY) tests/test_tod.py
 	$(PY) tests/test_kbd.py
@@ -49,6 +51,7 @@ ORACLE ?= roms-oracle
 similarity: build
 	$(PY) tools/similarity_scan.py build/synth-kernal.bin --refdir $(ORACLE) --labels build/synth-kernal.lbl
 	$(PY) tools/similarity_scan.py build/synth-basic.bin --refdir $(ORACLE) --labels build/synth-basic.lbl
+	$(PY) tools/similarity_scan.py build/synth-chargen.bin --refdir $(ORACLE) --labels build/synth-chargen.lbl
 
 m0:
 	$(PY) tools/contract_probe.py --help
