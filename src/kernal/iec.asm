@@ -35,22 +35,21 @@ iec_clear_atn:
     pla
     rts
 
-iec_talk:
-    jsr iec_untlk
-    jsr iec_unlsn
-    lda FA
-    ora #$40
-    jsr iec_send_atn_byte
-    lda SA
-    ora #$60
+; LISTEN: A = device number, sends $20|A under ATN. Secondary address is
+; sent separately by the caller via SECOND.
+iec_listen:
+    ora #$20
     jsr iec_send_atn_byte
     rts
 
-iec_listen:
-    jsr iec_unlsn
-    lda FA
-    ora #$20
+; TALK: A = device number, sends $40|A under ATN. Secondary via TKSA.
+iec_talk:
+    ora #$40
     jsr iec_send_atn_byte
+    rts
+
+; internal helper: send $60|SA (listen-side secondary) under ATN
+iec_secondary:
     lda SA
     ora #$60
     jsr iec_send_atn_byte
@@ -211,6 +210,7 @@ do_open:
 do_open_disk:
     cmp #8
     bne do_open_done
+    lda FA
     jsr iec_listen
     lda SA
     ora #$F0
@@ -277,7 +277,9 @@ do_load:
     lda FA
     cmp #8
     bne do_load_done
+    lda FA
     jsr iec_listen
+    jsr iec_secondary
     lda #'L' & $7F
     jsr iec_ciout
     lda FNLEN
@@ -291,7 +293,11 @@ load_loop:
     bne load_loop
 do_load_cmd_done:
     jsr iec_unlsn
+    lda FA
     jsr iec_talk
+    lda SA
+    ora #$E0
+    jsr iec_send_atn_byte
     jsr iec_acptr
     sta $FB
     jsr iec_acptr
@@ -330,6 +336,7 @@ do_save:
     cmp #8
     bne do_save_done
     jsr iec_listen
+    jsr iec_secondary
     lda #'S' & $7F
     jsr iec_ciout
     lda FNLEN
