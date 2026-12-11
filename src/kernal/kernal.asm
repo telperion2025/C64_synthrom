@@ -189,73 +189,261 @@ getin_shift:
     rts
 getin_empty:
     lda #0
+    clc
     rts
 
+; start of each screen line at $0400 + 40 * row (the high bytes were wrong
+; from row 7 on, so row 7 landed on row 0 column 24)
 linelo:
     .byte $00,$28,$50,$78,$A0,$C8,$F0,$18,$40,$68
     .byte $90,$B8,$E0,$08,$30,$58,$80,$A8,$D0,$F8
     .byte $20,$48,$70,$98,$C0
 linehi:
-    .byte $04,$04,$04,$04,$04,$04,$04,$04,$04,$04
-    .byte $05,$05,$05,$05,$05,$05,$05,$05,$05,$05
-    .byte $06,$06,$06,$06,$06
+    .byte $04,$04,$04,$04,$04,$04,$04,$05,$05,$05
+    .byte $05,$05,$05,$06,$06,$06,$06,$06,$06,$06
+    .byte $07,$07,$07,$07,$07
 
+; CHROUT to the screen. Preserves A, X and Y (documented: no registers
+; affected) and uses only the screen editor's own zero page, so callers'
+; zero page (BASIC uses $02-$0A, $14/$15) is never touched.
 do_chrout:
+    sta DATA
+    pha
+    txa
+    pha
+    tya
+    pha
+    lda DATA
+    jsr chrout_screen
+    pla
+    tay
+    pla
+    tax
+    pla
+    clc
+    rts
+
+chrout_screen:
     cmp #$0D
-    beq do_cr
-    cmp #$14
-    beq do_del
-    cmp #$13
-    beq do_home
-    cmp #$93
-    beq do_home
+    beq ch_cr
+    cmp #$8D
+    beq ch_cr
+    ldx #15
+ch_colour_find:
+    cmp colour_codes,x
+    bne ch_colour_next
+    lda colour_values,x
+    sta COLOR
+    rts
+ch_colour_next:
+    dex
+    bpl ch_colour_find
+    ldx #9
+ch_ctl_find:
+    cmp ctl_codes,x
+    beq ch_ctl_go
+    dex
+    bpl ch_ctl_find
     cmp #$20
-    bcc chrout_done
-    cmp #$60
-    bcc chrout_chk40
-    sec
-    sbc #$1F
-    jmp chrout_store
-chrout_chk40:
+    bcc ch_ret
+    cmp #$80
+    bcc ch_low
+    cmp #$A0
+    bcc ch_ret              ; other $80-$9F control codes: ignored
+    cmp #$FF
+    beq ch_pi
+    cmp #$C0
+    bcs ch_c0
+    sbc #$3F                ; $A0-$BF -> $60-$7F (carry clear: subtract $40)
+    jmp ch_put
+ch_c0:
+    and #$7F                ; $C0-$FE -> $40-$7E
+    jmp ch_put
+ch_pi:
+    lda #$5E
+    jmp ch_put
+ch_low:
     cmp #$40
-    bcc chrout_store
-    sec
-    sbc #$40
-chrout_store:
-    sta $04
-    ldy ROW
-    lda linelo,y
-    sta $02
-    lda linehi,y
-    sta $03
+    bcc ch_put              ; $20-$3F unchanged
+    cmp #$60
+    bcs ch_60
+    and #$3F                ; $40-$5F -> $00-$1F
+    jmp ch_put
+ch_60:
+    and #$5F                ; $60-$7F -> $40-$5F
+ch_put:
+    ldx RVS
+    beq ch_store
+    ora #$80
+ch_store:
+    pha
+    jsr set_line_ptrs
+    pla
     ldy PNTR
-    lda $04
-    sta ($02),y
+    sta (PNT),y
+    lda COLOR
+    sta (USER),y
+ch_right:
     inc PNTR
     lda PNTR
     cmp #40
-    bcc chrout_done
-do_cr:
+    bcc ch_ret
+ch_wrap:
     lda #0
     sta PNTR
+    jmp ch_down
+ch_cr:
+    lda #0
+    sta PNTR
+    sta RVS
+    sta QTSW
+    sta INSRT
+ch_down:
     inc ROW
     lda ROW
     cmp #25
-    bcc chrout_done
+    bcc ch_ret
     lda #24
     sta ROW
-    jmp chrout_done
-do_del:
+    jmp scroll_up
+ch_ret:
+    rts
+ch_ctl_go:
+    txa
+    asl a
+    tax
+    lda ctl_addr,x
+    sta SCRTMP
+    lda ctl_addr+1,x
+    sta SCRTMP+1
+    jmp (SCRTMP)
+ch_rvs_on:
+    lda #1
+    sta RVS
+    rts
+ch_rvs_off:
+    lda #0
+    sta RVS
+    rts
+ch_left:
     lda PNTR
-    beq chrout_done
+    beq ch_left_wrap
     dec PNTR
-    jmp chrout_done
-do_home:
+    rts
+ch_left_wrap:
+    lda ROW
+    beq ch_ret
+    lda #39
+    sta PNTR
+ch_up:
+    lda ROW
+    beq ch_ret
+    dec ROW
+    rts
+ch_clear:
+    jmp do_clr
+ch_home:
     lda #0
     sta PNTR
     sta ROW
-chrout_done:
     rts
+; DEL: step back and pull the rest of the line one place left
+ch_del:
+    lda PNTR
+    beq ch_ret
+    dec PNTR
+    jsr set_line_ptrs
+    ldy PNTR
+ch_del_loop:
+    cpy #39
+    bcs ch_del_end
+    iny
+    lda (PNT),y
+    dey
+    sta (PNT),y
+    iny
+    lda (USER),y
+    dey
+    sta (USER),y
+    iny
+    bne ch_del_loop
+ch_del_end:
+    lda #$20
+    sta (PNT),y
+    rts
+
+; PNT ($D1) and USER ($F3) point at the cursor row's screen and colour line
+set_line_ptrs:
+    ldx ROW
+    lda linelo,x
+    sta PNT
+    sta USER
+    lda linehi,x
+    sta PNT+1
+    clc
+    adc #$D4                ; $04xx -> $D8xx
+    sta USER+1
+    rts
+
+; scroll the screen and colour RAM up one line; blank the bottom line
+scroll_up:
+    ldx #0
+su_row:
+    lda linelo,x
+    sta PNT
+    sta USER
+    lda linehi,x
+    sta PNT+1
+    clc
+    adc #$D4
+    sta USER+1
+    lda linelo+1,x
+    sta SCRTMP
+    lda linehi+1,x
+    sta SCRTMP+1
+    ldy #39
+su_scr:
+    lda (SCRTMP),y
+    sta (PNT),y
+    dey
+    bpl su_scr
+    lda SCRTMP+1
+    clc
+    adc #$D4
+    sta SCRTMP+1
+    ldy #39
+su_col:
+    lda (SCRTMP),y
+    sta (USER),y
+    dey
+    bpl su_col
+    inx
+    cpx #24
+    bne su_row
+    ldy #39
+su_blank:
+    lda #$20
+    sta $07C0,y
+    lda COLOR
+    sta $DBC0,y
+    dey
+    bpl su_blank
+    rts
+
+; editor control codes and their handlers
+ctl_codes:
+    .byte $14,$13,$93,$12,$92,$1D,$9D,$11,$91,$0D
+ctl_addr:
+    .word ch_del, ch_home, ch_clear, ch_rvs_on, ch_rvs_off
+    .word ch_right, ch_left, ch_down, ch_up, ch_cr
+
+; PETSCII colour codes and the VIC colour each selects (PRG colour table)
+colour_codes:
+    .byte $90,$05,$1C,$9F,$9C,$1E,$1F,$9E
+    .byte $81,$95,$96,$97,$98,$99,$9A,$9B
+colour_values:
+    .byte $00,$01,$02,$03,$04,$05,$06,$07
+    .byte $08,$09,$0A,$0B,$0C,$0D,$0E,$0F
 
 do_clr:
     lda #$20
@@ -264,20 +452,24 @@ clr_loop:
     sta $0400,x
     sta $0500,x
     sta $0600,x
-    sta $0700,x
+    sta $06E8,x
     dex
     bne clr_loop
-    lda #$0E
+    lda COLOR
     ldx #0
 clr_col:
     sta $D800,x
     sta $D900,x
     sta $DA00,x
-    sta $DB00,x
+    sta $DAE8,x
     dex
     bne clr_col
+    lda #0
+    sta PNTR
+    sta ROW
     rts
 
+; CINT: VIC-II to the text screen at $0400, editor state, clear screen
 do_scinit:
     lda #$1B
     sta $D011
