@@ -82,6 +82,7 @@ ml_lnsp:
 ml_lnsp_done:
     jsr tokenize_line
     jsr insert_line
+    jsr relink
     jmp main_loop
 ml_cmd:
     jsr tokenize_line
@@ -1336,6 +1337,52 @@ fl_next:
 fl_done:
     rts
 
+; Rebuild every line link from the line contents (BASIC V2 relinks after
+; each edit). Inserting a line in the middle moved the later lines but left
+; their links pointing at the old offsets, so LIST and RUN looped.
+relink:
+    lda $2B
+    sta $FB
+    lda $2C
+    sta $FC
+lk_line:
+    ldy #0
+    lda ($FB),y
+    iny
+    ora ($FB),y
+    beq lk_done             ; 0,0: end of program
+    ldy #4
+lk_scan:
+    lda ($FB),y
+    beq lk_end
+    iny
+    bne lk_scan
+lk_end:
+    iny                     ; Y = length of this line
+    tya
+    clc
+    adc $FB
+    sta $0E
+    lda $FC
+    adc #0
+    sta $0F                 ; $0E/$0F = next line
+    sec
+    lda $0E
+    sbc $2B
+    ldy #0
+    sta ($FB),y             ; link = offset of the next line from TXTTAB
+    lda $0F
+    sbc $2C
+    iny
+    sta ($FB),y
+    lda $0E
+    sta $FB
+    lda $0F
+    sta $FC
+    jmp lk_line
+lk_done:
+    rts
+
 off_to_abs:
     lda $2B
     clc
@@ -1467,6 +1514,10 @@ il_insert:
     clc
     adc #5
     sta $04
+    lda $2D                 ; remember the end of the program: the move
+    sta $22                 ; loop below walks $2D down to the insert point
+    lda $2E
+    sta $23
     lda $2D
     bne il_s0
     dec $2E
@@ -1501,11 +1552,11 @@ il_d2:
     dec $0E
     jmp il_up
 il_up_done:
-    lda $2D
-    clc
-    adc $04
+    lda $22                 ; new end = old end + line length (it was
+    clc                     ; computed from the walked-down pointer, which
+    adc $04                 ; only worked when RAM above the program was 0)
     sta $2D
-    lda $2E
+    lda $23
     adc #0
     sta $2E
     jsr off_to_abs

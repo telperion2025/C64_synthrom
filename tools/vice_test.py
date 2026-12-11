@@ -543,6 +543,22 @@ def case_multiply_and_line_numbers(v):
     assert i >= 0 and s[i + 1].strip() == "100 PRINT 1", "\n".join(s)
 
 
+def case_insert_line_between(v):
+    """RAM above the program is not zero in VICE: entering lines out of
+    order must keep the end marker and the links right."""
+    for line in ('10 PRINT "HELLO"\r', "30 PRINT 3\r", "20 PRINT 2\r", "LIST\r"):
+        v.type_keys(line)
+    s = v.screen()
+    i = _find(s, "LIST")
+    got = [x.strip() for x in s[i + 1:i + 5]]
+    assert got == ['10 PRINT "HELLO"', "20 PRINT 2", "30 PRINT 3", "READY."], "\n".join(s)
+    v.type_keys("RUN\r")
+    s = v.screen()
+    i = _find(s, "RUN")
+    got = [x.strip() for x in s[i + 1:i + 5]]
+    assert got == ["HELLO", "2", "3", "READY."], "\n".join(s)
+
+
 def case_screen_scrolls(v):
     for n in range(14):
         v.type_keys("PRINT %d\r" % (n + 1), run_s=0.6)
@@ -598,6 +614,7 @@ CASES = [
     case_print_expression,
     case_program_list_run,
     case_multiply_and_line_numbers,
+    case_insert_line_between,
     case_screen_scrolls,
     case_screen_is_40_columns,
     case_keyboard_matrix,
