@@ -62,18 +62,25 @@ ml_cmd:
     jsr tokenize_line
     lda $0300
     cmp #$9B
-    beq do_list
+    bne ml_n1
+    jmp do_list
+ml_n1:
     cmp #$99
-    beq do_print
+    bne ml_n2
+    jmp do_print
+ml_n2:
     cmp #$88
     bne ml_check_run
     ldx #1
     jmp do_let
 ml_check_run:
     cmp #$8A
-    beq do_run
+    bne ml_n3
+    jmp do_run
+ml_n3:
     cmp #$85
-    beq do_input
+    bne ml_err
+    jmp do_input
 ml_bare:
     lda $0300
     cmp #$41
@@ -922,7 +929,9 @@ run_walk:
     sta $07
     lda $06
     ora $07
-    beq run_done
+    bne oor1
+    jmp run_done
+oor1:
     ldy #4
     ldx #0
 run_copy:
@@ -942,17 +951,29 @@ run_have:
     cmp #$8B
     beq run_if
     cmp #$81
-    beq run_for
+    bne oor2
+    jmp run_for
+oor2:
     cmp #$82
-    beq run_next_cmd
+    bne oor3
+    jmp run_next_cmd
+oor3:
     cmp #$8D
-    beq run_gosub
+    bne oor4
+    jmp run_gosub
+oor4:
     cmp #$8E
-    beq run_return
+    bne oor5
+    jmp run_return
+oor5:
     cmp #$85
-    beq run_input
+    bne oor6
+    jmp run_input
+oor6:
     cmp #$80
-    beq run_done
+    bne oor7
+    jmp run_done
+oor7:
     cmp #$88
     bne run_bare
     ldx #1
@@ -1292,7 +1313,9 @@ il_walk:
     sta $09
     lda $08
     ora $09
-    beq il_insert
+    bne oor8
+    jmp il_insert
+oor8:
     ldy #2
     lda ($FB),y
     sta $0C
@@ -1301,11 +1324,15 @@ il_walk:
     sta $0D
     lda LNHI
     cmp $0D
-    bcc il_insert
+    bcs oor9
+    jmp il_insert
+oor9:
     bne il_next
     lda LNLO
     cmp $0C
-    bcc il_insert
+    bcs oor10
+    jmp il_insert
+oor10:
     beq il_replace
 il_next:
     lda PTRL

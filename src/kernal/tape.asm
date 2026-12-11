@@ -5,6 +5,8 @@ TAPE_BUF = $033C
 MOTOR_BIT = $20
 WRITE_BIT = $08
 READ_BIT  = $10
+SHORT = 0
+LONG  = 1
 
 tape_motor_on:
     lda $01

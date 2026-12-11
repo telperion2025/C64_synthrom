@@ -115,6 +115,21 @@ def test_m45_labels():
         assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
 
 
+def test_assembled_images():
+    import subprocess
+    subprocess.run([sys.executable, "tools/asm6502.py", "src/kernal/kernal.asm",
+                    "-o", "/tmp/synth-kernal.bin"], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "tools/asm6502.py", "src/basic/basic.asm",
+                    "-o", "/tmp/synth-basic.bin"], cwd=ROOT, check=True)
+    k = open("/tmp/synth-kernal.bin", "rb").read()
+    b = open("/tmp/synth-basic.bin", "rb").read()
+    assert len(k) == 8192 and len(b) == 8192
+    assert k[0xFF80 - 0xE000] == 0x03
+    for i, (_, addr) in enumerate(JUMP_TABLE):
+        assert k[addr - 0xE000] in (0x4C, 0x6C, 0x60), "bad opcode at $%04X" % addr
+    assert k[0xFFD2 - 0xE000:0xFFD2 - 0xE000 + 3] == bytes([0x6C, 0x26, 0x03])
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

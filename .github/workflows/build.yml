@@ -10,23 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build vasm (fails the job if unavailable)
-        run: |
-          set -e
-          if curl -fsSL https://www.sunshine2k.de/coding/download/vasm.tar.gz -o vasm.tar.gz; then
-            tar xzf vasm.tar.gz
-            cd vasm
-          else
-            echo "sunshine2k tarball unavailable; falling back to git mirror"
-            cd "$GITHUB_WORKSPACE"
-            git clone --depth 1 https://github.com/vasm/vasm.git vasm
-            cd vasm
-          fi
-          make -f makefile CPU=6502 SYNTAX=oldstyle
-          cp vasm6502_oldstyle "$GITHUB_WORKSPACE/vasm6502_oldstyle"
-          cd "$GITHUB_WORKSPACE"
-          test -x ./vasm6502_oldstyle
-      - name: Assemble ROM images
-        run: make build VASM=./vasm6502_oldstyle
+      - name: Assemble ROM images with the house assembler
+        run: make build
       - name: Run test suite
-        run: make test VASM=./vasm6502_oldstyle
+        run: make test

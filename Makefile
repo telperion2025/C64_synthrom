@@ -1,4 +1,4 @@
-VASM ?= vasm6502_oldstyle
+VASM ?= $(PY) tools/asm6502.py
 PY ?= python3
 
 .PHONY: all dirs build test m0 clean
@@ -6,8 +6,8 @@ PY ?= python3
 all: dirs
 
 build: dirs
-	$(VASM) -Fbin -o build/synth-kernal.bin src/kernal/kernal.asm
-	$(VASM) -Fbin -o build/synth-basic.bin src/basic/basic.asm
+	$(VASM) src/kernal/kernal.asm -o build/synth-kernal.bin
+	$(VASM) src/basic/basic.asm -o build/synth-basic.bin
 
 setup:
 	git config core.hooksPath hooks

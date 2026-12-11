@@ -74,29 +74,6 @@ reset:
 nmi_handler:
     rti
 
-; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the
-; stacked status byte, dispatch through ($0316) for BRK or ($0314) for IRQ
-.org $FF48
-irq_entry:
-    pha
-    txa
-    pha
-    tya
-    pha
-    tsx
-    lda $0104,x
-    and #$10
-    bne brk_dispatch
-    jmp ($0314)
-brk_dispatch:
-    jmp ($0316)
-
-; NMI stub via ($0318)
-.org $FE43
-nmi_entry:
-    jmp ($0318)
-
-; default IRQ handler at the standard chained address
 .org $EA31
 irq_main:
     jsr do_udtim
@@ -349,48 +326,33 @@ do_iobase:
     rts
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---
-.org $FF80
-    .byte $03        ; KERNAL version byte, revision 3
-.org $FF81
-CINT:   jmp do_scinit
-IOINIT: jmp do_ioinit
-RAMTAS: jmp do_ramtas
-RESTOR: jmp do_restor
-VECTOR: jmp do_vector
-SETMSG: jmp do_setmsg
-SECOND: rts
-TKSA:   rts
-MEMTOP: jmp do_memtop
-MEMBOT: jmp do_membot
-SCNKEY: jmp scnkey_impl
-SETTMO: rts
-ACPTR:  jmp iec_acptr
-CIOUT:  jmp iec_ciout
-UNTLK:  jmp iec_untlk
-UNLSN:  jmp iec_unlsn
-LISTEN: jmp iec_listen
-TALK:   jmp iec_talk
-READST: jmp do_readst
-SETLFS: jmp do_setlfs
-SETNAM: jmp do_setnam
-OPEN:   jmp ($031A)
-CLOSE:  jmp ($031C)
-CHKIN:  jmp ($031E)
-CHKOUT: jmp ($0320)
-CLRCHN: jmp ($0322)
-CHRIN:  jmp ($0324)
-CHROUT: jmp ($0326)
-LOAD:   jmp ($0330)
-SAVE:   jmp ($0332)
-SETTIM: jmp do_settim
-RDTIM:  jmp do_rdtim
-STOP:   jmp ($0328)
-GETIN:  jmp ($032A)
-CLALL:  jmp ($032C)
-UDTIM:  jmp do_udtim
-SCREEN: jmp do_screen
-PLOT:   jmp do_plot
-IOBASE: jmp do_iobase
+.include "iec.asm"
+.include "tape.asm"
+.include "clock.asm"
+.include "rs232.asm"
+
+do_rts:
+    rts
+
+brk_handler:
+    jmp irq_exit
+
+do_chrin:
+    ldy #0
+chrin_loop:
+    jsr do_getin
+    beq chrin_loop
+    cmp #$0D
+    beq chrin_done
+    sta $0200,y
+    iny
+    bne chrin_loop
+chrin_done:
+    lda $0200
+    rts
+
+
+
 
 do_vector:
     bcs vector_set
@@ -424,27 +386,72 @@ plot_set:
     sec
     rts
 
-brk_handler:
-    jmp irq_exit
 
-.include "iec.asm"
-.include "tape.asm"
-.include "clock.asm"
-.include "rs232.asm"
+.org $FE43
+nmi_entry:
+    jmp ($0318)
 
-do_chrin:
-    ldy #0
-chrin_loop:
-    jsr do_getin
-    beq chrin_loop
-    cmp #$0D
-    beq chrin_done
-    sta $0200,y
-    iny
-    bne chrin_loop
-chrin_done:
-    lda $0200
-    rts
+; default IRQ handler at the standard chained address
+; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the
+; stacked status byte, dispatch through ($0316) for BRK or ($0314) for IRQ
+.org $FF48
+irq_entry:
+    pha
+    txa
+    pha
+    tya
+    pha
+    tsx
+    lda $0104,x
+    and #$10
+    bne brk_dispatch
+    jmp ($0314)
+brk_dispatch:
+    jmp ($0316)
+
+; NMI stub via ($0318)
+.org $FF80
+    .byte $03        ; KERNAL version byte, revision 3
+.org $FF81
+CINT:   jmp do_scinit
+IOINIT: jmp do_ioinit
+RAMTAS: jmp do_ramtas
+RESTOR: jmp do_restor
+VECTOR: jmp do_vector
+SETMSG: jmp do_setmsg
+SECOND: jmp do_rts
+TKSA:   jmp do_rts
+MEMTOP: jmp do_memtop
+MEMBOT: jmp do_membot
+SCNKEY: jmp scnkey_impl
+SETTMO: jmp do_rts
+ACPTR:  jmp iec_acptr
+CIOUT:  jmp iec_ciout
+UNTLK:  jmp iec_untlk
+UNLSN:  jmp iec_unlsn
+LISTEN: jmp iec_listen
+TALK:   jmp iec_talk
+READST: jmp do_readst
+SETLFS: jmp do_setlfs
+SETNAM: jmp do_setnam
+OPEN:   jmp ($031A)
+CLOSE:  jmp ($031C)
+CHKIN:  jmp ($031E)
+CHKOUT: jmp ($0320)
+CLRCHN: jmp ($0322)
+CHRIN:  jmp ($0324)
+CHROUT: jmp ($0326)
+LOAD:   jmp ($0330)
+SAVE:   jmp ($0332)
+SETTIM: jmp do_settim
+RDTIM:  jmp do_rdtim
+STOP:   jmp ($0328)
+GETIN:  jmp ($032A)
+CLALL:  jmp ($032C)
+UDTIM:  jmp do_udtim
+SCREEN: jmp do_screen
+PLOT:   jmp do_plot
+IOBASE: jmp do_iobase
 
 .org $FFFA
     .word nmi_entry

@@ -69,7 +69,9 @@ fac_add:
     lda FACEXP
     beq fac_copy_arg_to_fac
     lda ARGEXP
-    beq fac_add_done
+    bne foor1
+    jmp fac_add_done
+foor1:
     lda FACEXP
     cmp ARGEXP
     bcs fa_fac_ge
@@ -191,9 +193,13 @@ fac_sub:
 
 fac_mul:
     lda FACEXP
-    beq fm_zero
+    bne foor2
+    jmp fm_zero
+foor2:
     lda ARGEXP
-    beq fm_zero
+    bne foor3
+    jmp fm_zero
+foor3:
     clc
     lda FACEXP
     adc ARGEXP
@@ -279,9 +285,13 @@ fm_zero:
 
 fac_div:
     lda ARGEXP
-    beq fd_zero
+    bne foor4
+    jmp fd_zero
+foor4:
     lda FACEXP
-    beq fd_zero
+    bne foor5
+    jmp fd_zero
+foor5:
     sec
     lda FACEXP
     sbc ARGEXP
