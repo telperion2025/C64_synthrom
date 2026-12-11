@@ -2,8 +2,21 @@
 
 PNTR   = $D3
 NDX    = $C6
-BUFIDX = $C7
-ROW    = $D6
+SFDX   = $CB        ; matrix index of the key down now, 64 = none
+LSTX   = $C5        ; matrix index seen on the previous scan
+SHFLAG = $028D      ; bit 0 SHIFT, bit 1 C=, bit 2 CTRL
+KBTMP  = $F5        ; keyboard scan scratch (row bits, row count)
+KBCNT  = $F6
+ROW    = $D6        ; TBLX, cursor row
+PNT    = $D1        ; $D1/$D2 start of the cursor's screen line
+USER   = $F3        ; $F3/$F4 start of the cursor's colour line
+SCRTMP = $AC        ; $AC/$AD scratch pointer for scrolling
+DATA   = $D7        ; last character through CHROUT
+RVS    = $C7        ; reverse-on flag
+QTSW   = $D4
+INSRT  = $D8
+COLOR  = $0286      ; current text colour
+XMAX   = $0289      ; keyboard buffer size
 STATUS = $90
 
 .org $E000
@@ -12,64 +25,7 @@ reset:
     sei
     ldx #$FF
     txs
-    lda #$37
-    sta $01
-    lda #$FF
-    sta $DC00
-    lda #$00
-    sta $DC01
-    lda #$25
-    sta $DC04
-    lda #$40
-    sta $DC05
-    lda #$7F
-    sta $DC0D
-    lda #$81
-    sta $DC0D
-    lda #$11
-    sta $DC0E
-    lda #$01
-    sta $DC0E
-    lda #$1B
-    sta $D011
-    lda #$15
-    sta $D018
-    lda #$0E
-    sta $D020
-    lda #$06
-    sta $D021
-    lda #$01
-    sta $2B
-    lda #$08
-    sta $2C
-    lda #$00
-    sta $35
-    lda #$08
-    sta $36
-    lda #$00
-    sta $37
-    lda #$A0
-    sta $38
-    lda #0
-    sta PNTR
-    sta ROW
-    sta NDX
-    sta BUFIDX
-    sta STATUS
-    lda #<irq_main
-    sta $0314
-    lda #>irq_main
-    sta $0315
-    lda #<brk_handler
-    sta $0316
-    lda #>brk_handler
-    sta $0317
-    lda #<nmi_handler
-    sta $0318
-    lda #>nmi_handler
-    sta $0319
-    jsr do_restor
-    jsr do_clr
+    cld
     ldy #0
 cart_loop:
     lda $8004,y
@@ -78,8 +34,12 @@ cart_loop:
     iny
     cpy #5
     bne cart_loop
-    jmp ($8000)
+    jmp ($8000)         ; autostart cartridge: it initialises the machine itself
 no_cart:
+    jsr do_ioinit
+    jsr do_ramtas
+    jsr do_restor
+    jsr do_scinit
     cli                 ; I/O, RAM and vectors are set up: let the jiffy IRQ run
     jmp ($A000)
 cart_sig:
@@ -91,16 +51,8 @@ nmi_handler:
 .org $EA31
 irq_main:
     jsr do_udtim
-irq_scan:
     jsr scnkey_impl
-    beq irq_nokey
-    ldy NDX
-    cpy #10
-    bcs irq_nokey
-    sta $0277,y
-    inc NDX
-irq_nokey:
-    lda $DC0D
+    lda $DC0D           ; acknowledge the CIA 1 timer interrupt
     jmp irq_exit
 
 ; standard exit: restore Y/X/A, RTI
@@ -115,8 +67,9 @@ irq_exit:
 
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
-bitmask:
-    .byte $01,$02,$04,$08,$10,$20,$40,$80
+; PETSCII for each matrix position, index = column*8 + row (column = the
+; $DC00 bit driven low, row = the $DC01 bit read low). 0 = no character
+; (SHIFT, C=, CTRL). Matrix positions are from the Programmer's Reference Guide.
 keytab:
     .byte $14,$0D,$1D,$88,$85,$86,$87,$11
     .byte $33,$57,$41,$34,$5A,$53,$45,$00
@@ -124,50 +77,115 @@ keytab:
     .byte $37,$59,$47,$38,$42,$48,$55,$56
     .byte $39,$49,$4A,$30,$4D,$4B,$4F,$4E
     .byte $2B,$50,$4C,$2D,$2E,$3A,$40,$2C
-    .byte $9C,$2A,$3B,$13,$00,$3D,$5E,$2F
-    .byte $31,$5F,$00,$32,$20,$00,$51,$00
+    .byte $5C,$2A,$3B,$13,$00,$3D,$5E,$2F
+    .byte $31,$5F,$00,$32,$20,$00,$51,$03
+; the same positions with SHIFT held
+keytab_shift:
+    .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91
+    .byte $23,$D7,$C1,$24,$DA,$D3,$C5,$00
+    .byte $25,$D2,$C4,$26,$C3,$C6,$D4,$D8
+    .byte $27,$D9,$C7,$28,$C2,$C8,$D5,$D6
+    .byte $29,$C9,$CA,$30,$CD,$CB,$CF,$CE
+    .byte $DB,$D0,$CC,$DD,$3E,$5B,$BA,$3C
+    .byte $A9,$C0,$5D,$93,$00,$3D,$DE,$3F
+    .byte $21,$5F,$00,$22,$A0,$00,$D1,$83
 
+; SCNKEY: scan the whole matrix; on a newly pressed key put its PETSCII code
+; in the keyboard buffer ($0277, count in $C6, at most XMAX $0289 keys).
+; Leaves SFDX/LSTX/SHFLAG set and $DC00 = $7F. Uses no BASIC zero page.
 scnkey_impl:
+    lda #0
+    sta SHFLAG
+    lda #64
+    sta SFDX
     ldx #0
+    ldy #0
 scn_col:
     lda cols,x
     sta $DC00
+scn_settle:
     lda $DC01
-    ldy #0
+    cmp $DC01
+    bne scn_settle
+    sta KBTMP
+    lda #8
+    sta KBCNT
 scn_row:
-    lda bitmask,y
-    sta $02
-    lda $DC01
-    and $02
-    beq scn_next
-    txa
-    asl a
-    asl a
-    asl a
-    sty $02
-    clc
-    adc $02
-    tax
-    lda keytab,x
-    beq scn_next
-    rts
+    lsr KBTMP
+    bcs scn_next            ; bit high: key up
+    cpy #15                 ; left SHIFT
+    beq scn_shift
+    cpy #52                 ; right SHIFT
+    beq scn_shift
+    cpy #61                 ; C=
+    beq scn_cbm
+    cpy #58                 ; CTRL
+    beq scn_ctrl
+    sty SFDX
+    jmp scn_next
+scn_shift:
+    lda #1
+    bne scn_mod
+scn_cbm:
+    lda #2
+    bne scn_mod
+scn_ctrl:
+    lda #4
+scn_mod:
+    ora SHFLAG
+    sta SHFLAG
 scn_next:
     iny
-    cpy #8
+    dec KBCNT
     bne scn_row
     inx
-    cpy #8
+    cpx #8
     bne scn_col
-    lda #0
+    lda #$7F
+    sta $DC00
+    ldy SFDX
+    cpy LSTX
+    beq scn_none            ; same key still down (or still none)
+    sty LSTX
+    cpy #64
+    beq scn_none
+    lda SHFLAG
+    lsr a
+    bcc scn_plain
+    lda keytab_shift,y
+    jmp scn_have
+scn_plain:
+    lda keytab,y
+scn_have:
+    beq scn_none
+    ldx NDX
+    cpx $0289
+    bcs scn_none            ; buffer full: drop the key
+    sta $0277,x
+    inc NDX
+scn_none:
     rts
 
+; GETIN (keyboard): A = next key from the buffer or 0 if empty. The buffer
+; is a queue at $0277 with its length in $C6, so programs that poke keys
+; into it (documented practice) are served in order.
 do_getin:
     lda NDX
     beq getin_empty
-    ldy BUFIDX
-    lda $0277,y
-    inc BUFIDX
+    sei
+    lda $0277
+    pha
+    ldx #0
+getin_shift:
+    lda $0278,x
+    sta $0277,x
+    inx
+    cpx NDX
+    bne getin_shift
     dec NDX
+    pla
+    cli
+    clc
     rts
 getin_empty:
     lda #0
@@ -265,16 +283,77 @@ do_scinit:
     sta $D011
     lda #$15
     sta $D018
+    lda #$0E
+    sta $D020
+    lda #$06
+    sta $D021
+    lda #$0E
+    sta COLOR
+    lda #10
+    sta XMAX
+    lda #$04
+    sta $0288               ; HIBASE: screen at $0400
+    lda #0
+    sta NDX
+    sta RVS
+    sta QTSW
+    sta INSRT
+    sta SHFLAG
+    lda #64
+    sta SFDX
+    sta LSTX
     jmp do_clr
 
+; IOINIT: CIA 1 drives the keyboard columns and makes the 1/60 s jiffy IRQ;
+; CIA 2 port A bits 0-5 are outputs (VIC bank 0, serial lines released).
 do_ioinit:
+    lda #$7F
+    sta $DC0D               ; mask all CIA interrupts
+    sta $DD0D
+    lda $DC0D
+    lda $DD0D
     lda #$FF
-    sta $DC00
+    sta $DC02               ; port A (keyboard columns) all outputs
     lda #$00
-    sta $DC01
+    sta $DC03               ; port B (keyboard rows) all inputs
+    sta $DD03
+    lda #$7F
+    sta $DC00
+    lda #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
+    sta $DD00
+    lda #$3F
+    sta $DD02
+    lda #$37                ; port value first: setting the DDR first would
+    sta $01                 ; drive 0s and bank the KERNAL out under us
+    lda #$2F
+    sta $00
+    lda #0
+    sta $D418               ; SID volume off
+    lda #$25                ; timer A = $4025 cycles: ~60 Hz on PAL
+    sta $DC04
+    lda #$40
+    sta $DC05
+    lda #$81
+    sta $DC0D               ; enable timer A interrupt
+    lda #$11
+    sta $DC0E               ; force load, start, continuous
     rts
 
+; RAMTAS: clear zero page, pages 2 and 3; set the tape buffer pointer,
+; MEMBOT ($0800) and MEMTOP ($A000) and the screen page
 do_ramtas:
+    lda #0
+    tay
+rt_clear:
+    sta $0002,y
+    sta $0200,y
+    sta $0300,y
+    iny
+    bne rt_clear
+    lda #$3C
+    sta $B2
+    lda #$03
+    sta $B3
     lda #$01
     sta $2B
     lda #$08
@@ -287,6 +366,16 @@ do_ramtas:
     sta $37
     lda #$A0
     sta $38
+    lda #$00
+    sta $0281
+    lda #$08
+    sta $0282
+    lda #$00
+    sta $0283
+    lda #$A0
+    sta $0284
+    lda #$04
+    sta $0288
     rts
 
 vec_defaults:
@@ -323,7 +412,6 @@ do_stop:
     jsr do_clrchn
     lda #0
     sta NDX
-    sta BUFIDX
     lda #0
     rts
 stop_no:
@@ -333,7 +421,6 @@ stop_no:
 do_clall:
     lda #0
     sta NDX
-    sta BUFIDX
     rts
 
 do_screen:
