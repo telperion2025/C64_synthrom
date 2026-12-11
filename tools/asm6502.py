@@ -224,7 +224,7 @@ def assemble(path):
                 else:
                     off = value(arg) - (addr + 2)
                 if not -128 <= off <= 127:
-                    raise SyntaxError("branch out of range at $%04X" % addr)
+                    raise SyntaxError("branch out of range at $%04X (%s %s)" % (addr, op, arg))
                 out.append(off & 0xFF)
             else:
                 a2 = arg[1:arg.index(")")] if mode == "ind" else arg
