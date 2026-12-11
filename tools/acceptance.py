@@ -1,0 +1,51 @@
+"""M6 acceptance runner: execute tests/acceptance/*.basic via the interpreter
+oracle and diff against the expected output in the matching .expected file.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from basic_line import tokenize
+from basic_prog import Interpreter, StepLimit
+
+ACCEPTANCE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "acceptance")
+
+
+def run_case(path):
+    with open(path) as f:
+        lines = [l.rstrip("\n") for l in f if l.strip() and not l.startswith("#")]
+    it = Interpreter()
+    for l in lines:
+        ln, src = l.split(None, 1)
+        it.program.insert_line(int(ln), tokenize(src))
+    return it.execute()
+
+
+def main():
+    cases = sorted(f for f in os.listdir(ACCEPTANCE_DIR) if f.endswith(".basic"))
+    failed = 0
+    for case in cases:
+        base = case[:-6]
+        expected_path = os.path.join(ACCEPTANCE_DIR, base + ".expected")
+        if not os.path.exists(expected_path):
+            print("SKIP %s (no .expected)" % base)
+            continue
+        with open(expected_path) as f:
+            expected = f.read().rstrip("\n")
+        try:
+            got = run_case(os.path.join(ACCEPTANCE_DIR, case))
+        except StepLimit:
+            got = "<STEP LIMIT>"
+        if got == expected:
+            print("ok   %s" % base)
+        else:
+            failed += 1
+            print("FAIL %s:\n  expected %r\n  got      %r" % (base, expected, got))
+    print("%d/%d passed" % (len(cases) - failed, len(cases)))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -26,6 +26,7 @@ test:
 	$(PY) tests/test_tod.py
 	$(PY) tests/test_kbd.py
 	$(PY) tests/test_vectors.py
+	$(PY) tools/acceptance.py
 
 m0:
 	$(PY) tools/contract_probe.py --help
