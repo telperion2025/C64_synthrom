@@ -285,8 +285,7 @@ mk_match:
     ldy OUTIDX
     sta $0300,y
     inc OUTIDX
-    ldx $05
-    clc
+    clc                 ; X stays past the keyword so it is not matched again
     rts
 mk_nomatch:
     ldx $05
