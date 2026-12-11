@@ -9,6 +9,11 @@ from basic_tokens import TOKENS
 
 TOKEN_TO_STR = dict(TOKENS)
 
+CHAR_TO_TOKEN = {
+    "+": 0xAA, "-": 0xAB, "*": 0xAC, "/": 0xAD, "^": 0xAE,
+    ">": 0xB1, "=": 0xB2, "<": 0xB3,
+}
+
 
 def tokenize(text):
     out = bytearray()
@@ -18,6 +23,10 @@ def tokenize(text):
         c = text[i]
         if c == "?":
             out.append(0x99)
+            i += 1
+            continue
+        if c in CHAR_TO_TOKEN:
+            out.append(CHAR_TO_TOKEN[c])
             i += 1
             continue
         if c == '"':
@@ -35,8 +44,8 @@ def tokenize(text):
                     i += len(kw)
                     break
             else:
-                out.extend(text[i:].encode("ascii"))
-                break
+                out.append(ord(c))
+                i += 1
             continue
         out.append(ord(c))
         i += 1

@@ -55,6 +55,8 @@ ml_cmd:
     lda $0300
     cmp #$9B
     beq do_list
+    cmp #$99
+    beq do_print
     ldx #0
 err_loop:
     lda syntax_err,x
@@ -269,6 +271,324 @@ mk_adv:
     jmp mk_loop
 mk_fail:
     sec
+    rts
+
+do_print:
+    ldx #1
+    cpx OUTIDX
+    bcs dp_cr
+    lda $0300,x
+    cmp #$22
+    beq dp_string
+    jsr expr
+    jsr print_int
+dp_cr:
+    lda #$0D
+    jsr $FFD2
+    rts
+dp_string:
+    inx
+dp_str:
+    cpx OUTIDX
+    bcs dp_cr
+    lda $0300,x
+    cmp #$22
+    beq dp_cr
+    jsr $FFD2
+    inx
+    bne dp_str
+
+expr:
+    jsr term
+ex_loop:
+    cpx OUTIDX
+    bcs ex_done
+    lda $0300,x
+    cmp #$AA
+    beq ex_add
+    cmp #$AB
+    beq ex_sub
+    rts
+ex_add:
+    jsr push_res
+    inx
+    jsr term
+    jsr pop_res
+    clc
+    lda $14
+    adc $16
+    sta $14
+    lda $15
+    adc $17
+    sta $15
+    jmp ex_loop
+ex_sub:
+    jsr push_res
+    inx
+    jsr term
+    jsr pop_res
+    sec
+    lda $14
+    sbc $16
+    sta $14
+    lda $15
+    sbc $17
+    sta $15
+    jmp ex_loop
+ex_done:
+    rts
+
+term:
+    jsr factor
+tm_loop:
+    cpx OUTIDX
+    bcs tm_done
+    lda $0300,x
+    cmp #$AC
+    beq tm_mul
+    cmp #$AD
+    beq tm_div
+    rts
+tm_mul:
+    jsr push_res
+    inx
+    jsr factor
+    jsr pop_res
+    jsr mul16
+    jmp tm_loop
+tm_div:
+    jsr push_res
+    inx
+    jsr factor
+    jsr pop_res
+    jsr div16
+    lda $16
+    sta $14
+    lda $17
+    sta $15
+    jmp tm_loop
+tm_done:
+    rts
+
+factor:
+    cpx OUTIDX
+    bcs f_done
+    lda $0300,x
+    cmp #$28
+    beq f_paren
+    cmp #$AB
+    beq f_neg
+    jmp parse_num
+f_paren:
+    inx
+    jsr expr
+    cpx OUTIDX
+    bcs f_done
+    lda $0300,x
+    cmp #$29
+    bne f_done
+    inx
+f_done:
+    rts
+f_neg:
+    inx
+    jsr factor
+    sec
+    lda #0
+    sbc $14
+    sta $14
+    lda #0
+    sbc $15
+    sta $15
+    rts
+
+push_res:
+    lda $14
+    pha
+    lda $15
+    pha
+    rts
+pop_res:
+    pla
+    sta $17
+    pla
+    sta $16
+    rts
+
+parse_num:
+    lda #0
+    sta $14
+    sta $15
+pn_loop:
+    cpx OUTIDX
+    bcs pn_done
+    lda $0300,x
+    cmp #$30
+    bcc pn_done
+    cmp #$3A
+    bcs pn_done
+    sec
+    sbc #$30
+    sta $18
+    lda $14
+    sta $19
+    lda $15
+    sta $1A
+    asl $14
+    rol $15
+    asl $14
+    rol $15
+    asl $14
+    rol $15
+    clc
+    lda $14
+    adc $19
+    sta $14
+    lda $15
+    adc $1A
+    sta $15
+    clc
+    lda $14
+    adc $18
+    sta $14
+    lda $15
+    adc #0
+    sta $15
+    inx
+    jmp pn_loop
+pn_done:
+    rts
+
+mul16:
+    lda $17
+    and #$80
+    sta $1B
+    lda $15
+    and #$80
+    eor $1B
+    sta $1B
+    lda $17
+    and #$7F
+    sta $17
+    lda $15
+    and #$7F
+    sta $15
+    lda #0
+    sta $1C
+    sta $1D
+    lda #16
+    sta $1E
+m16_loop:
+    lda $14
+    and #1
+    beq m16_skip
+    clc
+    lda $1C
+    adc $16
+    sta $1C
+    lda $1D
+    adc $17
+    sta $1D
+m16_skip:
+    asl $14
+    rol $15
+    lsr $17
+    ror $16
+    dec $1E
+    bne m16_loop
+    lda $1B
+    beq m16_pos
+    sec
+    lda #0
+    sbc $1C
+    sta $1C
+    lda #0
+    sbc $1D
+    sta $1D
+m16_pos:
+    lda $1C
+    sta $14
+    lda $1D
+    sta $15
+    rts
+
+div16:
+    lda $14
+    ora $15
+    beq d16_zero
+    lda #0
+    sta $1C
+    sta $1D
+    lda #16
+    sta $1E
+d16_loop:
+    asl $16
+    rol $17
+    rol $1C
+    rol $1D
+    sec
+    lda $1C
+    sbc $14
+    sta $18
+    lda $1D
+    sbc $15
+    sta $19
+    bcc d16_nofit
+    lda $18
+    sta $1C
+    lda $19
+    sta $1D
+    inc $16
+d16_nofit:
+    dec $1E
+    bne d16_loop
+    rts
+d16_zero:
+    lda #0
+    sta $16
+    sta $17
+    rts
+
+print_int:
+    lda $15
+    and #$80
+    beq pi_pos
+    lda #$2D
+    jsr $FFD2
+    sec
+    lda #0
+    sbc $14
+    sta $14
+    lda #0
+    sbc $15
+    sta $15
+pi_pos:
+    lda $14
+    sta $16
+    lda $15
+    sta $17
+    ldx #0
+pi_loop:
+    lda #10
+    sta $14
+    lda #0
+    sta $15
+    jsr div16
+    lda $1C
+    clc
+    adc #$30
+    sta $0200,x
+    inx
+    lda $16
+    ora $17
+    bne pi_loop
+pi_out:
+    dex
+    bmi pi_done
+    lda $0200,x
+    jsr $FFD2
+    jmp pi_out
+pi_done:
     rts
 
 off_to_abs:

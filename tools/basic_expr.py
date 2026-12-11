@@ -1,0 +1,87 @@
+"""Reference expression evaluator for the BASIC dialect (token-stream in, CBM float out).
+
+Precedence: unary minus, ^, * /, + -. Operators are tokens $AA-$AE; parens,
+numeric literals, variables (letter, optionally followed by $ or %).
+Oracle for the 6502 evaluator.
+"""
+
+from cbm_float import CbmFloat
+
+
+class ExprSyntaxError(Exception):
+    pass
+
+
+def evaluate(data, variables=None):
+    variables = variables or {}
+    toks = list(data)
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else None
+
+    def advance():
+        t = peek()
+        pos[0] += 1
+        return t
+
+    def is_num_start(t):
+        return t is not None and (0x30 <= t <= 0x39 or t == 0x2E)
+
+    def is_alpha(t):
+        return t is not None and (0x41 <= t <= 0x5A or 0x61 <= t <= 0x7A)
+
+    def parse_expr():
+        v = parse_term()
+        while peek() in (0xAA, 0xAB):
+            op = advance()
+            r = parse_term()
+            v = v.add(r) if op == 0xAA else v.sub(r)
+        return v
+
+    def parse_term():
+        v = parse_power()
+        while peek() in (0xAC, 0xAD):
+            op = advance()
+            r = parse_power()
+            v = v.mul(r) if op == 0xAC else v.div(r)
+        return v
+
+    def parse_power():
+        v = parse_unary()
+        if peek() == 0xAE:
+            advance()
+            r = parse_power()
+            return CbmFloat.from_float(v.to_float() ** r.to_float())
+        return v
+
+    def parse_unary():
+        if peek() == 0xAB:
+            advance()
+            return parse_unary().neg()
+        return parse_primary()
+
+    def parse_primary():
+        t = peek()
+        if t == 0x28:
+            advance()
+            v = parse_expr()
+            if advance() != 0x29:
+                raise ExprSyntaxError("missing )")
+            return v
+        if is_num_start(t):
+            s = ""
+            while is_num_start(peek()):
+                s += chr(advance())
+            return CbmFloat.from_float(float(s))
+        if is_alpha(t):
+            name = chr(advance()).upper()
+            if peek() in (0x24, 0x25):
+                name += chr(advance())
+            return variables.get(name, CbmFloat())
+        raise ExprSyntaxError("unexpected token $%02X" % t if t is not None else "unexpected end")
+
+    v = parse_expr()
+    if pos[0] != len(toks):
+        raise ExprSyntaxError("trailing tokens")
+    return v

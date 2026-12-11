@@ -17,6 +17,7 @@ test:
 	$(PY) tests/test_kernal_layout.py
 	$(PY) tests/test_m2_data.py
 	$(PY) tests/test_basic_line.py
+	$(PY) tests/test_basic_expr.py
 
 m0:
 	$(PY) tools/contract_probe.py --help
