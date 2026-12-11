@@ -855,6 +855,10 @@ run_have:
     beq run_for
     cmp #$82
     beq run_next_cmd
+    cmp #$8D
+    beq run_gosub
+    cmp #$8E
+    beq run_return
     cmp #$80
     beq run_done
     cmp #$88
@@ -1034,6 +1038,21 @@ next_loop:
     jmp run_walk
 next_done:
     jmp run_next
+run_gosub:
+    lda $06
+    pha
+    lda $07
+    pha
+    ldx #1
+    jsr parse_goto_lineno
+    jsr find_line
+    jmp run_walk
+run_return:
+    pla
+    sta PTRH
+    pla
+    sta PTRL
+    jmp run_walk
 
 parse_goto_lineno:
     lda #0

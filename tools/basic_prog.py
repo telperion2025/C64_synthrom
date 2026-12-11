@@ -19,6 +19,8 @@ NEXT = 0x82
 TO = 0xA4
 STEP = 0xA9
 EQ = 0xB2
+GOSUB = 0x8D
+RETURN = 0x8E
 
 
 class StepLimit(Exception):
@@ -30,6 +32,7 @@ class Interpreter(Runner):
         super().__init__()
         self.program = Program()
         self.loops = []
+        self.callstack = []
 
     def execute(self, max_steps=10000):
         lines = [(ln, t) for _, ln, t in self.program._lines()]
@@ -66,6 +69,12 @@ class Interpreter(Runner):
                 pc = self._do_for(toks, pc, lines)
             elif t0 == NEXT:
                 pc = self._do_next(pc)
+            elif t0 == GOSUB:
+                target = self._parse_int(toks[1:])
+                self.callstack.append(pc + 1)
+                pc = next((i for i, (l, _) in enumerate(lines) if l == target), len(lines))
+            elif t0 == RETURN:
+                pc = self.callstack.pop() if self.callstack else len(lines)
             elif t0 == IF:
                 then_idx = next((i for i, t in enumerate(toks) if t == THEN), len(toks))
                 cond = toks[1:then_idx]

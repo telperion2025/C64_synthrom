@@ -84,6 +84,19 @@ def test_for_runs_body_once_when_start_gt_end():
     assert it.execute() == "5\n0"
 
 
+def test_gosub_return():
+    it = make([(10, "GOSUB 100"), (20, "PRINT 2"), (30, "END"),
+               (100, "PRINT 1"), (110, "RETURN")])
+    assert it.execute() == "1\n2"
+
+
+def test_gosub_nested():
+    it = make([(10, "GOSUB 100"), (20, "PRINT 3"), (30, "END"),
+               (100, "PRINT 1"), (110, "GOSUB 200"), (120, "PRINT 2"), (130, "RETURN"),
+               (200, "PRINT 9"), (210, "RETURN")])
+    assert it.execute() == "1\n9\n2\n3"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
