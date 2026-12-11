@@ -66,3 +66,22 @@ class Tape:
 
 def _decode(b):
     return b
+
+
+def encode_pulses(data):
+    pulses = []
+    for b in data:
+        for i in range(8):
+            pulses.append(LONG if (b >> i) & 1 else SHORT)
+    return pulses
+
+
+def decode_pulses(pulses):
+    out = bytearray()
+    for i in range(0, len(pulses) - 7, 8):
+        b = 0
+        for j in range(8):
+            if pulses[i + j] == LONG:
+                b |= 1 << j
+        out.append(b)
+    return bytes(out)

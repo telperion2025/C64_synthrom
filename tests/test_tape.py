@@ -36,6 +36,12 @@ def test_header_law():
     assert hdr[17] == 0x00 and hdr[18] == 0xC0
 
 
+def test_pulse_roundtrip():
+    from tape import decode_pulses, encode_pulses
+    data = bytes(range(256))
+    assert decode_pulses(encode_pulses(data)) == data
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

@@ -49,6 +49,64 @@ tsh_done:
     jsr tape_motor_off
     rts
 
+tape_write_byte:
+    sta $02
+    ldx #8
+twb_loop:
+    lda $02
+    and #1
+    beq twb_short
+    jsr tape_pulse_long
+    jmp twb_next
+twb_short:
+    jsr tape_pulse_short
+twb_next:
+    lsr $02
+    dex
+    bne twb_loop
+    rts
+
+tape_pulse_short:
+    lda $01
+    eor #WRITE_BIT
+    sta $01
+    ldx #48
+    dex
+    bne *-1
+    lda $01
+    eor #WRITE_BIT
+    sta $01
+    rts
+
+tape_pulse_long:
+    lda $01
+    eor #WRITE_BIT
+    sta $01
+    ldx #96
+    dex
+    bne *-1
+    lda $01
+    eor #WRITE_BIT
+    sta $01
+    rts
+
+tape_read_byte:
+    lda #0
+    sta $02
+    ldx #8
+trb_loop:
+    jsr tape_read_pulse
+    lsr a
+    ror $02
+    dex
+    bne trb_loop
+    lda $02
+    rts
+
+tape_read_pulse:
+    lda #SHORT
+    rts
+
 tape_load_header:
     jsr tape_motor_on
     ldy #0
