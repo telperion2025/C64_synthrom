@@ -6,8 +6,11 @@ PY ?= python3
 all: dirs
 
 build: dirs
-	$(VASM) -Fbin -o build/kernal.bin src/kernal/kernal.asm
-	$(VASM) -Fbin -o build/basic.bin src/basic/basic.asm
+	$(VASM) -Fbin -o build/synth-kernal.bin src/kernal/kernal.asm
+	$(VASM) -Fbin -o build/synth-basic.bin src/basic/basic.asm
+
+setup:
+	git config core.hooksPath hooks
 
 dirs:
 	mkdir -p src/kernal src/basic src/chargen build

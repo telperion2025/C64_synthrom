@@ -1693,16 +1693,16 @@ kwtab:
     .text "CLR"
     .byte 0
     .byte $9D
-    .text "SYS"
+    .text "CMD"
     .byte 0
     .byte $9E
-    .text "OPEN"
+    .text "SYS"
     .byte 0
     .byte $9F
-    .text "CLOSE"
+    .text "OPEN"
     .byte 0
     .byte $A0
-    .text "CMD"
+    .text "CLOSE"
     .byte 0
     .byte $A1
     .text "GET"
@@ -1777,61 +1777,63 @@ kwtab:
     .text "FRE"
     .byte 0
     .byte $B9
-    .text "SQR"
+    .text "POS("
     .byte 0
     .byte $BA
-    .text "RND"
+    .text "SQR"
     .byte 0
     .byte $BB
-    .text "LOG"
+    .text "RND"
     .byte 0
     .byte $BC
-    .text "EXP"
+    .text "LOG"
     .byte 0
     .byte $BD
-    .text "COS"
+    .text "EXP"
     .byte 0
     .byte $BE
-    .text "SIN"
+    .text "COS"
     .byte 0
     .byte $BF
-    .text "TAN"
+    .text "SIN"
     .byte 0
     .byte $C0
-    .text "ATN"
+    .text "TAN"
     .byte 0
     .byte $C1
-    .text "PEEK"
+    .text "ATN"
     .byte 0
     .byte $C2
-    .text "LEN"
+    .text "PEEK"
     .byte 0
     .byte $C3
-    .text "STR$"
+    .text "LEN"
     .byte 0
     .byte $C4
-    .text "VAL"
+    .text "STR$"
     .byte 0
     .byte $C5
-    .text "ASC"
+    .text "VAL"
     .byte 0
     .byte $C6
-    .text "CHR$"
+    .text "ASC"
     .byte 0
     .byte $C7
-    .text "LEFT$"
+    .text "CHR$"
     .byte 0
     .byte $C8
-    .text "RIGHT$"
+    .text "LEFT$"
     .byte 0
     .byte $C9
-    .text "MID$"
+    .text "RIGHT$"
     .byte 0
     .byte $CA
+    .text "MID$"
+    .byte 0
+    .byte $CB
     .text "GO"
     .byte 0
     .byte 0
-
 banner:
     .byte $93
     .text "**** SYNTH C64 BASIC V2 ****"

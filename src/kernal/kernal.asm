@@ -60,11 +60,11 @@ nmi_handler:
 
 irq_handler:
     pha
-    inc $A0
+    inc $A2
     bne irq_scan
     inc $A1
     bne irq_scan
-    inc $A2
+    inc $A0
 irq_scan:
     jsr scnkey_impl
     beq irq_done
@@ -303,6 +303,8 @@ do_iobase:
     rts
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---
+.org $FF80
+    .byte $03        ; KERNAL version byte, revision 3
 .org $FF81
 SCINIT: jmp do_scinit
 IOINIT: jmp do_ioinit

@@ -8,7 +8,7 @@
 
 ## 1. Purpose and goal
 
-A **clean-room synthetic ROM for the Commodore 64**: a from-scratch 6502 reimplementation of the C64 system ROMs (BASIC V2 region + KERNAL + character generator) that is a **full behavioural clone at the machine's interfaces**, so that real, unmodified commercial software — games, demos, disk and tape software, and FreeGEOS — runs against it, with **no Commodore or Microsoft code copied**.
+A **clean-room synthetic ROM for the Commodore 64**: a from-scratch 6502 reimplementation of the C64 system ROMs (BASIC V2 region + KERNAL + character generator) that is a **full behavioural clone at the machine's interfaces**, so that real, unmodified commercial software — games, demos, disk and tape software — runs against it, with **no Commodore or Microsoft code copied**.
 
 Decisions fixed at spec time (2026-12-11):
 
@@ -103,7 +103,7 @@ OPEN 2,2 + CHKIN/CHKOUT UART-in-CIA2 software serial, buffers, baud table. Low p
 
 Two regimes:
 
-1. **Interface-timing-correct** (required): IEC handshake timing, tape pulse timing, CIA TOD/timer behaviour, UDTIM — anything the *software* can observe through documented channels. **[C]**
+1. **Interface-timing-correct** (required): IEC handshake timing, tape pulse timing, CIA timer behaviour, UDTIM (jiffy clock) — anything the *software* can observe through documented channels. **[C]**
 2. **Raster-cycle-identical** (aspirational, [TBD]): demos that time against exact KERNAL ROM routine cycle counts. Doctrine: **we do not chase cycle-exactness of internal ROM code**; acceptance targets are chosen among software that observes the ROM only through its documented interfaces. If a beloved acceptance target later proves to count cycles within a ROM routine, that routine gets cycle-tuned as a specific, testable fix — not as a blanket mandate (Mac SE ROM stance: cycle-faithful *where proven necessary*).
 
 ---
@@ -140,8 +140,8 @@ Two regimes:
 | **M2 — BASIC dialect** | Tokenizer, parser, evaluator, CBM FP, string/descriptor heap management, all 71 keywords, error strings | PRINT round trip; smoke tests; token-listing round trip (LIST byte-exact); FP torture corpus vs VICE output |
 | **M3 — IEC / disk** | TALK/LISTEN/CIOUT/ACPTR, OPEN/CLOSE/CHKIN/CHKOUT on device 8, LOAD/SAVE/VERIFY, directory | Load a real .PRG from D64 via VICE's 1541 emulation; SAVE and reload byte-identical; directory listing formats identically |
 | **M4 — Tape** | Datasette save/load, header law, motor control | CSAVE→CLOAD round trip in VICE; preserved .TAP programs load |
-| **M5 — Long tail** | RS232, TOD clock, STOP/RESTORE edge cases, undirected vectors, SYS/USR | Corpus green |
-| **M6 — Acceptance campaign** | Full corpus: preserved games (disk + tape), demos chosen for interface-only timing (per §3.9), FreeGEOS boot, our own BASIC torture suite | Each corpus item byte/pixel-compared vs real-ROM run; ≥95% visual-identical, failures triaged |
+| **M5 — Long tail** | RS232, jiffy clock (TI), STOP/RESTORE edge cases, undirected vectors, SYS/USR | Corpus green |
+| **M6 — Acceptance campaign** | Full corpus: preserved games (disk + tape), demos chosen for interface-only timing (per §3.9), our own BASIC torture suite, plus a private GEOS 2.0 boot as an oracle-only check | Each corpus item byte/pixel-compared vs real-ROM run; ≥95% visual-identical, failures triaged |
 | **M7 — Chargen redraw + polish** | Clean-room font passes the visual-equivalence panel (games' PETSCII art renders recognisably) | Screenshot pairs committed |
 | **M8 — Hardware-real (optional)** | 27C256/2364-adapter images; for a 64C target the natural burn format is a single 16K 23128 holding BASIC+KERNAL together | Burn and boot on real 64C [TBD: not a project gate] |
 

@@ -1,41 +1,40 @@
-; Clean-room TOD clock (M5): CIA1 TOD $DC08-$DC0B, jiffy counter $A0-$A2.
+; Clean-room jiffy clock (M5): TI is a 24-bit little-endian jiffy count at
+; $A2 (low) / $A1 / $A0 (high), rolling over at 5,184,000 (24 h). No CIA TOD.
 
-TOD_TENTHS = $DC08
-TOD_SEC_LO = $DC09
-TOD_SEC_HI = $DC0A
-TOD_MIN    = $DC0B
+ROLLOVER_LO = $00
+ROLLOVER_MID = $1A
+ROLLOVER_HI = $4F
 
 do_settim:
-    lda $A0
-    sta TOD_TENTHS
-    lda $A1
-    sta TOD_SEC_LO
-    lda $A2
-    sta TOD_SEC_HI
+    sta $A2
+    stx $A1
+    sty $A0
     rts
 
 do_rdtim:
-    lda TOD_TENTHS
-    sta $A0
-    lda TOD_SEC_LO
-    sta $A1
-    lda TOD_SEC_HI
-    sta $A2
+    lda $A2
+    ldx $A1
+    ldy $A0
     rts
 
 do_udtim:
+    inc $A2
+    bne udt_done
+    inc $A1
+    bne udt_done
     inc $A0
     lda $A0
-    cmp #60
+    cmp #ROLLOVER_HI
     bcc udt_done
-    lda #0
-    sta $A0
-    inc $A1
     lda $A1
-    cmp #60
+    cmp #ROLLOVER_MID
+    bcc udt_done
+    lda $A2
+    cmp #ROLLOVER_LO
     bcc udt_done
     lda #0
+    sta $A2
     sta $A1
-    inc $A2
+    sta $A0
 udt_done:
-    jmp do_settim
+    rts

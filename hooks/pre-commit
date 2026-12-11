@@ -1,16 +1,24 @@
 #!/bin/sh
-# Reject staged files whose md5 matches a known Commodore ROM dump.
-# Hashes are public identifiers of dumps, not ROM content. Extend
-# hooks/known_rom_hashes.txt locally with your oracle dump's hash;
-# the file ships empty so no dump identifier is implied here.
+# Reject staged files whose hash matches a known Commodore ROM dump.
+# Hashes are public identifiers of dumps, not ROM content. Stock C64 ROM
+# hashes are public (VICE/TOSEC); extend hooks/known_rom_hashes.txt locally
+# with your privately-held oracle dump hashes. Activate with: make setup
 set -e
-LIST="$(git rev-parse --show-toplevel)/hooks/known_rom_hashes.txt"
+ROOT=$(git rev-parse --show-toplevel)
+LIST="$ROOT/hooks/known_rom_hashes.txt"
 [ -f "$LIST" ] || exit 0
-for f in $(git diff --cached --name-only --diff-filter=ACM); do
+hash_file() {
+    if command -v md5sum >/dev/null 2>&1; then
+        md5sum "$1" | cut -d' ' -f1
+    else
+        md5 -q "$1"
+    fi
+}
+git diff --cached --name-only --diff-filter=ACM -z | while IFS= read -r -d '' f; do
     [ -f "$f" ] || continue
-    h=$(md5sum "$f" | cut -d' ' -f1)
+    h=$(git show ":$f" | { if command -v md5sum >/dev/null 2>&1; then md5sum | cut -d' ' -f1; else md5 -q; fi; })
     if grep -qi "$h" "$LIST"; then
-        echo "pre-commit: rejecting $f: matches a known Commodore ROM dump hash" >&2
+        echo "pre-commit: rejecting $f: staged content matches a known Commodore ROM dump hash" >&2
         exit 1
     fi
 done

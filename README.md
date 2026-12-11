@@ -1,6 +1,6 @@
 # C64 Synthetic ROM
 
-A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **BASIC V2 + KERNAL + character generator**, built as a full behavioural clone at the machine's documented interfaces so that real, unmodified software (games, demos, disk/tape software, FreeGEOS) runs against it — with **no Commodore or Microsoft code copied**.
+A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **BASIC V2 + KERNAL + character generator**, built as a full behavioural clone at the machine's documented interfaces so that real, unmodified software (games, demos, disk/tape software) runs against it — with **no Commodore or Microsoft code copied**.
 
 ## Doctrine
 
@@ -18,10 +18,14 @@ A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **B
 - [ ] M2 — BASIC dialect
 - [ ] M3 — IEC / disk
 - [ ] M4 — tape
-- [ ] M5 — long tail (RS232, TOD, edge cases)
-- [ ] M6 — acceptance campaign (FreeGEOS boot is headline target 1)
+- [ ] M5 — long tail (RS232, edge cases)
+- [ ] M6 — acceptance campaign (preserved commercial game is headline target 1)
 - [ ] M7 — chargen redraw
 - [ ] M8 — hardware-real burn (optional, not a gate)
+
+## Setup
+
+Run `make setup` once to activate the ROM-hash pre-commit hook (`hooks/pre-commit`).
 
 ## Licence
 

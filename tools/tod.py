@@ -1,18 +1,18 @@
-"""CIA1 TOD clock oracle: 1/60s jiffy counter, SETTIM/RDTIM/UDTIM semantics.
-
-TOD registers at $DC08-$DC0B (tenths, seconds, minutes, hours, PM bit).
-Oracle for the M5 long-tail clock routines.
+"""Jiffy clock (TI) oracle: 24-bit little-endian count at $A2/$A1/$A0,
+rolling over at 5,184,000 jiffies (24 h at 60 Hz). The KERNAL does not use
+the CIA TOD. Oracle for the M5 clock routines.
 """
 
 JIFFIES_PER_SECOND = 60
+ROLLOVER = 24 * 3600 * JIFFIES_PER_SECOND
 
 
-class TodClock:
+class JiffyClock:
     def __init__(self):
         self.jiffies = 0
 
-    def set(self, jiffies):
-        self.jiffies = jiffies % (24 * 3600 * JIFFIES_PER_SECOND)
+    def set(self, j):
+        self.jiffies = j % ROLLOVER
 
     def read(self):
         return self.jiffies
@@ -20,21 +20,11 @@ class TodClock:
     def tick(self, n=1):
         self.set(self.jiffies + n)
 
-    def to_tod(self):
-        t = self.jiffies
-        tenths = (t % JIFFIES_PER_SECOND) // 10
-        t //= JIFFIES_PER_SECOND
-        s = t % 60
-        m = (t // 60) % 60
-        h = (t // 3600) % 24
-        pm = 1 if h >= 12 else 0
-        h12 = h % 12
-        if h12 == 0:
-            h12 = 12
-        return (tenths, s, m, h12, pm)
+    def lo(self):
+        return self.jiffies & 0xFF
 
-    def from_tod(self, tenths, s, m, h12, pm):
-        h = h12 % 12 + (12 if pm else 0)
-        total = ((h * 60 + m) * 60 + s) * JIFFIES_PER_SECOND + tenths * 10
-        self.set(total)
-        return self.jiffies
+    def mid(self):
+        return (self.jiffies >> 8) & 0xFF
+
+    def hi(self):
+        return (self.jiffies >> 16) & 0xFF

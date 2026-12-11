@@ -13,7 +13,7 @@ def test_tokenize_keywords():
     assert tokenize("?") == bytes([0x99])
     assert tokenize("GOTO") == bytes([0x89])
     assert tokenize("GOSUB") == bytes([0x8D])
-    assert tokenize("GO TO") == bytes([0xCA, 0x20, 0xA4])
+    assert tokenize("GO TO") == bytes([0xCB, 0x20, 0xA4])
 
 
 def test_tokenize_roundtrip():

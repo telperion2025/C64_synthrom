@@ -1,34 +1,27 @@
-"""Tests for the TOD clock oracle."""
+"""Tests for the jiffy clock (TI) oracle."""
 
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
-from tod import TodClock
+from tod import ROLLOVER, JiffyClock
 
 
-def test_set_read_tick():
-    c = TodClock()
-    c.set(3600 * 60)
-    assert c.read() == 3600 * 60
-    c.tick(30)
-    assert c.read() == 3600 * 60 + 30
+def test_little_endian_bytes():
+    c = JiffyClock()
+    c.set(0x010203)
+    assert (c.lo(), c.mid(), c.hi()) == (0x03, 0x02, 0x01)
 
 
-def test_tod_roundtrip():
-    c = TodClock()
-    c.set(0)
-    c.from_tod(5, 30, 14, 9, 1)
-    tenths, s, m, h, pm = c.to_tod()
-    assert (tenths, s, m, h, pm) == (5, 30, 14, 9, 1)
-
-
-def test_midnight_wrap():
-    c = TodClock()
-    c.set(24 * 3600 * 60 - 1)
+def test_tick_and_rollover():
+    c = JiffyClock()
+    c.set(ROLLOVER - 1)
     c.tick(1)
     assert c.read() == 0
+    c.set(0)
+    c.tick(60)
+    assert c.read() == 60
 
 
 def main():

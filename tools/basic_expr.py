@@ -95,7 +95,7 @@ def evaluate(data, variables=None):
                 raise ExprSyntaxError("unterminated string")
             advance()
             return "".join(chars)
-        if t == 0xC2:
+        if t == 0xC3:
             advance()
             if advance() != 0x28:
                 raise ExprSyntaxError("missing ( after LEN")
