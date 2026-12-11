@@ -6,3 +6,4 @@ synth-kernal.bin linelo        low bytes of $0400 + 40*row: arithmetic, no choic
 synth-kernal.bin colour_codes  PETSCII colour codes in VIC colour order 0-15 (PRG)
 synth-kernal.bin OPEN..GETIN   jump table $FFC0-: JMP ($031A)...($0326) is the documented vectored contract
 synth-basic.bin banner         boot banner text: wording is an open decision due at M2 (handover); review it then
+synth-basic.bin err_msgs..err_in  error message words (DIVISION BY ZERO, TYPE MISMATCH, " ERROR", " IN "): user-visible text Andrew chose to match BASIC V2 exactly; the bytes are the ASCII spelling, no code
