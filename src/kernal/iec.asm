@@ -37,6 +37,7 @@ DFLTO  = $9A        ; current output device (3 = screen)
 IECBYT = $A4        ; byte being shifted in or out
 IECCNT = $A5        ; bit counter
 IECEOI = $A3        ; bit 7: EOI seen in the current ACPTR
+IECTMP = $A6        ; line-settle scratch (tape buffer index, idle during IEC)
 EAL    = $AE        ; $AE/$AF load/save pointer
 STAL   = $C1        ; $C1/$C2 save start
 MEMUSS = $C3        ; $C3/$C4 LOAD address from X/Y
@@ -46,41 +47,40 @@ FAT    = $0263      ; their device numbers
 SAT    = $026D      ; their secondary addresses (| $60)
 
 ; --- line primitives ---------------------------------------------------
+; assert (pull low) or release one output line, keeping the other bits
 clk_lo:
-    lda IEC_PORT
-    ora #IEC_CLK_OUT
+    lda #IEC_CLK_OUT
+    bne port_set
+data_lo:
+    lda #IEC_DATA_OUT
+    bne port_set
+atn_lo:
+    lda #IEC_ATN
+port_set:
+    ora IEC_PORT
     sta IEC_PORT
     rts
 clk_hi:
-    lda IEC_PORT
-    and #$EF
-    sta IEC_PORT
-    rts
-data_lo:
-    lda IEC_PORT
-    ora #IEC_DATA_OUT
-    sta IEC_PORT
-    rts
+    lda #$EF
+    bne port_clear
 data_hi:
-    lda IEC_PORT
-    and #$DF
-    sta IEC_PORT
-    rts
-atn_lo:
-    lda IEC_PORT
-    ora #IEC_ATN
-    sta IEC_PORT
-    rts
+    lda #$DF
+    bne port_clear
 atn_hi:
-    lda IEC_PORT
-    and #$F7
+    lda #$F7
+port_clear:
+    and IEC_PORT
     sta IEC_PORT
     rts
 ; read the inputs until two reads agree: C = DATA, N = CLK (1 = released)
 lines_in:
     lda IEC_PORT
-    cmp IEC_PORT
-    bne lines_in
+    and #$C0
+    sta IECTMP
+    lda IEC_PORT
+    and #$C0
+    cmp IECTMP
+    bne lines_in            ; lines still settling
     asl a
     rts
 
@@ -218,13 +218,15 @@ rx_timeout:
 rx_clk_low:
     lda #8
     sta IECCNT
-rx_bit:
-    jsr lines_in
-    bpl rx_bit              ; wait CLK released: bit valid
-    ror IECBYT              ; C = DATA
+rx_bit:                     ; tight loops: the talker's bit window is short.
+    bit IEC_PORT            ; BIT: V = CLK in, N = DATA in
+    bvc rx_bit              ; wait CLK released: bit valid (DATA set up before)
+    lda IEC_PORT
+    asl a                   ; C = DATA
+    ror IECBYT
 rx_bit_end:
-    jsr lines_in
-    bmi rx_bit_end          ; wait CLK low again
+    bit IEC_PORT
+    bvs rx_bit_end          ; wait CLK low again
     dec IECCNT
     bne rx_bit
     jsr data_lo             ; byte acknowledge
@@ -368,31 +370,33 @@ do_setmsg:
 
 ; --- error exits: carry set, A = KERNAL error number ----------------------
 err_too_many:
-    lda #1
-    .byte $2C               ; BIT abs: skip the next lda
+    ldx #1
+    bne err_exit
 err_open:
-    lda #2
-    .byte $2C
+    ldx #2
+    bne err_exit
 err_not_open:
-    lda #3
-    .byte $2C
+    ldx #3
+    bne err_exit
 err_not_found:
-    lda #4
-    .byte $2C
+    ldx #4
+    bne err_exit
 err_not_present:
-    lda #5
-    .byte $2C
+    ldx #5
+    bne err_exit
 err_not_input:
-    lda #6
-    .byte $2C
+    ldx #6
+    bne err_exit
 err_not_output:
-    lda #7
-    .byte $2C
+    ldx #7
+    bne err_exit
 err_no_name:
-    lda #8
-    .byte $2C
+    ldx #8
+    bne err_exit
 err_bad_device:
-    lda #9
+    ldx #9
+err_exit:
+    txa
     sec
     rts
 
@@ -495,13 +499,22 @@ close_slot:
     pla
     tax
     dec LDTND
-    ldy LDTND               ; move the last entry into the freed slot
+    ldy LDTND               ; move the last entry into the freed slot:
+    lda #3                  ; LAT, FAT and SAT are 10 bytes apart
+    sta IECCNT
+close_move:
     lda LAT,y
     sta LAT,x
-    lda FAT,y
-    sta FAT,x
-    lda SAT,y
-    sta SAT,x
+    txa
+    clc
+    adc #10
+    tax
+    tya
+    clc
+    adc #10
+    tay
+    dec IECCNT
+    bne close_move
 close_done:
     clc
     rts

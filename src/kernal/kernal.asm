@@ -353,21 +353,25 @@ ch_del:
     beq ch_ret
     dec PNTR
     jsr set_line_ptrs
-    ldy PNTR
+    ldx PNTR                ; X = destination column, Y = source column
 ch_del_loop:
-    cpy #39
+    txa
+    tay
+    iny
+    cpy #40
     bcs ch_del_end
+    lda (USER),y            ; colour first, then the character
+    dey
+    sta (USER),y
     iny
     lda (PNT),y
     dey
     sta (PNT),y
-    iny
-    lda (USER),y
-    dey
-    sta (USER),y
-    iny
+    inx
     bne ch_del_loop
 ch_del_end:
+    txa
+    tay
     lda #$20
     sta (PNT),y
     rts
@@ -524,12 +528,12 @@ do_ioinit:
     lda #$00
     sta $DC03               ; port B (keyboard rows) all inputs
     sta $DD03
+    lda #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
+    sta $DD02
     lda #$7F
     sta $DC00
     lda #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
     sta $DD00
-    lda #$3F
-    sta $DD02
     lda #$37                ; port value first: setting the DDR first would
     sta $01                 ; drive 0s and bank the KERNAL out under us
     lda #$2F
@@ -549,13 +553,16 @@ do_ioinit:
 ; RAMTAS: clear zero page, pages 2 and 3; set the tape buffer pointer,
 ; MEMBOT ($0800) and MEMTOP ($A000) and the screen page
 do_ramtas:
-    lda #0
-    tay
+    ldx #0
 rt_clear:
-    sta $0002,y
-    sta $0200,y
-    sta $0300,y
-    iny
+    lda #0
+    sta $0300,x
+    sta $0200,x
+    cpx #2
+    bcc rt_skip_cpu_port    ; $0000/$0001 are the 6510 port: keep them
+    sta $0000,x
+rt_skip_cpu_port:
+    inx
     bne rt_clear
     lda #$3C
     sta $B2
