@@ -6,6 +6,7 @@ Oracle for the 6502 do_run. Step-limited so GOTO loops can't hang tests.
 from basic_expr import ExprSyntaxError, evaluate
 from basic_line import Program
 from basic_run import Runner, fmt
+from cbm_float import CbmFloat
 
 PRINT = 0x99
 LET = 0x88
@@ -13,6 +14,11 @@ GOTO = 0x89
 END = 0x80
 IF = 0x8B
 THEN = 0xA7
+FOR = 0x81
+NEXT = 0x82
+TO = 0xA4
+STEP = 0xA9
+EQ = 0xB2
 
 
 class StepLimit(Exception):
@@ -23,6 +29,7 @@ class Interpreter(Runner):
     def __init__(self):
         super().__init__()
         self.program = Program()
+        self.loops = []
 
     def execute(self, max_steps=10000):
         lines = [(ln, t) for _, ln, t in self.program._lines()]
@@ -55,6 +62,10 @@ class Interpreter(Runner):
             elif t0 == GOTO:
                 target = self._parse_int(toks[1:])
                 pc = next((i for i, (l, _) in enumerate(lines) if l == target), len(lines))
+            elif t0 == FOR:
+                pc = self._do_for(toks, pc, lines)
+            elif t0 == NEXT:
+                pc = self._do_next(pc)
             elif t0 == IF:
                 then_idx = next((i for i, t in enumerate(toks) if t == THEN), len(toks))
                 cond = toks[1:then_idx]
@@ -83,6 +94,47 @@ class Interpreter(Runner):
                 out.append("?SYNTAX ERROR")
                 pc += 1
         return "\n".join(out)
+
+    def _do_for(self, toks, pc, lines):
+        rest = toks[1:]
+        if not rest or not (0x41 <= rest[0] <= 0x5A or 0x61 <= rest[0] <= 0x7A):
+            return pc + 1
+        name = chr(rest[0]).upper()
+        i = 1
+        if i < len(rest) and rest[i] in (0x24, 0x25):
+            name += chr(rest[i])
+            i += 1
+        if i >= len(rest) or rest[i] != EQ:
+            return pc + 1
+        rest = rest[i + 1:]
+        to_idx = next((j for j, t in enumerate(rest) if t == TO), len(rest))
+        start_toks = rest[:to_idx]
+        rest = rest[to_idx + 1:] if to_idx < len(rest) else []
+        step_idx = next((j for j, t in enumerate(rest) if t == STEP), len(rest))
+        end_toks = rest[:step_idx]
+        step_toks = rest[step_idx + 1:] if step_idx < len(rest) else []
+        try:
+            start = evaluate(start_toks, self.vars)
+            end = evaluate(end_toks, self.vars)
+            step = evaluate(step_toks, self.vars) if step_toks else CbmFloat.from_int(1)
+        except (ExprSyntaxError, ZeroDivisionError):
+            return pc + 1
+        self.vars[name] = start
+        self.loops.append({"var": name, "end": end.to_float(),
+                           "step": step.to_float(), "pc": pc + 1})
+        return pc + 1
+
+    def _do_next(self, pc):
+        if not self.loops:
+            return pc + 1
+        frame = self.loops[-1]
+        cur = self.vars.get(frame["var"], CbmFloat()).to_float() + frame["step"]
+        self.vars[frame["var"]] = CbmFloat.from_float(cur)
+        cont = (cur <= frame["end"]) if frame["step"] >= 0 else (cur >= frame["end"])
+        if cont:
+            return frame["pc"]
+        self.loops.pop()
+        return pc + 1
 
     def _exec_inline(self, toks, lines):
         t0 = toks[0]

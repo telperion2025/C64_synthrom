@@ -851,6 +851,10 @@ run_have:
     beq run_goto
     cmp #$8B
     beq run_if
+    cmp #$81
+    beq run_for
+    cmp #$82
+    beq run_next_cmd
     cmp #$80
     beq run_done
     cmp #$88
@@ -904,6 +908,132 @@ run_next:
     jmp run_walk
 run_done:
     rts
+
+run_for:
+    ldx #1
+    jsr parse_varname
+    cpx OUTIDX
+    bcs run_next
+    lda $0300,x
+    cmp #$B2
+    bne run_next
+    inx
+    jsr expr
+    jsr store_var
+    cpx OUTIDX
+    bcs run_next
+    lda $0300,x
+    cmp #$A4
+    bne run_next
+    inx
+    jsr expr
+    jsr push_res
+    lda #1
+    sta $16
+    lda #0
+    sta $17
+    cpx OUTIDX
+    bcs for_step_done
+    lda $0300,x
+    cmp #$A9
+    bne for_step_done
+    inx
+    jsr expr
+    lda $14
+    sta $16
+    lda $15
+    sta $17
+for_step_done:
+    jsr pop_res
+    lda $06
+    sta $60
+    lda $07
+    sta $61
+    lda $16
+    sta $62
+    lda $17
+    sta $63
+    lda $14
+    sta $64
+    lda $15
+    sta $65
+    lda $18
+    sta $66
+    lda $19
+    sta $67
+    lda $67
+    pha
+    lda $66
+    pha
+    lda $65
+    pha
+    lda $64
+    pha
+    lda $63
+    pha
+    lda $62
+    pha
+    lda $61
+    pha
+    lda $60
+    pha
+    jmp run_next
+
+run_next_cmd:
+    pla
+    sta $60
+    pla
+    sta $61
+    pla
+    sta $62
+    pla
+    sta $63
+    pla
+    sta $64
+    pla
+    sta $65
+    pla
+    sta $66
+    pla
+    sta $67
+    lda $66
+    sta $18
+    lda $67
+    sta $19
+    jsr parse_var
+    clc
+    lda $14
+    adc $64
+    sta $14
+    lda $15
+    adc $65
+    sta $15
+    jsr store_var
+    lda $65
+    and #$80
+    bne next_down
+    sec
+    lda $62
+    sbc $14
+    lda $63
+    sbc $15
+    bmi next_done
+    jmp next_loop
+next_down:
+    sec
+    lda $14
+    sbc $62
+    lda $15
+    sbc $63
+    bmi next_done
+next_loop:
+    lda $60
+    sta PTRL
+    lda $61
+    sta PTRH
+    jmp run_walk
+next_done:
+    jmp run_next
 
 parse_goto_lineno:
     lda #0

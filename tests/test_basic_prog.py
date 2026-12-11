@@ -69,6 +69,21 @@ def test_if_then_inline():
     assert it.execute() == "9\n0"
 
 
+def test_for_next():
+    it = make([(10, "FOR I=1 TO 3"), (20, "PRINT I"), (30, "NEXT I")])
+    assert it.execute() == "1\n2\n3"
+
+
+def test_for_step_negative():
+    it = make([(10, "FOR I=10 TO 2 STEP -2"), (20, "PRINT I"), (30, "NEXT I")])
+    assert it.execute() == "10\n8\n6\n4\n2"
+
+
+def test_for_runs_body_once_when_start_gt_end():
+    it = make([(10, "FOR I=5 TO 1"), (20, "PRINT I"), (30, "NEXT I"), (40, "PRINT 0")])
+    assert it.execute() == "5\n0"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
