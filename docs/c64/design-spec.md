@@ -108,7 +108,7 @@ Two regimes:
 
 - VICE runs the synthetic ROM image via its ROM-replacement config (replace basic, kernal, chargen images — supported without patching; a pure drop-in, *simpler than the Mac SE/Mini vMac trap-stub surgery*).
 - **Oracle method:** the real dumped ROM (privately held, per the 2026-11-28 policy) runs the same test program in the same VICE build; comparison is by **observable behaviour** — screen text (PETSCII grid), memory diffs (RAM snapshot after test), IEC bus traces, drive image contents after SAVE — never by internal state or by instruction streams.
-- **Golden trace harness (trs80gp/TRS-80 precedent):** scripted programs run under both ROMs headless, outputs hashed (screen grid, ZP/RAM map, bus log) and diffed; mismatches = bug ledger entries. [TBD exact VICE headless automation: monitor command scripts vs other batch modes — settle at M0.]
+- **Golden trace harness (trs80gp/TRS-80 precedent):** scripted programs run under both ROMs headless, outputs hashed (screen grid, ZP/RAM map, bus log) and diffed; mismatches = bug ledger entries. [S] VICE headless automation: remote-monitor socket harness (`tools/vice_mon.py`, `tools/vice_headless.py`), settled at M0 tooling.
 
 ### 4.2 Provenance discipline
 
@@ -153,7 +153,7 @@ Two regimes:
 
 | # | Item | Status |
 |---|------|--------|
-| 1 | VICE headless automation law (monitor batch vs ROM-replace config specifics) | TBD, M0 |
+| 1 | VICE headless automation law | [S] settled with M0 tooling: drive headless `x64` through the remote-monitor socket (`-remotemonitor`) with ROM-replacement flags; harness in `tools/` |
 | 2 | Boot banner trademark posture (identical banner vs synthetic variant) | TBD, M1 |
 | 3 | $01 port edge cases (CASS WR/MOTOR bit law under all editor states) | [S] to probe M1 |
 | 4 | FP exhaustiveness (RND law, transcendental table behaviour) | TBD, M2 |

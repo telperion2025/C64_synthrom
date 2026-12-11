@@ -1,0 +1,36 @@
+# tools/
+
+Oracle-side harness. Everything here runs **outside** the repo's clean-room boundary:
+it drives a local VICE install and the privately-held oracle ROMs (never committed,
+see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
+
+- `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
+- `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
+- `petscii.py` — screen-RAM → text grid + hashing helpers.
+- `contract_probe.py` — **M0**: breakpoints/watches on the KERNAL jump table and zero-page
+  ranges across a corpus, producing a ranked coverage report.
+- `golden_trace.py` — runs one program under oracle ROMs vs synthetic ROMs, hashes
+  screen grid + RAM regions, emits a diff report (the M1–M6 acceptance harness).
+
+## M0 runbook
+
+```sh
+cp tests/corpus.tsv.example corpus.tsv   # fill in your corpus
+python3 tools/contract_probe.py \
+  --corpus-dir /path/to/corpus --manifest corpus.tsv \
+  --rom-dir /path/to/oracle-roms \
+  --vice x64 --run-seconds 30 \
+  --out docs/c64/m0-coverage-report.md
+```
+
+Requires VICE 3.x with remote monitor enabled (`-remotemonitor`, default port 6510).
+The settled headless-automation law (spec TBD #1): drive VICE through the remote-monitor
+socket; never scrape GUI screenshots.
+
+## Golden trace
+
+```sh
+python3 tools/golden_trace.py \
+  --oracle-rom-dir /path/to/oracle-roms --synth-rom-dir build/ \
+  --program /path/to/test.prg --run-seconds 10 --out build/trace
+```
