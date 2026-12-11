@@ -1,0 +1,203 @@
+; Clean-room IEC serial bus layer (M3). Lines on CIA2 port A $DD00.
+; Line map per PRG: ATN=$08, DATA=$10, CLK=$20.
+
+IEC_PORT = $DD00
+IEC_ATN  = $08
+IEC_DATA = $10
+IEC_CLK  = $20
+
+SA     = $B9
+FA     = $BA
+FNADR  = $BB
+FNLEN  = $B7
+LFN    = $B8
+STATUS = $90
+
+iec_set_atn:
+    pha
+    lda IEC_PORT
+    and #<~IEC_ATN & $FF
+    ora IEC_ATN
+    sta IEC_PORT
+    pla
+    rts
+
+iec_clear_atn:
+    pha
+    lda IEC_PORT
+    and #<~IEC_ATN & $FF
+    sta IEC_PORT
+    pla
+    rts
+
+iec_talk:
+    jsr iec_untlk
+    jsr iec_unlsn
+    lda FA
+    jsr iec_send_atn_byte
+    lda SA
+    ora #$40
+    jsr iec_send_atn_byte
+    rts
+
+iec_listen:
+    jsr iec_unlsn
+    lda FA
+    jsr iec_send_atn_byte
+    lda SA
+    ora #$20
+    jsr iec_send_atn_byte
+    rts
+
+iec_unlsn:
+    lda #$3F
+    jsr iec_send_atn_byte
+    rts
+
+iec_untlk:
+    lda #$5F
+    jsr iec_send_atn_byte
+    rts
+
+iec_send_atn_byte:
+    pha
+    jsr iec_set_atn
+    jsr iec_send_byte
+    jsr iec_clear_atn
+    pla
+    rts
+
+iec_send_byte:
+    ldx #8
+isb_loop:
+    lsr a
+    bcc isb_zero
+    lda IEC_PORT
+    ora #IEC_DATA
+    bne isb_out
+isb_zero:
+    lda IEC_PORT
+    and #<~IEC_DATA & $FF
+isb_out:
+    sta IEC_PORT
+    lda IEC_PORT
+    ora #IEC_CLK
+    sta IEC_PORT
+    lda IEC_PORT
+    and #<~IEC_CLK & $FF
+    sta IEC_PORT
+    dex
+    bne isb_loop
+    rts
+
+iec_ciout:
+    jmp iec_send_byte
+
+iec_acptr:
+    lda #0
+    rts
+
+do_setlfs:
+    rts
+
+do_setnam:
+    rts
+
+do_setmsg:
+    rts
+
+do_open:
+    lda FA
+    cmp #8
+    bne do_open_done
+    jsr iec_talk
+    lda FNLEN
+    beq do_open_done
+    ldy #0
+open_loop:
+    lda (FNADR),y
+    jsr iec_ciout
+    iny
+    cpy FNLEN
+    bne open_loop
+    jsr iec_unlsn
+do_open_done:
+    rts
+
+do_close:
+    lda FA
+    cmp #8
+    bne do_close_done
+    jsr iec_listen
+    lda LFN
+    ora #$E0
+    jsr iec_ciout
+    jsr iec_unlsn
+do_close_done:
+    rts
+
+do_chkin:
+    lda FA
+    cmp #8
+    bne do_chkin_done
+    jsr iec_listen
+    jsr iec_unlsn
+do_chkin_done:
+    rts
+
+do_chkout:
+    lda FA
+    cmp #8
+    bne do_chkout_done
+    jsr iec_talk
+    jsr iec_untlk
+do_chkout_done:
+    rts
+
+do_clrchn:
+    jsr iec_unlsn
+    jsr iec_untlk
+    rts
+
+do_load:
+    lda FA
+    cmp #8
+    bne do_load_done
+    jsr iec_listen
+    lda #'L' & $7F
+    jsr iec_ciout
+    lda FNLEN
+    beq do_load_cmd_done
+    ldy #0
+load_loop:
+    lda (FNADR),y
+    jsr iec_ciout
+    iny
+    cpy FNLEN
+    bne load_loop
+do_load_cmd_done:
+    jsr iec_unlsn
+    jsr iec_talk
+do_load_done:
+    rts
+
+do_save:
+    lda FA
+    cmp #8
+    bne do_save_done
+    jsr iec_listen
+    lda #'S' & $7F
+    jsr iec_ciout
+    lda FNLEN
+    beq do_save_cmd_done
+    ldy #0
+save_loop:
+    lda (FNADR),y
+    jsr iec_ciout
+    iny
+    cpy FNLEN
+    bne save_loop
+do_save_cmd_done:
+    jsr iec_unlsn
+do_save_done:
+    rts

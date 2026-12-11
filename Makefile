@@ -21,6 +21,7 @@ test:
 	$(PY) tests/test_basic_run.py
 	$(PY) tests/test_basic_prog.py
 	$(PY) tests/test_fp_funcs.py
+	$(PY) tests/test_iec.py
 
 m0:
 	$(PY) tools/contract_probe.py --help

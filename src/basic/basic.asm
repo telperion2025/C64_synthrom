@@ -1602,6 +1602,8 @@ pk_pr:
 pk_done:
     rts
 
+.include "fp.asm"
+
 kwtab:
     .byte $80
     .text "END"

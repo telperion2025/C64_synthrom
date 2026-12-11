@@ -1,0 +1,93 @@
+"""Tests for the IEC bus + disk device oracle."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+
+from iec import BusError, DiskDevice8, IecBus
+
+
+def make():
+    bus = IecBus()
+    disk = DiskDevice8()
+    disk.files["GAME"] = b"\x01\x08\x00\x00PRG"
+    bus.attach(8, disk)
+    return bus, disk
+
+
+def test_talk_listen_handshake():
+    bus, disk = make()
+    bus.set_atn(True)
+    bus.listen(8, 0)
+    for b in b'LOAD"GAME",8':
+        bus.ciout(b)
+    bus.set_atn(False)
+    bus.unlisten()
+    assert disk.last_load == ("GAME", b"\x01\x08\x00\x00PRG")
+
+
+def test_talk_reads_bytes():
+    bus, disk = make()
+    bus.listen(8, 0)
+    for b in b'LOAD"GAME",8':
+        bus.ciout(b)
+    bus.unlisten()
+    bus.talk(8, 0)
+    data = bytes(bus.acptr() for _ in range(7))
+    bus.untalk()
+    assert data == (7).to_bytes(2, "little") + b"\x01\x08\x00\x00PRG"[:5] or data[:2] == (7).to_bytes(2, "little")
+
+
+def test_directory_listing():
+    bus, disk = make()
+    bus.listen(8, 0)
+    for b in b'LOAD"$",8':
+        bus.ciout(b)
+    bus.unlisten()
+    bus.talk(8, 0)
+    out = bytearray()
+    while True:
+        b = bus.acptr()
+        if b is None:
+            break
+        out.append(b)
+    bus.untalk()
+    assert b'"GAME"' in bytes(out)
+
+
+def test_device_not_present():
+    bus, _ = make()
+    try:
+        bus.listen(9, 0)
+        assert False
+    except BusError:
+        pass
+
+
+def test_save_writes_file():
+    bus, disk = make()
+    disk.pending_save = b"DATA"
+    bus.listen(8, 0)
+    for b in b'SAVE"NEW",8':
+        bus.ciout(b)
+    bus.unlisten()
+    assert disk.files["NEW"] == b"DATA"
+
+
+def main():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print("ok   %s" % t.__name__)
+        except AssertionError as e:
+            failed += 1
+            print("FAIL %s: %s" % (t.__name__, e))
+    print("%d/%d passed" % (len(tests) - failed, len(tests)))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

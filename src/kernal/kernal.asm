@@ -295,23 +295,23 @@ IOINIT: jmp do_ioinit
 RAMTAS: jmp do_ramtas
 RESTOR: jmp do_restor
 VECTOR: jmp do_restor
-SETMSG: rts
+SETMSG: jmp do_setmsg
 SECOND: rts
 TKSA:   rts
 MEMTOP: jmp do_memtop
 MEMBOT: jmp do_membot
 KEY:    jmp scnkey_impl
-SETNAM: rts
-SETLFS: rts
-OPEN:   rts
-CLOSE:  rts
-CHKIN:  rts
-CHKOUT: rts
-CLRCHN: jmp do_clall
+SETNAM: jmp do_setnam
+SETLFS: jmp do_setlfs
+OPEN:   jmp do_open
+CLOSE:  jmp do_close
+CHKIN:  jmp do_chkin
+CHKOUT: jmp do_chkout
+CLRCHN: jmp do_clrchn
 BASIN:  jmp do_getin
 BSOUT:  jmp do_chrout
-LOAD:   rts
-SAVE:   rts
+LOAD:   jmp do_load
+SAVE:   jmp do_save
 SETTIM: rts
 RDTIM:  rts
 STOP:   jmp do_stop
@@ -323,6 +323,8 @@ PLOT:   rts
 IOBASE: jmp do_iobase
 SLOT_FFDE: rts
 CINT:   jmp do_scinit
+
+.include "iec.asm"
 
 ; --- vectors ---
 .org $FFFA
