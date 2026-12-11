@@ -31,6 +31,16 @@ def evaluate(data, variables=None):
     def is_alpha(t):
         return t is not None and (0x41 <= t <= 0x5A or 0x61 <= t <= 0x7A)
 
+    def parse_relation():
+        v = parse_expr()
+        if peek() in (0xB1, 0xB2, 0xB3):
+            op = advance()
+            r = parse_expr()
+            a, b = v.to_float(), r.to_float()
+            ok = (a > b) if op == 0xB1 else (a == b) if op == 0xB2 else (a < b)
+            return CbmFloat.from_int(-1 if ok else 0)
+        return v
+
     def parse_expr():
         v = parse_term()
         while peek() in (0xAA, 0xAB):
@@ -81,7 +91,7 @@ def evaluate(data, variables=None):
             return variables.get(name, CbmFloat())
         raise ExprSyntaxError("unexpected token $%02X" % t if t is not None else "unexpected end")
 
-    v = parse_expr()
+    v = parse_relation()
     if pos[0] != len(toks):
         raise ExprSyntaxError("trailing tokens")
     return v

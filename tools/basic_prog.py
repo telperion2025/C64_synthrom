@@ -11,6 +11,8 @@ PRINT = 0x99
 LET = 0x88
 GOTO = 0x89
 END = 0x80
+IF = 0x8B
+THEN = 0xA7
 
 
 class StepLimit(Exception):
@@ -53,6 +55,25 @@ class Interpreter(Runner):
             elif t0 == GOTO:
                 target = self._parse_int(toks[1:])
                 pc = next((i for i, (l, _) in enumerate(lines) if l == target), len(lines))
+            elif t0 == IF:
+                then_idx = next((i for i, t in enumerate(toks) if t == THEN), len(toks))
+                cond = toks[1:then_idx]
+                rest = toks[then_idx + 1:] if then_idx < len(toks) else []
+                try:
+                    truth = evaluate(cond, self.vars).to_float()
+                except (ExprSyntaxError, ZeroDivisionError):
+                    truth = 0.0
+                if truth == -1:
+                    if rest and all(0x30 <= t <= 0x39 for t in rest):
+                        pc = next((i for i, (l, _) in enumerate(lines)
+                                   if l == self._parse_int(rest)), len(lines))
+                    elif rest:
+                        out.append(self._exec_inline(rest, lines))
+                        pc += 1
+                    else:
+                        pc += 1
+                else:
+                    pc += 1
             elif 0x41 <= t0 <= 0x5A or 0x61 <= t0 <= 0x7A:
                 r = self._assign(toks)
                 if r:
@@ -62,6 +83,19 @@ class Interpreter(Runner):
                 out.append("?SYNTAX ERROR")
                 pc += 1
         return "\n".join(out)
+
+    def _exec_inline(self, toks, lines):
+        t0 = toks[0]
+        if t0 == PRINT:
+            try:
+                return fmt(evaluate(toks[1:], self.vars))
+            except (ExprSyntaxError, ZeroDivisionError):
+                return "?SYNTAX ERROR"
+        if t0 == LET:
+            return self._assign(toks[1:])
+        if 0x41 <= t0 <= 0x5A or 0x61 <= t0 <= 0x7A:
+            return self._assign(toks)
+        return "?SYNTAX ERROR"
 
     def _assign(self, toks):
         if not toks:

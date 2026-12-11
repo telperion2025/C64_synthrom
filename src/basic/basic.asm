@@ -323,6 +323,69 @@ dp_str:
     bne dp_str
 
 expr:
+    jsr arith
+    cpx OUTIDX
+    bcs ex_rel_done
+    lda $0300,x
+    cmp #$B1
+    beq rel
+    cmp #$B2
+    beq rel
+    cmp #$B3
+    beq rel
+ex_rel_done:
+    rts
+rel:
+    sta $18
+    jsr push_res
+    inx
+    jsr arith
+    jsr pop_res
+    lda $17
+    eor $15
+    and #$80
+    beq rel_samesign
+    lda $17
+    and #$80
+    bne rel_lt
+    jmp rel_gt
+rel_samesign:
+    lda $17
+    cmp $15
+    bcc rel_lt
+    bne rel_gt
+    lda $16
+    cmp $14
+    bcc rel_lt
+    bne rel_gt
+    jmp rel_eq
+rel_lt:
+    lda $18
+    cmp #$B3
+    beq rel_true
+    jmp rel_false
+rel_gt:
+    lda $18
+    cmp #$B1
+    beq rel_true
+    jmp rel_false
+rel_eq:
+    lda $18
+    cmp #$B2
+    beq rel_true
+    jmp rel_false
+rel_true:
+    lda #$FF
+    sta $14
+    sta $15
+    rts
+rel_false:
+    lda #0
+    sta $14
+    sta $15
+    rts
+
+arith:
     jsr term
 ex_loop:
     cpx OUTIDX
@@ -786,6 +849,8 @@ run_have:
     beq run_print
     cmp #$89
     beq run_goto
+    cmp #$8B
+    beq run_if
     cmp #$80
     beq run_done
     cmp #$88
@@ -807,6 +872,27 @@ run_bare:
     jmp run_next
 run_goto:
     ldx #1
+    jsr parse_goto_lineno
+    jsr find_line
+    jmp run_walk
+run_if:
+    ldx #1
+    jsr expr
+    lda $14
+    ora $15
+    beq run_next
+    cpx OUTIDX
+    bcs run_next
+    lda $0300,x
+    cmp #$A7
+    bne run_if_num
+    inx
+run_if_num:
+    cpx OUTIDX
+    bcs run_next
+    lda $0300,x
+    cmp #$30
+    bcc run_next
     jsr parse_goto_lineno
     jsr find_line
     jmp run_walk

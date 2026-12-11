@@ -45,6 +45,30 @@ def test_step_limit():
         pass
 
 
+def test_if_then_goto():
+    it = make([(10, "A=1"), (20, "IF A=1 THEN 40"), (30, "GOTO 50"), (40, "PRINT 1"), (50, "PRINT 0")])
+    assert it.execute() == "1\n0"
+
+
+def test_if_false_skips():
+    it = make([(10, "A=2"), (20, "IF A=1 THEN 40"), (30, "GOTO 50"), (40, "PRINT 1"), (50, "PRINT 0")])
+    assert it.execute() == "0"
+
+
+def test_comparisons():
+    from basic_expr import evaluate as ev
+    from basic_line import tokenize as tk
+    assert ev(tk("3>2")).to_float() == -1
+    assert ev(tk("2>3")).to_float() == 0
+    assert ev(tk("2=2")).to_float() == -1
+    assert ev(tk("2<3")).to_float() == -1
+
+
+def test_if_then_inline():
+    it = make([(10, "A=5"), (20, "IF A>3 THEN PRINT 9"), (30, "PRINT 0")])
+    assert it.execute() == "9\n0"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
