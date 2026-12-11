@@ -1,4 +1,14 @@
-; Clean-room BASIC stub (M1): banner + READY. + key echo. Own dialect comes at M2.
+; Clean-room BASIC (M2 increment): banner, READY., line input, tokenizer,
+; program store, LIST. Own dialect; token-compatible with BASIC V2.
+
+LNLO   = $14
+LNHI   = $15
+LEN    = $02
+OUTIDX = $03
+PTRL   = $FB
+PTRH   = $FC
+KLPTRL = $08
+KLPTRH = $09
 
 .org $A000
     jmp basic_cold
@@ -12,22 +22,817 @@ banner_loop:
     inx
     bne banner_loop
 banner_done:
-    ldx #0
-ready_loop:
-    lda ready,x
-    beq ready_done
-    jsr $FFD2
-    inx
-    bne ready_loop
-ready_done:
     lda #$FF
     sta $39
     sta $3A
 main_loop:
-    jsr $FFCC
+    jsr print_ready
+    jsr read_line
+    tya
     beq main_loop
-    jsr $FFD2
+    sta LEN
+    ldx #0
+ml_skip:
+    cpx LEN
+    beq main_loop
+    lda $0200,x
+    cmp #$20
+    bne ml_have
+    inx
+    bne ml_skip
+ml_have:
+    lda $0200,x
+    cmp #$30
+    bcc ml_cmd
+    cmp #$3A
+    bcs ml_cmd
+    jsr parse_lineno
+    jsr tokenize_line
+    jsr insert_line
     jmp main_loop
+ml_cmd:
+    jsr tokenize_line
+    lda $0300
+    cmp #$9B
+    beq do_list
+    ldx #0
+err_loop:
+    lda syntax_err,x
+    beq err_done
+    jsr $FFD2
+    inx
+    bne err_loop
+err_done:
+    jmp main_loop
+
+print_ready:
+    ldx #0
+pr_loop:
+    lda ready,x
+    beq pr_done
+    jsr $FFD2
+    inx
+    bne pr_loop
+pr_done:
+    rts
+
+read_line:
+    ldy #0
+rl_loop:
+    jsr $FFCC
+    beq rl_loop
+    cmp #$0D
+    beq rl_done
+    cmp #$14
+    bne rl_store
+    cpy #0
+    beq rl_loop
+    dey
+    lda #$14
+    jsr $FFD2
+    jmp rl_loop
+rl_store:
+    sta $0200,y
+    jsr $FFD2
+    iny
+    bne rl_loop
+rl_done:
+    lda #$0D
+    jsr $FFD2
+    rts
+
+parse_lineno:
+    lda #0
+    sta LNLO
+    sta LNHI
+pl_loop:
+    cpx LEN
+    bcs pl_done
+    lda $0200,x
+    cmp #$30
+    bcc pl_done
+    cmp #$3A
+    bcs pl_done
+    sec
+    sbc #$30
+    sta $04
+    lda LNLO
+    sta $05
+    lda LNHI
+    sta $06
+    lda $05
+    asl a
+    rol $06
+    asl a
+    rol $06
+    asl a
+    rol $06
+    clc
+    adc $05
+    sta LNLO
+    lda $06
+    adc LNHI
+    sta LNHI
+    lda LNLO
+    clc
+    adc $04
+    sta LNLO
+    lda LNHI
+    adc #0
+    sta LNHI
+    inx
+    jmp pl_loop
+pl_done:
+    rts
+
+tokenize_line:
+    lda #0
+    sta OUTIDX
+tk_loop:
+    cpx LEN
+    bcs tk_done
+    lda $0200,x
+    cmp #$20
+    beq tk_copy
+    cmp #$22
+    beq tk_string
+    cmp #$3F
+    beq tk_question
+    jsr is_alpha
+    bcc tk_copy
+    jsr match_keyword
+    bcc tk_loop
+tk_copy:
+    ldy OUTIDX
+    lda $0200,x
+    sta $0300,y
+    inc OUTIDX
+    inx
+    bne tk_loop
+tk_done:
+    rts
+tk_question:
+    ldy OUTIDX
+    lda #$99
+    sta $0300,y
+    inc OUTIDX
+    inx
+    jmp tk_loop
+tk_string:
+    ldy OUTIDX
+tk_str_loop:
+    lda $0200,x
+    sta $0300,y
+    inc OUTIDX
+    inx
+    cpx LEN
+    bcs tk_done
+    cmp #$22
+    bne tk_str_loop
+    jmp tk_loop
+
+is_alpha:
+    cmp #$41
+    bcc ia_no
+    cmp #$5B
+    bcc ia_yes
+    cmp #$61
+    bcc ia_no
+    cmp #$7B
+    bcc ia_yes
+ia_no:
+    clc
+    rts
+ia_yes:
+    sec
+    rts
+
+to_upper:
+    cmp #$61
+    bcc tu_done
+    cmp #$7B
+    bcs tu_done
+    sec
+    sbc #$20
+tu_done:
+    rts
+
+match_keyword:
+    lda #<kwtab
+    sta KLPTRL
+    lda #>kwtab
+    sta $09
+mk_loop:
+    ldy #0
+    lda (KLPTRL),y
+    beq mk_fail
+    sta $0A
+    stx $05
+    ldy #1
+mk_cmp:
+    cpx LEN
+    bcs mk_nomatch
+    lda (KLPTRL),y
+    beq mk_match
+    sta $06
+    lda $0200,x
+    jsr to_upper
+    cmp $06
+    bne mk_nomatch
+    inx
+    iny
+    bne mk_cmp
+mk_match:
+    lda $0A
+    ldy OUTIDX
+    sta $0300,y
+    inc OUTIDX
+    ldx $05
+    clc
+    rts
+mk_nomatch:
+    ldx $05
+    ldy #1
+mk_skip:
+    lda (KLPTRL),y
+    beq mk_adv
+    iny
+    bne mk_skip
+mk_adv:
+    iny
+    tya
+    clc
+    adc KLPTRL
+    sta KLPTRL
+    bcc mk_loop
+    inc $09
+    jmp mk_loop
+mk_fail:
+    sec
+    rts
+
+off_to_abs:
+    lda $2B
+    clc
+    adc PTRL
+    sta $FB
+    lda $2C
+    adc PTRH
+    sta $FC
+    rts
+
+insert_line:
+    lda #0
+    sta PTRL
+    sta PTRH
+    sta $0B
+il_walk:
+    jsr off_to_abs
+    ldy #0
+    lda ($FB),y
+    sta $08
+    iny
+    lda ($FB),y
+    sta $09
+    lda $08
+    ora $09
+    beq il_insert
+    ldy #2
+    lda ($FB),y
+    sta $0C
+    iny
+    lda ($FB),y
+    sta $0D
+    lda LNHI
+    cmp $0D
+    bcc il_insert
+    bne il_next
+    lda LNLO
+    cmp $0C
+    bcc il_insert
+    beq il_replace
+il_next:
+    lda PTRL
+    sta $06
+    lda PTRH
+    sta $07
+    lda #1
+    sta $0B
+    ldy #4
+il_scan:
+    lda ($FB),y
+    beq il_adv
+    iny
+    bne il_scan
+il_adv:
+    iny
+    tya
+    clc
+    adc PTRL
+    sta PTRL
+    lda PTRH
+    adc #0
+    sta PTRH
+    jmp il_walk
+il_replace:
+    ldy #4
+il_rlen:
+    lda ($FB),y
+    beq il_rlen_done
+    iny
+    bne il_rlen
+il_rlen_done:
+    iny
+    sty $04
+    lda $2D
+    sec
+    sbc $04
+    sta $10
+    lda $2E
+    sbc #0
+    sta $11
+    lda PTRL
+    clc
+    adc $04
+    sta $FB
+    lda PTRH
+    adc #0
+    sta $FC
+il_down:
+    lda $FB
+    cmp $2D
+    lda $FC
+    sbc $2E
+    bcs il_down_done
+    ldy #0
+    lda ($FB),y
+    pha
+    lda PTRL
+    clc
+    adc $04
+    sta $0E
+    lda PTRH
+    adc #0
+    sta $0F
+    pla
+    ldy #0
+    sta ($0E),y
+    inc $FB
+    bne il_down
+    inc $FC
+    jmp il_down
+il_down_done:
+    lda $10
+    sta $2D
+    lda $11
+    sta $2E
+    lda #0
+    sta PTRL
+    sta PTRH
+    sta $0B
+    jmp il_walk
+il_insert:
+    lda OUTIDX
+    clc
+    adc #5
+    sta $04
+    lda $2D
+    bne il_s0
+    dec $2E
+il_s0:
+    dec $2D
+    lda $2D
+    clc
+    adc $04
+    sta $0E
+    lda $2E
+    adc #0
+    sta $0F
+    jsr off_to_abs
+il_up:
+    lda $2D
+    cmp $FB
+    lda $2E
+    sbc $FC
+    bcc il_up_done
+    ldy #0
+    lda ($2D),y
+    sta ($0E),y
+    lda $2D
+    bne il_d1
+    dec $2E
+il_d1:
+    dec $2D
+    lda $0E
+    bne il_d2
+    dec $0F
+il_d2:
+    dec $0E
+    jmp il_up
+il_up_done:
+    lda $2D
+    clc
+    adc $04
+    sta $2D
+    lda $2E
+    adc #0
+    sta $2E
+    jsr off_to_abs
+    lda PTRL
+    clc
+    adc $04
+    sta $12
+    lda PTRH
+    adc #0
+    sta $13
+    ldy #0
+    lda $12
+    sta ($FB),y
+    iny
+    lda $13
+    sta ($FB),y
+    lda LNLO
+    iny
+    sta ($FB),y
+    lda LNHI
+    iny
+    sta ($FB),y
+    ldx #0
+    ldy #4
+il_tok:
+    cpx OUTIDX
+    bcs il_term
+    lda $0300,x
+    sta ($FB),y
+    inx
+    iny
+    bne il_tok
+il_term:
+    lda #0
+    sta ($FB),y
+    lda $0B
+    beq il_done
+    lda $2B
+    clc
+    adc $06
+    sta $FB
+    lda $2C
+    adc $07
+    sta $FC
+    ldy #0
+    lda PTRL
+    sta ($FB),y
+    iny
+    lda PTRH
+    sta ($FB),y
+il_done:
+    rts
+
+do_list:
+    lda #0
+    sta PTRL
+    sta PTRH
+dl_walk:
+    jsr off_to_abs
+    ldy #0
+    lda ($FB),y
+    sta $06
+    iny
+    lda ($FB),y
+    sta $07
+    lda $06
+    ora $07
+    beq dl_done
+    ldy #2
+    lda ($FB),y
+    sta LNLO
+    iny
+    lda ($FB),y
+    sta LNHI
+    jsr print_lineno
+    lda #$20
+    jsr $FFD2
+    ldy #4
+dl_tokens:
+    lda ($FB),y
+    beq dl_end
+    cmp #$80
+    bcc dl_char
+    jsr print_keyword
+    jmp dl_next
+dl_char:
+    jsr $FFD2
+dl_next:
+    iny
+    bne dl_tokens
+dl_end:
+    lda #$0D
+    jsr $FFD2
+    lda $06
+    sta PTRL
+    lda $07
+    sta PTRH
+    jmp dl_walk
+dl_done:
+    rts
+
+print_lineno:
+    lda LNHI
+    beq pl_hiz
+    lda LNHI
+    clc
+    adc #$30
+    jsr $FFD2
+pl_hiz:
+    lda LNLO
+    ldx #0
+pl_div:
+    cmp #10
+    bcc pl_units
+    sec
+    sbc #10
+    inx
+    bne pl_div
+pl_units:
+    cpx #0
+    beq pl_one
+    txa
+    clc
+    adc #$30
+    jsr $FFD2
+pl_one:
+    clc
+    adc #$30
+    jsr $FFD2
+    rts
+
+print_keyword:
+    sec
+    sbc #$80
+    sta $04
+    lda #<kwtab
+    sta KLPTRL
+    lda #>kwtab
+    sta $09
+pk_loop:
+    ldy #0
+    lda (KLPTRL),y
+    beq pk_done
+    dec $04
+    bmi pk_print
+    iny
+pk_skip:
+    lda (KLPTRL),y
+    beq pk_adv
+    iny
+    bne pk_skip
+pk_adv:
+    iny
+    tya
+    clc
+    adc KLPTRL
+    sta KLPTRL
+    bcc pk_loop
+    inc $09
+    bne pk_loop
+pk_print:
+    ldy #1
+pk_pr:
+    lda (KLPTRL),y
+    beq pk_done
+    jsr $FFD2
+    iny
+    bne pk_pr
+pk_done:
+    rts
+
+kwtab:
+    .byte $80
+    .text "END"
+    .byte 0
+    .byte $81
+    .text "FOR"
+    .byte 0
+    .byte $82
+    .text "NEXT"
+    .byte 0
+    .byte $83
+    .text "DATA"
+    .byte 0
+    .byte $84
+    .text "INPUT#"
+    .byte 0
+    .byte $85
+    .text "INPUT"
+    .byte 0
+    .byte $86
+    .text "DIM"
+    .byte 0
+    .byte $87
+    .text "READ"
+    .byte 0
+    .byte $88
+    .text "LET"
+    .byte 0
+    .byte $89
+    .text "GOTO"
+    .byte 0
+    .byte $8A
+    .text "RUN"
+    .byte 0
+    .byte $8B
+    .text "IF"
+    .byte 0
+    .byte $8C
+    .text "RESTORE"
+    .byte 0
+    .byte $8D
+    .text "GOSUB"
+    .byte 0
+    .byte $8E
+    .text "RETURN"
+    .byte 0
+    .byte $8F
+    .text "REM"
+    .byte 0
+    .byte $90
+    .text "STOP"
+    .byte 0
+    .byte $91
+    .text "ON"
+    .byte 0
+    .byte $92
+    .text "WAIT"
+    .byte 0
+    .byte $93
+    .text "LOAD"
+    .byte 0
+    .byte $94
+    .text "SAVE"
+    .byte 0
+    .byte $95
+    .text "VERIFY"
+    .byte 0
+    .byte $96
+    .text "DEF"
+    .byte 0
+    .byte $97
+    .text "POKE"
+    .byte 0
+    .byte $98
+    .text "PRINT#"
+    .byte 0
+    .byte $99
+    .text "PRINT"
+    .byte 0
+    .byte $9A
+    .text "CONT"
+    .byte 0
+    .byte $9B
+    .text "LIST"
+    .byte 0
+    .byte $9C
+    .text "CLR"
+    .byte 0
+    .byte $9D
+    .text "SYS"
+    .byte 0
+    .byte $9E
+    .text "OPEN"
+    .byte 0
+    .byte $9F
+    .text "CLOSE"
+    .byte 0
+    .byte $A0
+    .text "CMD"
+    .byte 0
+    .byte $A1
+    .text "GET"
+    .byte 0
+    .byte $A2
+    .text "NEW"
+    .byte 0
+    .byte $A3
+    .text "TAB("
+    .byte 0
+    .byte $A4
+    .text "TO"
+    .byte 0
+    .byte $A5
+    .text "FN"
+    .byte 0
+    .byte $A6
+    .text "SPC("
+    .byte 0
+    .byte $A7
+    .text "THEN"
+    .byte 0
+    .byte $A8
+    .text "NOT"
+    .byte 0
+    .byte $A9
+    .text "STEP"
+    .byte 0
+    .byte $AA
+    .text "+"
+    .byte 0
+    .byte $AB
+    .text "-"
+    .byte 0
+    .byte $AC
+    .text "*"
+    .byte 0
+    .byte $AD
+    .text "/"
+    .byte 0
+    .byte $AE
+    .text "^"
+    .byte 0
+    .byte $AF
+    .text "AND"
+    .byte 0
+    .byte $B0
+    .text "OR"
+    .byte 0
+    .byte $B1
+    .text ">"
+    .byte 0
+    .byte $B2
+    .text "="
+    .byte 0
+    .byte $B3
+    .text "<"
+    .byte 0
+    .byte $B4
+    .text "SGN"
+    .byte 0
+    .byte $B5
+    .text "INT"
+    .byte 0
+    .byte $B6
+    .text "ABS"
+    .byte 0
+    .byte $B7
+    .text "USR"
+    .byte 0
+    .byte $B8
+    .text "FRE"
+    .byte 0
+    .byte $B9
+    .text "SQR"
+    .byte 0
+    .byte $BA
+    .text "RND"
+    .byte 0
+    .byte $BB
+    .text "LOG"
+    .byte 0
+    .byte $BC
+    .text "EXP"
+    .byte 0
+    .byte $BD
+    .text "COS"
+    .byte 0
+    .byte $BE
+    .text "SIN"
+    .byte 0
+    .byte $BF
+    .text "TAN"
+    .byte 0
+    .byte $C0
+    .text "ATN"
+    .byte 0
+    .byte $C1
+    .text "PEEK"
+    .byte 0
+    .byte $C2
+    .text "LEN"
+    .byte 0
+    .byte $C3
+    .text "STR$"
+    .byte 0
+    .byte $C4
+    .text "VAL"
+    .byte 0
+    .byte $C5
+    .text "ASC"
+    .byte 0
+    .byte $C6
+    .text "CHR$"
+    .byte 0
+    .byte $C7
+    .text "LEFT$"
+    .byte 0
+    .byte $C8
+    .text "RIGHT$"
+    .byte 0
+    .byte $C9
+    .text "MID$"
+    .byte 0
+    .byte $CA
+    .text "GO"
+    .byte 0
+    .byte 0
 
 banner:
     .byte $93
@@ -35,4 +840,7 @@ banner:
     .byte $0D,$0D,0
 ready:
     .text "READY."
+    .byte $0D,0
+syntax_err:
+    .text "?SYNTAX ERROR"
     .byte $0D,0
