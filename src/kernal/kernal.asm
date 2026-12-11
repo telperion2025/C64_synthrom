@@ -325,6 +325,7 @@ SLOT_FFDE: rts
 CINT:   jmp do_scinit
 
 .include "iec.asm"
+.include "tape.asm"
 
 ; --- vectors ---
 .org $FFFA
