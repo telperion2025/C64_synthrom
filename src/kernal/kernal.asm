@@ -247,15 +247,21 @@ do_ramtas:
     sta $38
     rts
 
+vec_defaults:
+    .word irq_handler, 0, nmi_handler, 0, 0, 0, 0, 0
+    .word 0, 0, 0, 0, 0, 0, 0, 0
+    .word 0, 0, 0, 0, 0, 0, 0, 0
+
 do_restor:
-    lda #<irq_handler
-    sta $0314
-    lda #>irq_handler
-    sta $0315
-    lda #<nmi_handler
-    sta $0318
-    lda #>nmi_handler
-    sta $0319
+    ldx #0
+vr_loop:
+    cpx #32
+    bcs vr_done
+    lda vec_defaults,x
+    sta $0314,x
+    inx
+    bne vr_loop
+vr_done:
     rts
 
 do_memtop:
