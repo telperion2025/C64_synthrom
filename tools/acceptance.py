@@ -17,6 +17,10 @@ def run_case(path):
     with open(path) as f:
         lines = [l.rstrip("\n") for l in f if l.strip() and not l.startswith("#")]
     it = Interpreter()
+    inputs_path = path[:-6] + ".inputs"
+    if os.path.exists(inputs_path):
+        with open(inputs_path) as f:
+            it.inputs = [l.rstrip("\n") for l in f if l.strip()]
     for l in lines:
         ln, src = l.split(None, 1)
         it.program.insert_line(int(ln), tokenize(src))

@@ -41,7 +41,9 @@ class Runner:
         if toks[0] == PRINT:
             try:
                 return fmt(evaluate(toks[1:], self.vars))
-            except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
+            except TypeMismatch:
+                return "?TYPE MISMATCH ERROR"
+            except (ExprSyntaxError, ZeroDivisionError):
                 return "?SYNTAX ERROR"
         if toks[0] == LET:
             toks = toks[1:]

@@ -54,7 +54,9 @@ class Interpreter(Runner):
             if t0 == PRINT:
                 try:
                     out.append(fmt(evaluate(toks[1:], self.vars)))
-                except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
+                except TypeMismatch:
+                    out.append("?TYPE MISMATCH ERROR")
+                except (ExprSyntaxError, ZeroDivisionError):
                     out.append("?SYNTAX ERROR")
                 pc += 1
             elif t0 == LET:
@@ -65,6 +67,11 @@ class Interpreter(Runner):
             elif t0 == GOTO:
                 target = self._parse_int(toks[1:])
                 pc = next((i for i, (l, _) in enumerate(lines) if l == target), len(lines))
+            elif t0 == 0x85:
+                r = self._input_prog(toks[1:])
+                if r:
+                    out.append(r)
+                pc += 1
             elif t0 == FOR:
                 pc = self._do_for(toks, pc, lines)
             elif t0 == NEXT:
@@ -145,12 +152,29 @@ class Interpreter(Runner):
         self.loops.pop()
         return pc + 1
 
+    def _input_prog(self, toks):
+        if not toks or not self.inputs:
+            return "?SYNTAX ERROR"
+        line = self.inputs.pop(0)
+        name = chr(toks[0]).upper()
+        i = 1
+        if i < len(toks) and toks[i] in (0x24, 0x25):
+            name += chr(toks[i])
+            i += 1
+        try:
+            self.vars[name] = CbmFloat.from_float(float(line.strip()))
+        except ValueError:
+            return "?REDO FROM START"
+        return ""
+
     def _exec_inline(self, toks, lines):
         t0 = toks[0]
         if t0 == PRINT:
             try:
                 return fmt(evaluate(toks[1:], self.vars))
-            except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
+            except TypeMismatch:
+                return "?TYPE MISMATCH ERROR"
+            except (ExprSyntaxError, ZeroDivisionError):
                 return "?SYNTAX ERROR"
         if t0 == LET:
             return self._assign(toks[1:])
@@ -170,7 +194,9 @@ class Interpreter(Runner):
             return "?SYNTAX ERROR"
         try:
             self.vars[name] = evaluate(toks[i + 1:], self.vars)
-        except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
+        except TypeMismatch:
+            return "?TYPE MISMATCH ERROR"
+        except (ExprSyntaxError, ZeroDivisionError):
             return "?SYNTAX ERROR"
         return ""
 

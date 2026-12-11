@@ -55,6 +55,8 @@ def evaluate(data, variables=None):
         while peek() in (0xAA, 0xAB):
             op = advance()
             r = parse_term()
+            if isinstance(v, str) or isinstance(r, str):
+                raise TypeMismatch("arithmetic on string")
             v = v.add(r) if op == 0xAA else v.sub(r)
         return v
 
@@ -63,6 +65,8 @@ def evaluate(data, variables=None):
         while peek() in (0xAC, 0xAD):
             op = advance()
             r = parse_power()
+            if isinstance(v, str) or isinstance(r, str):
+                raise TypeMismatch("arithmetic on string")
             v = v.mul(r) if op == 0xAC else v.div(r)
         return v
 
