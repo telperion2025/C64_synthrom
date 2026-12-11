@@ -20,7 +20,7 @@ A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **B
 - [x] M4 — tape (code complete; VICE round-trip pending)
 - [x] M5 — long tail (TI clock, STOP, RESTORE, PLOT, VECTOR, RS232; VICE pending)
 - [ ] M6 — acceptance campaign (preserved commercial game is headline target 1)
-- [ ] M7 — chargen redraw
+- [ ] M7 — chargen redraw (font drawn and checked in VICE; game-art review open, see docs/c64/m7)
 - [ ] M8 — hardware-real burn (optional, not a gate)
 
 ## Setup

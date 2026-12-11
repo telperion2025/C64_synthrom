@@ -8,9 +8,9 @@ the monitor port can never answer for a later run.
 
 Usage:  python3 tools/vice_test.py [case ...]      (make vice-test)
 
-Needs x64sc (VICE) and xvfb-run on PATH. The character generator is 4096
-zero bytes generated into build/ at run time: the checks read screen RAM, not
-pixels, so no stand-in font is needed (and none may be committed).
+Needs x64sc (VICE) and xvfb-run on PATH. Most cases run with a character
+generator of 4096 zero bytes generated into build/ (they read screen RAM, not
+pixels); the font cases run with our own build/synth-chargen.bin.
 """
 
 import os
@@ -25,6 +25,8 @@ BUILD = os.path.join(ROOT, "build")
 KERNAL = os.path.join(BUILD, "synth-kernal.bin")
 BASIC = os.path.join(BUILD, "synth-basic.bin")
 CHARGEN = os.path.join(BUILD, "blank-chargen.bin")
+SYNTH_CHARGEN = os.path.join(BUILD, "synth-chargen.bin")
+FONT_SRC = os.path.join(ROOT, "src", "chargen", "font.txt")
 
 
 def free_port():
@@ -608,6 +610,71 @@ def case_keyboard_matrix(v):
     assert j > i and s[j + 1].strip() == "OK", "\n".join(s)
 
 
+def font_args():
+    # a later -chargen overrides the blank one
+    return ["-chargen", SYNTH_CHARGEN]
+
+
+def _screen_cells(path):
+    """Screenshot -> {(row, col): 8 bytes} for the 40x25 text window.
+    A pixel is ink when it differs from the background colour."""
+    rows = read_png_rgb(path)
+    border = rows[0][0]
+    ys = [y for y, r in enumerate(rows) if any(px != border for px in r)]
+    xs = [x for x in range(len(rows[0])) if any(r[x] != border for r in rows)]
+    y0, x0 = ys[0], xs[0]
+    assert ys[-1] - y0 + 1 == 200 and xs[-1] - x0 + 1 == 320, \
+        "text window %dx%d" % (xs[-1] - x0 + 1, ys[-1] - y0 + 1)
+    bg = rows[y0 + 199][x0 + 319]           # bottom-right cell holds a space
+    cells = {}
+    for r in range(25):
+        for c in range(40):
+            cells[(r, c)] = bytes(
+                sum(0x80 >> x for x in range(8) if rows[y0 + r * 8 + y][x0 + c * 8 + x] != bg)
+                for y in range(8))
+    return cells
+
+
+def _font_case(set_no):
+    """Show all 256 screen codes of one set and compare every cell's pixels
+    with the glyphs in src/chargen/font.txt (codes $80-$FF reversed). This
+    checks the built image, its layout and the VIC's view of it."""
+    def case(v):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import mkchargen
+        glyphs = mkchargen.parse(FONT_SRC)
+        v.poke(0xD020, [14])
+        v.poke(0xD021, [6])
+        v.poke(0xD018, [0x15 if set_no == 1 else 0x17])
+        v.poke(0x00CC, [1])                 # cursor blink off
+        for base in range(0, 1000, 64):
+            n = min(64, 1000 - base)
+            v.poke(0x0400 + base, [base + i if base + i < 256 else 0x20 for i in range(n)])
+            v.poke(0xD800 + base, [1] * n)
+        v.resume(0.5)                       # let the VIC draw a frame
+        cur = v.mem(0x00D1, 0x00D6)
+        path = os.path.join(BUILD, "vice-font-set%d.png" % set_no)
+        if os.path.exists(path):
+            os.unlink(path)
+        v.screenshot(path)
+        cells = _screen_cells(path)
+        bad = []
+        for code in range(256):
+            want = bytes(glyphs[(set_no, code & 0x7F)])
+            if code & 0x80:
+                want = bytes(b ^ 0xFF for b in want)
+            got = cells[(code // 40, code % 40)]
+            if got != want:
+                bad.append("$%02X" % code)
+        assert not bad, "set %d: %d glyphs differ on screen: %s (cursor at $%02X%02X+%d)" % (
+            set_no, len(bad), " ".join(bad[:16]), cur[1], cur[0], cur[2])
+    case.__name__ = "case_font_set%d_on_screen" % set_no
+    return case
+
+
+FONT_CASES = [(_font_case(1), font_args), (_font_case(2), font_args)]
+
+
 ACCEPTANCE = os.path.join(ROOT, "tests", "acceptance")
 
 
@@ -683,11 +750,11 @@ def main(argv):
         if subprocess.run(["which", tool], stdout=subprocess.DEVNULL).returncode:
             print("vice-test: %s not found (apt-get install vice xvfb x11-utils xdotool)" % tool)
             return 2
-    for img in (KERNAL, BASIC):
+    for img in (KERNAL, BASIC, SYNTH_CHARGEN):
         if not os.path.exists(img):
             print("vice-test: %s missing; run make build" % img)
             return 2
-    plan = [(c, list) for c in CASES] + DISK_CASES
+    plan = [(c, list) for c in CASES] + FONT_CASES + DISK_CASES
     selected = [(c, a) for c, a in plan if not argv or any(x in c.__name__ for x in argv)]
     failed = skipped = 0
     for case, args in selected:
