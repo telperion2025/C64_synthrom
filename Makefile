@@ -1,13 +1,13 @@
 VASM ?= $(PY) tools/asm6502.py
 PY ?= python3
 
-.PHONY: all dirs build test vice-test m0 clean
+.PHONY: all dirs build test vice-test similarity m0 clean
 
 all: dirs
 
 build: dirs
-	$(VASM) src/kernal/kernal.asm -o build/synth-kernal.bin
-	$(VASM) src/basic/basic.asm -o build/synth-basic.bin
+	$(VASM) src/kernal/kernal.asm -o build/synth-kernal.bin --labels build/synth-kernal.lbl
+	$(VASM) src/basic/basic.asm -o build/synth-basic.bin --labels build/synth-basic.lbl
 
 setup:
 	git config core.hooksPath hooks
@@ -40,6 +40,15 @@ test: build-check
 # screen through the remote monitor. VICE outranks every in-repo check.
 vice-test: build
 	$(PY) tools/vice_test.py
+
+# Byte-run similarity scan of the built images against reference ROMs that
+# live only on this machine (ORACLE: the private dump, or stock images from
+# a VICE install). Fails on any shared run of 12+ bytes not reviewed in
+# tools/similarity_allow.txt. Run before any public release.
+ORACLE ?= roms-oracle
+similarity: build
+	$(PY) tools/similarity_scan.py build/synth-kernal.bin --refdir $(ORACLE) --labels build/synth-kernal.lbl
+	$(PY) tools/similarity_scan.py build/synth-basic.bin --refdir $(ORACLE) --labels build/synth-basic.lbl
 
 m0:
 	$(PY) tools/contract_probe.py --help

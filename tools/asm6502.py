@@ -107,6 +107,9 @@ def classify(op, arg):
     return "abs"
 
 
+LAST_LABELS = {}
+
+
 def assemble(path):
     lines = parse(path)
     labels = {}
@@ -237,6 +240,9 @@ def assemble(path):
                 out += bytes([w & 0xFF, (w >> 8) & 0xFF])
     if base is not None and len(out) < 8192:
         out.extend(b"\x00" * (8192 - len(out)))
+    LAST_LABELS.clear()
+    LAST_LABELS.update({k: v for k, v in labels.items()
+                        if any(k == lb for lb, _, _, _ in parsed)})
     return bytes(out)
 
 
@@ -247,6 +253,10 @@ def main():
     data = assemble(inp)
     with open(outp, "wb") as f:
         f.write(data)
+    if "--labels" in ap_args:
+        with open(ap_args[ap_args.index("--labels") + 1], "w") as f:
+            for name, addr in sorted(LAST_LABELS.items(), key=lambda kv: kv[1]):
+                f.write("%04X %s\n" % (addr, name))
     print("%s -> %s (%d bytes)" % (inp, outp, len(data)))
 
 
