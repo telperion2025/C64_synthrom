@@ -80,6 +80,7 @@ cart_loop:
     bne cart_loop
     jmp ($8000)
 no_cart:
+    cli                 ; I/O, RAM and vectors are set up: let the jiffy IRQ run
     jmp ($A000)
 cart_sig:
     .text "CBM80"
