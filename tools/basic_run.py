@@ -11,6 +11,7 @@ from cbm_float import CbmFloat
 LET = 0x88
 PRINT = 0x99
 EQ = 0xB2
+INPUT = 0x85
 
 
 def fmt(v):
@@ -29,11 +30,14 @@ def is_alpha(t):
 class Runner:
     def __init__(self):
         self.vars = {}
+        self.inputs = []
 
     def run_direct(self, text):
         toks = [t for t in tokenize(text) if t != 0x20]
         if not toks:
             return ""
+        if toks[0] == INPUT:
+            return self._input(toks[1:])
         if toks[0] == PRINT:
             try:
                 return fmt(evaluate(toks[1:], self.vars))
@@ -56,3 +60,18 @@ class Runner:
                     return "?SYNTAX ERROR"
                 return ""
         return "?SYNTAX ERROR"
+
+    def _input(self, toks):
+        if not toks or not self.inputs:
+            return "?SYNTAX ERROR"
+        line = self.inputs.pop(0)
+        name = chr(toks[0]).upper()
+        i = 1
+        if i < len(toks) and toks[i] in (0x24, 0x25):
+            name += chr(toks[i])
+            i += 1
+        try:
+            self.vars[name] = CbmFloat.from_float(float(line.strip()))
+        except ValueError:
+            return "?REDO FROM START"
+        return ""

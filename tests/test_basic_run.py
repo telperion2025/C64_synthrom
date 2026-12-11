@@ -36,6 +36,15 @@ def test_undefined_var_is_zero():
     assert r.run_direct("PRINT Z") == "0"
 
 
+def test_input():
+    r = Runner()
+    r.inputs = ["42"]
+    assert r.run_direct("INPUT A") == ""
+    assert r.run_direct("PRINT A*2") == "84"
+    r.inputs = ["abc"]
+    assert r.run_direct("INPUT B") == "?REDO FROM START"
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

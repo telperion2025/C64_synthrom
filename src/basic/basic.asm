@@ -72,6 +72,8 @@ ml_cmd:
 ml_check_run:
     cmp #$8A
     beq do_run
+    cmp #$85
+    beq do_input
 ml_bare:
     lda $0300
     cmp #$41
@@ -947,6 +949,8 @@ run_have:
     beq run_gosub
     cmp #$8E
     beq run_return
+    cmp #$85
+    beq run_input
     cmp #$80
     beq run_done
     cmp #$88
@@ -1141,6 +1145,51 @@ run_return:
     pla
     sta PTRL
     jmp run_walk
+
+do_input:
+    ldx #1
+    cpx OUTIDX
+    bcs in_done
+    jsr parse_varname
+    lda #$3F
+    jsr $FFD2
+    lda #$20
+    jsr $FFD2
+    jsr read_line
+    tya
+    sta LEN
+    ldx #0
+in_skip:
+    cpx LEN
+    bcs in_done
+    lda $0200,x
+    cmp #$20
+    beq in_skip_next
+    jmp in_have
+in_skip_next:
+    inx
+    bne in_skip
+in_have:
+    ldy #0
+in_copy:
+    cpx LEN
+    bcs in_copied
+    lda $0200,x
+    sta $0300,y
+    inx
+    iny
+    bne in_copy
+in_copied:
+    sty OUTIDX
+    ldx #0
+    jsr parse_num
+    jsr store_var
+in_done:
+    rts
+
+run_input:
+    jsr do_input
+    jmp run_next
 
 parse_goto_lineno:
     lda #0
