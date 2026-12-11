@@ -20,6 +20,7 @@ test:
 	$(PY) tests/test_basic_expr.py
 	$(PY) tests/test_basic_run.py
 	$(PY) tests/test_basic_prog.py
+	$(PY) tests/test_fp_funcs.py
 
 m0:
 	$(PY) tools/contract_probe.py --help

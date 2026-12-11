@@ -156,7 +156,7 @@ Two regimes:
 | 1 | VICE headless automation law | [S] settled with M0 tooling: drive headless `x64` through the remote-monitor socket (`-remotemonitor`) with ROM-replacement flags; harness in `tools/` |
 | 2 | Boot banner trademark posture (identical banner vs synthetic variant) | TBD, M1 |
 | 3 | $01 port edge cases (CASS WR/MOTOR bit law under all editor states) | [S] to probe M1 |
-| 4 | FP exhaustiveness (RND law, transcendental table behaviour) | TBD, M2 |
+| 4 | FP exhaustiveness (RND law, transcendental table behaviour) | [S] reference layer in tools/ (cbm_float.py, cbm_fp_funcs.py); exact ROM RND recurrence still TBD vs VICE |
 | 5 | Cycle-identical demand: does any chosen acceptance demo count cycles in ROM? | TBD, M0 hit-count + review |
 | 6 | CBM float/integer edge errors (?OVERFLOW, string-GC) message byte-order | [C] from PRG |
 | 7 | JiffyDOS-family speeders — out of scope, possible future fork | noted |
