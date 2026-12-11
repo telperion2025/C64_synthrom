@@ -59,7 +59,7 @@ def test_jump_table_addresses():
 
 def test_vectors():
     _, words = _sections(os.path.join(ROOT, "src/kernal/kernal.asm"))
-    assert words == ["nmi_handler", "reset", "irq_handler"], words
+    assert words == ["nmi_handler", "reset", "irq_entry"], words
 
 
 def test_basic_entry():

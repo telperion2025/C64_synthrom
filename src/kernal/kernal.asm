@@ -18,6 +18,18 @@ reset:
     sta $DC00
     lda #$00
     sta $DC01
+    lda #$25
+    sta $DC04
+    lda #$40
+    sta $DC05
+    lda #$7F
+    sta $DC0D
+    lda #$81
+    sta $DC0D
+    lda #$11
+    sta $DC0E
+    lda #$01
+    sta $DC0E
     lda #$1B
     sta $D011
     lda #$15
@@ -44,9 +56,9 @@ reset:
     sta NDX
     sta BUFIDX
     sta STATUS
-    lda #<irq_handler
+    lda #<irq_main
     sta $0314
-    lda #>irq_handler
+    lda #>irq_main
     sta $0315
     lda #<nmi_handler
     sta $0318
@@ -58,19 +70,32 @@ reset:
 nmi_handler:
     rti
 
-irq_handler:
+; hardware IRQ enters here via $FFFE: preserve A/X/Y, dispatch through $0314
+.org $EA31
+irq_entry:
     pha
+    txa
+    pha
+    tya
+    pha
+    jmp ($0314)
+
+; default IRQ handler at the standard chained address
+.org $EA81
+irq_main:
     jsr do_udtim
 irq_scan:
     jsr scnkey_impl
-    beq irq_done
+    beq irq_nokey
     ldy NDX
     cpy #10
-    bcs irq_done
+    bcs irq_nokey
     sta $0277,y
     inc NDX
-irq_done:
-    lda $D019
+irq_nokey:
+    lda $DC0D
+    ply
+    plx
     pla
     rti
 
@@ -244,9 +269,9 @@ do_ramtas:
     rts
 
 vec_defaults:
-    .word irq_handler, 0, nmi_handler, 0, 0, 0, 0, 0
-    .word 0, 0, 0, 0, 0, 0, 0, 0
-    .word 0, 0, 0, 0, 0, 0, 0, 0
+    .word irq_main, brk_handler, nmi_handler, do_open, do_close, do_chkin
+    .word do_chkout, do_clrchn, do_getin, do_chrout, do_stop, do_getin
+    .word do_clall, do_load, do_save, 0
 
 do_restor:
     ldx #0
@@ -272,12 +297,16 @@ do_membot:
 
 do_stop:
     lda $91
-    and #$80
-    bne stop_yes
-    lda #1
-    rts
-stop_yes:
+    cmp #$7F
+    bne stop_no
+    jsr do_clrchn
     lda #0
+    sta NDX
+    sta BUFIDX
+    lda #0
+    rts
+stop_no:
+    lda #1
     rts
 
 do_clall:
@@ -339,7 +368,12 @@ CINT:   jmp do_scinit
 .include "clock.asm"
 
 ; --- vectors ---
+brk_handler:
+    pha
+    pla
+    rti
+
 .org $FFFA
     .word nmi_handler
     .word reset
-    .word irq_handler
+    .word irq_entry

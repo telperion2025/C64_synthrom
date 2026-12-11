@@ -32,4 +32,7 @@ class Keyboard:
         return keys
 
     def stop_pressed(self):
-        return any(col == STOP_COL and (rows & STOP_ROW_BIT) for col, rows in self.scan())
+        for col, rows in self.scan():
+            if col == STOP_COL:
+                return rows == STOP_ROW_BIT
+        return False
