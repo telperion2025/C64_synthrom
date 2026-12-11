@@ -312,12 +312,12 @@ BASIN:  jmp do_getin
 BSOUT:  jmp do_chrout
 LOAD:   jmp do_load
 SAVE:   jmp do_save
-SETTIM: rts
-RDTIM:  rts
+SETTIM: jmp do_settim
+RDTIM:  jmp do_rdtim
 STOP:   jmp do_stop
 GETIN:  jmp do_getin
 CLALL:  jmp do_clall
-UDTIM:  rts
+UDTIM:  jmp do_udtim
 SCREEN: jmp do_screen
 PLOT:   rts
 IOBASE: jmp do_iobase
@@ -326,6 +326,7 @@ CINT:   jmp do_scinit
 
 .include "iec.asm"
 .include "tape.asm"
+.include "clock.asm"
 
 ; --- vectors ---
 .org $FFFA

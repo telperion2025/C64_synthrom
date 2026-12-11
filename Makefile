@@ -23,6 +23,7 @@ test:
 	$(PY) tests/test_fp_funcs.py
 	$(PY) tests/test_iec.py
 	$(PY) tests/test_tape.py
+	$(PY) tests/test_tod.py
 
 m0:
 	$(PY) tools/contract_probe.py --help
