@@ -184,6 +184,9 @@ def assemble(path):
         if kind == "org":
             if base is None:
                 base = item[1]
+            if len(out) > item[1] - base:
+                raise SyntaxError(".org $%04X: code already reaches $%04X (overlap)"
+                                  % (item[1], base + len(out)))
             if len(out) < item[1] - (base or 0):
                 out.extend(b"\x00" * (item[1] - (base or 0) - len(out)))
             continue
