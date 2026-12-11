@@ -179,31 +179,7 @@ pl_loop:
     bcs pl_done
     sec
     sbc #$30
-    sta $04
-    lda LNLO
-    sta $05
-    lda LNHI
-    sta $06
-    lda $05
-    asl a
-    rol $06
-    asl a
-    rol $06
-    asl a
-    rol $06
-    clc
-    adc $05
-    sta LNLO
-    lda $06
-    adc LNHI
-    sta LNHI
-    lda LNLO
-    clc
-    adc $04
-    sta LNLO
-    lda LNHI
-    adc #0
-    sta LNHI
+    jsr times10_plus
     inx
     jmp pl_loop
 pl_done:
@@ -1322,31 +1298,7 @@ pgl_loop:
     bcs pgl_done
     sec
     sbc #$30
-    sta $04
-    lda LNLO
-    sta $05
-    lda LNHI
-    sta $06
-    lda $05
-    asl a
-    rol $06
-    asl a
-    rol $06
-    asl a
-    rol $06
-    clc
-    adc $05
-    sta LNLO
-    lda $06
-    adc LNHI
-    sta LNHI
-    lda LNLO
-    clc
-    adc $04
-    sta LNLO
-    lda LNHI
-    adc #0
-    sta LNHI
+    jsr times10_plus
     inx
     jmp pgl_loop
 pgl_done:
