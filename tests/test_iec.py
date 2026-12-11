@@ -137,6 +137,33 @@ def test_verify_match():
     assert ok is True
 
 
+def test_setlfs_setnam_setmsg_set_second_tksa():
+    import re
+    import subprocess
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    subprocess.run([sys.executable, "tools/asm6502.py", "src/kernal/kernal.asm",
+                    "-o", "/tmp/iec-kernal.bin"], cwd=root, check=True)
+    k = open("/tmp/iec-kernal.bin", "rb").read()
+
+    def jmp_target(addr):
+        off = addr - 0xE000
+        assert k[off] == 0x4C, "$%04X is not a jmp" % addr
+        return k[off + 1] | (k[off + 2] << 8)
+
+    # SETTMO/SECOND/TKSA must no longer be a bare rts at $F04C
+    for addr in (0xFFA2, 0xFF93, 0xFF96):
+        t = jmp_target(addr)
+        assert k[t - 0xE000] != 0x60, "$%04X still a bare rts" % addr
+    # SETLFS/SETNAM/SETMSG store their arguments
+    src = open(os.path.join(root, "src/kernal/iec.asm")).read()
+    assert re.search(r"do_setlfs:\s*\n\s*sta LFN\s*\n\s*stx SA\s*\n\s*sty FA", src)
+    assert re.search(r"do_setnam:\s*\n\s*sta FNLEN\s*\n\s*stx FNADR\s*\n\s*sty FNADR\+1", src)
+    assert re.search(r"do_setmsg:\s*\n\s*sta MSGFLG", src)
+    assert re.search(r"do_settmo:\s*\n\s*sta TIMEOUT", src)
+    assert re.search(r"do_second:\s*\n\s*ora #\$60", src)
+    assert re.search(r"do_tksa:\s*\n\s*ora #\$E0", src)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

@@ -12,6 +12,8 @@ FNADR  = $BB
 FNLEN  = $B7
 LFN    = $B8
 STATUS = $90
+MSGFLG = $9D
+TIMEOUT = $0285
 
 iec_set_atn:
     pha
@@ -122,13 +124,34 @@ do_readst:
     lda STATUS
     rts
 
+do_second:
+    ora #$60
+    jsr iec_send_atn_byte
+    rts
+
+do_tksa:
+    ora #$E0
+    jsr iec_send_atn_byte
+    rts
+
+do_settmo:
+    sta TIMEOUT
+    rts
+
 do_setlfs:
+    sta LFN
+    stx SA
+    sty FA
     rts
 
 do_setnam:
+    sta FNLEN
+    stx FNADR
+    sty FNADR+1
     rts
 
 do_setmsg:
+    sta MSGFLG
     rts
 
 do_open:

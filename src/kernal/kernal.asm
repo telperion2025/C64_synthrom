@@ -445,12 +445,12 @@ RAMTAS: jmp do_ramtas
 RESTOR: jmp do_restor
 VECTOR: jmp do_vector
 SETMSG: jmp do_setmsg
-SECOND: jmp do_rts
-TKSA:   jmp do_rts
+SECOND: jmp do_second
+TKSA:   jmp do_tksa
 MEMTOP: jmp do_memtop
 MEMBOT: jmp do_membot
 SCNKEY: jmp scnkey_impl
-SETTMO: jmp do_rts
+SETTMO: jmp do_settmo
 ACPTR:  jmp iec_acptr
 CIOUT:  jmp iec_ciout
 UNTLK:  jmp iec_untlk

@@ -33,6 +33,7 @@ test: build-check
 	$(PY) tests/test_kbd.py
 	$(PY) tests/test_vectors.py
 	$(PY) tests/test_boot.py
+	$(PY) tests/test_opcode_matrix.py
 	$(PY) tools/acceptance.py
 
 m0:

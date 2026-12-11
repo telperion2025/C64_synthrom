@@ -9,8 +9,8 @@ used by src/.
 
 OP_MODES = {
     0xA9: "imm", 0xA5: "zp", 0xB5: "zpx", 0xAD: "abs", 0xBD: "abx", 0xB9: "aby", 0xA1: "izx", 0xB1: "izy",
-    0xA2: "imm", 0xA6: "zp", 0xB6: "zpx", 0xAE: "abs", 0xBE: "aby",
-    0xA0: "imm", 0xA4: "zp", 0xB4: "zpy", 0xAC: "abs", 0xBC: "aby",
+    0xA2: "imm", 0xA6: "zp", 0xB6: "zpy", 0xAE: "abs", 0xBE: "aby",
+    0xA0: "imm", 0xA4: "zp", 0xB4: "zpx", 0xAC: "abs", 0xBC: "abx",
     0x85: "zp", 0x95: "zpx", 0x8D: "abs", 0x9D: "abx", 0x99: "aby", 0x81: "izx", 0x91: "izy",
     0x86: "zp", 0x96: "zpy", 0x8E: "abs",
     0x84: "zp", 0x94: "zpx", 0x8C: "abs",
@@ -316,7 +316,7 @@ class CPU:
         raise ValueError("unimplemented opcode $%02X at $%04X" % (op, self.pc - 1))
 
     def flags(self):
-        return (self.n << 7) | (self.v << 6) | 0x20 | (1 << 3) | (self.c) | (self.z << 1)
+        return (self.n << 7) | (self.v << 6) | 0x20 | 0x10 | 0x08 | (self.c) | (self.z << 1)
 
     def set_flags(self, f):
         self.n = (f >> 7) & 1
