@@ -66,9 +66,12 @@ ml_cmd:
     cmp #$99
     beq do_print
     cmp #$88
-    bne ml_bare
+    bne ml_check_run
     ldx #1
     jmp do_let
+ml_check_run:
+    cmp #$8A
+    beq do_run
 ml_bare:
     lda $0300
     cmp #$41
@@ -750,6 +753,146 @@ gv_found:
     lda ($FB),y
     sta $15
 gv_done:
+    rts
+
+do_run:
+    lda #0
+    sta PTRL
+    sta PTRH
+run_walk:
+    jsr off_to_abs
+    ldy #0
+    lda ($FB),y
+    sta $06
+    iny
+    lda ($FB),y
+    sta $07
+    lda $06
+    ora $07
+    beq run_done
+    ldy #4
+    ldx #0
+run_copy:
+    lda ($FB),y
+    sta $0300,x
+    beq run_have
+    inx
+    iny
+    bne run_copy
+run_have:
+    stx OUTIDX
+    lda $0300
+    cmp #$99
+    beq run_print
+    cmp #$89
+    beq run_goto
+    cmp #$80
+    beq run_done
+    cmp #$88
+    bne run_bare
+    ldx #1
+    jsr do_let
+    jmp run_next
+run_print:
+    jsr do_print
+    jmp run_next
+run_bare:
+    lda $0300
+    cmp #$41
+    bcc run_next
+    cmp #$5B
+    bcs run_next
+    ldx #0
+    jsr do_let
+    jmp run_next
+run_goto:
+    ldx #1
+    jsr parse_goto_lineno
+    jsr find_line
+    jmp run_walk
+run_next:
+    lda $06
+    sta PTRL
+    lda $07
+    sta PTRH
+    jmp run_walk
+run_done:
+    rts
+
+parse_goto_lineno:
+    lda #0
+    sta LNLO
+    sta LNHI
+pgl_loop:
+    cpx OUTIDX
+    bcs pgl_done
+    lda $0300,x
+    cmp #$30
+    bcc pgl_done
+    cmp #$3A
+    bcs pgl_done
+    sec
+    sbc #$30
+    sta $04
+    lda LNLO
+    sta $05
+    lda LNHI
+    sta $06
+    lda $05
+    asl a
+    rol $06
+    asl a
+    rol $06
+    asl a
+    rol $06
+    clc
+    adc $05
+    sta LNLO
+    lda $06
+    adc LNHI
+    sta LNHI
+    lda LNLO
+    clc
+    adc $04
+    sta LNLO
+    lda LNHI
+    adc #0
+    sta LNHI
+    inx
+    jmp pgl_loop
+pgl_done:
+    rts
+
+find_line:
+    lda #0
+    sta PTRL
+    sta PTRH
+fl_walk:
+    jsr off_to_abs
+    ldy #0
+    lda ($FB),y
+    sta $06
+    iny
+    lda ($FB),y
+    sta $07
+    lda $06
+    ora $07
+    beq fl_done
+    ldy #2
+    lda ($FB),y
+    cmp LNLO
+    iny
+    lda ($FB),y
+    sbc LNHI
+    bne fl_next
+    rts
+fl_next:
+    lda $06
+    sta PTRL
+    lda $07
+    sta PTRH
+    jmp fl_walk
+fl_done:
     rts
 
 off_to_abs:
