@@ -652,34 +652,44 @@ pn_loop:
     bcs pn_done
     sec
     sbc #$30
+    jsr times10_plus
+    inx
+    jmp pn_loop
+pn_done:
+    rts
+
+; ($14/$15) = ($14/$15) * 10 + A. Uses $18-$1A. (The three digit loops
+; computed n*8 + n = 9n, so "10" was stored as line 9.)
+times10_plus:
     sta $18
     lda $14
+    asl a
     sta $19
     lda $15
-    sta $1A
+    rol a
+    sta $1A                 ; $19/$1A = 2n
+    lda $19
+    asl a
+    sta $14
+    lda $1A
+    rol a
+    sta $15                 ; 4n
     asl $14
-    rol $15
-    asl $14
-    rol $15
-    asl $14
-    rol $15
-    clc
+    rol $15                 ; 8n
     lda $14
+    clc
     adc $19
     sta $14
     lda $15
     adc $1A
-    sta $15
-    clc
+    sta $15                 ; 10n
     lda $14
+    clc
     adc $18
     sta $14
     lda $15
     adc #0
     sta $15
-    inx
-    jmp pn_loop
-pn_done:
     rts
 
 mul16:
@@ -713,10 +723,10 @@ m16_loop:
     adc $17
     sta $1D
 m16_skip:
-    asl $14
-    rol $15
-    lsr $17
-    ror $16
+    lsr $15                 ; multiplier right, multiplicand left
+    ror $14                 ; (the directions were swapped)
+    asl $16
+    rol $17
     dec $1E
     bne m16_loop
     lda $1B
@@ -786,6 +796,7 @@ print_int:
     sbc $15
     sta $15
 pi_pos:
+print_uint:
     lda $14
     sta $16
     lda $15
@@ -1644,37 +1655,15 @@ dl_end:
 dl_done:
     rts
 
+; line number in LNLO/LNHI ($14/$15), printed as an unsigned decimal
 print_lineno:
-    lda LNHI
-    beq pl_hiz
-    lda LNHI
-    clc
-    adc #$30
-    jsr $FFD2
-pl_hiz:
-    lda LNLO
-    ldx #0
-pl_div:
-    cmp #10
-    bcc pl_units
-    sec
-    sbc #10
-    inx
-    bne pl_div
-pl_units:
-    cpx #0
-    beq pl_one
-    txa
-    clc
-    adc #$30
-    jsr $FFD2
-pl_one:
-    clc
-    adc #$30
-    jsr $FFD2
-    rts
-
+    jmp print_uint
 print_keyword:
+    sty $05                 ; LIST walks the line with Y: keep it
+    jsr print_kw_body
+    ldy $05
+    rts
+print_kw_body:
     sec
     sbc #$80
     sta $04
