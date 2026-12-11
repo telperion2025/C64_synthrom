@@ -1,0 +1,16 @@
+# NOTICE — Provenance and clean-room statement
+
+This project builds a synthetic replacement for the Commodore 64 system ROMs (BASIC V2, KERNAL, character generator) containing no Commodore or Microsoft code.
+
+## Method
+
+1. All machine-facing interfaces (KERNAL jump table at $FF80–$FFF3, 6502 vectors, zero-page/system-variable map, memory map, BASIC token set) are public, documented interfaces (Commodore 64 Programmer's Reference Guide and period documentation). Reimplementing software to a documented interface is not copying.
+2. Code in this repository is written fresh from behavioural intent. No code is transcribed from dumped Commodore ROMs or from published disassembly listings. Annotated public listings may be consulted to locate behaviours; every instruction here is authored anew.
+3. A privately-held dumped ROM, and the VICE emulator, are used **solely as behavioural oracles** for acceptance comparison (observable behaviour only: screen output, RAM snapshots, bus traces). The dumped ROM bytes are never committed to this repository and never distributed.
+4. The BASIC interpreter is an original implementation emitting and consuming Microsoft-compatible tokens and messages; it is not a port or derivative of Microsoft BASIC.
+5. The character generator font is redrawn from scratch.
+6. VICE source (GPL) may be read to understand behaviour; no code is copied from it into this repository.
+
+The resulting ROM images in build/ contain zero Commodore/Microsoft provenance and are fully publishable. Rights-holders who believe any committed content infringes their rights may open an issue and it will be addressed promptly.
+
+Our code is MIT-licensed (see LICENSE).

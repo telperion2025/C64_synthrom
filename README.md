@@ -1,0 +1,28 @@
+# C64 Synthetic ROM
+
+A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **BASIC V2 + KERNAL + character generator**, built as a full behavioural clone at the machine's documented interfaces so that real, unmodified software (games, demos, disk/tape software, FreeGEOS) runs against it — with **no Commodore or Microsoft code copied**.
+
+## Doctrine
+
+- **Full clean-room behavioural clone** (decision D1, 2026-12-11): KERNAL jump table ($FF80–$FFF3) and zero-page map address-for-address identical; code behind them entirely ours.
+- **VICE is the oracle and dev rig** (D3): the synthetic ROM drops into VICE's ROM-replacement config; behaviour is validated by golden-trace comparison (screen grid, RAM snapshots, IEC bus logs) against a privately-held real ROM never committed here.
+- **Own token-compatible BASIC 2.0 dialect** (D4): identical tokens, listings and error strings; original interpreter and original CBM-float arithmetic. Not a Microsoft BASIC port.
+- **Hardware-real as a nice-to-have** (D2): burnable images, no emulator-only escape hatches in the shipped artifact.
+- **Vibe-coded**: AI writes the 6502; the human role is spec, review and oracle-diff acceptance.
+
+## Status
+
+- [x] Design spec committed (docs/c64/design-spec.md, v0.1, 2026-12-11)
+- [ ] M0 — contract probe: VICE hit-count survey of what real software actually calls
+- [ ] M1 — KERNAL skeleton: boots in VICE to an editable screen
+- [ ] M2 — BASIC dialect
+- [ ] M3 — IEC / disk
+- [ ] M4 — tape
+- [ ] M5 — long tail (RS232, TOD, edge cases)
+- [ ] M6 — acceptance campaign (FreeGEOS boot is headline target 1)
+- [ ] M7 — chargen redraw
+- [ ] M8 — hardware-real burn (optional, not a gate)
+
+## Licence
+
+MIT for our code. See NOTICE for the clean-room provenance statement. Dumped Commodore ROM images are never committed to this repository; they are used privately as behavioural oracles only.
