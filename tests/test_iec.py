@@ -137,41 +137,58 @@ def test_verify_match():
     assert ok is True
 
 
-def test_setlfs_setnam_setmsg_set_second_tksa():
-    import re
+def _call(k, addr, a=0, x=0, y=0):
+    """Run the real KERNAL bytes in sim6502: JSR addr from a stub, return
+    (cpu, mem) once it comes back."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+    import sim6502
+    mem = bytearray(65536)
+    mem[0xE000:] = k
+    mem[0xC000:0xC004] = bytes([0x20, addr & 0xFF, addr >> 8, 0x00])  # jsr addr; brk
+    cpu = sim6502.CPU(mem)
+    cpu.pc, cpu.a, cpu.x, cpu.y = 0xC000, a, x, y
+    for _ in range(10000):
+        if cpu.pc == 0xC003:
+            return cpu, mem
+        cpu.step()
+    raise AssertionError("call $%04X did not return" % addr)
+
+
+def test_setlfs_setnam_setmsg_settmo_contract():
+    """Register conventions from the Programmer's Reference Guide, checked by
+    executing the assembled jump table entries (not by reading the source)."""
     import subprocess
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     subprocess.run([sys.executable, "tools/asm6502.py", "src/kernal/kernal.asm",
                     "-o", "/tmp/iec-kernal.bin"], cwd=root, check=True)
     k = open("/tmp/iec-kernal.bin", "rb").read()
-
-    def jmp_target(addr):
-        off = addr - 0xE000
-        assert k[off] == 0x4C, "$%04X is not a jmp" % addr
-        return k[off + 1] | (k[off + 2] << 8)
-
-    # SETTMO/SECOND/TKSA must no longer be a bare rts at $F04C
-    for addr in (0xFFA2, 0xFF93, 0xFF96):
-        t = jmp_target(addr)
-        assert k[t - 0xE000] != 0x60, "$%04X still a bare rts" % addr
-    # SETLFS register convention (PRG): A=LFN, X=device (FA), Y=secondary (SA)
-    src = open(os.path.join(root, "src/kernal/iec.asm")).read()
-    assert re.search(r"do_setlfs:\s*\n\s*sta LFN\s*\n\s*stx FA\s*\n\s*sty SA", src)
-    assert re.search(r"do_setnam:\s*\n\s*sta FNLEN\s*\n\s*stx FNADR\s*\n\s*sty FNADR\+1", src)
-    assert re.search(r"do_setmsg:\s*\n\s*sta MSGFLG", src)
-    assert re.search(r"do_settmo:\s*\n\s*sta TIMEOUT", src)
-    # SECOND/TKSA send A unchanged (callers pass the combined byte)
-    assert re.search(r"do_second:\s*\n\s*jsr iec_send_atn_byte\s*\n\s*rts", src)
-    assert re.search(r"do_tksa:\s*\n\s*jsr iec_send_atn_byte", src)
-    assert not re.search(r"do_second:\s*\n\s*ora", src)
-    assert not re.search(r"do_tksa:\s*\n\s*ora", src)
-    # $DD00 line map (PRG): bit3 ATN, bit4 CLK OUT, bit5 DATA OUT,
-    # bit6 CLK IN, bit7 DATA IN; outputs active-low
-    assert re.search(r"IEC_ATN\s*=\s*\$08", src)
-    assert re.search(r"IEC_CLK_OUT\s*=\s*\$10", src)
-    assert re.search(r"IEC_DATA_OUT\s*=\s*\$20", src)
-    assert re.search(r"IEC_CLK_IN\s*=\s*\$40", src)
-    assert re.search(r"IEC_DATA_IN\s*=\s*\$80", src)
+    # SETLFS ($FFBA): A = logical file -> $B8, X = device -> $BA, Y = SA -> $B9
+    _, mem = _call(k, 0xFFBA, a=15, x=8, y=2)
+    assert (mem[0xB8], mem[0xBA], mem[0xB9]) == (15, 8, 2)
+    # SETNAM ($FFBD): A = length -> $B7, X/Y = address -> $BB/$BC
+    _, mem = _call(k, 0xFFBD, a=5, x=0x34, y=0x12)
+    assert (mem[0xB7], mem[0xBB], mem[0xBC]) == (5, 0x34, 0x12)
+    # SETMSG ($FF90): A -> MSGFLG $9D
+    _, mem = _call(k, 0xFF90, a=0xC0)
+    assert mem[0x9D] == 0xC0
+    # SETTMO ($FFA2): A -> $0285
+    _, mem = _call(k, 0xFFA2, a=0x80)
+    assert mem[0x0285] == 0x80
+    # READST ($FFB7): A = ST ($90)
+    sys.path.insert(0, os.path.join(root, "tools"))
+    import sim6502
+    mem = bytearray(65536)
+    mem[0xE000:] = k
+    mem[0x90] = 0x42
+    mem[0xC000:0xC004] = bytes([0x20, 0xB7, 0xFF, 0x00])
+    cpu = sim6502.CPU(mem)
+    cpu.pc = 0xC000
+    while cpu.pc != 0xC003:
+        cpu.step()
+    assert cpu.a == 0x42
+    # SECOND/TKSA/LISTEN/TALK bus behaviour is checked in VICE against the
+    # real 1541 DOS (tools/vice_test.py, case_disk_*): a wrong byte there
+    # makes the drive misbehave.
 
 
 def main():
