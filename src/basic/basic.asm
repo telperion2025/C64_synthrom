@@ -39,6 +39,9 @@ banner_done:
     sta $2D
     lda #$08
     sta $2E
+    lda #0                  ; NEW: empty program = a null link at $0801.
+    sta $0801               ; RAM is not zero at power-on, so the end
+    sta $0802               ; marker must be written, not assumed
     lda #$00
     sta $33
     lda #$A0
