@@ -13,9 +13,15 @@ jobs:
       - name: Build vasm (fails the job if unavailable)
         run: |
           set -e
-          curl -fsSL http://www.sunshine2k.de/coding/download/vasm.tar.gz -o vasm.tar.gz
-          tar xzf vasm.tar.gz
-          cd vasm
+          if curl -fsSL https://www.sunshine2k.de/coding/download/vasm.tar.gz -o vasm.tar.gz; then
+            tar xzf vasm.tar.gz
+            cd vasm
+          else
+            echo "sunshine2k tarball unavailable; falling back to git mirror"
+            cd "$GITHUB_WORKSPACE"
+            git clone --depth 1 https://github.com/vasm/vasm.git vasm
+            cd vasm
+          fi
           make -f makefile CPU=6502 SYNTAX=oldstyle
           cp vasm6502_oldstyle "$GITHUB_WORKSPACE/vasm6502_oldstyle"
           cd "$GITHUB_WORKSPACE"
