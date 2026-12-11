@@ -1,6 +1,5 @@
-# Build outputs (untracked until first release image; then images ARE committed per doctrine)
-# Dumped/oracle ROMs are NEVER tracked in this repo — blocked by name AND by hash
-# (hooks/pre-commit rejects known Commodore ROM hashes)
+# Build outputs: untracked until release; CI rebuilds and tests them
+build/*.bin
 *.rom
 basic.bin
 kernal.bin

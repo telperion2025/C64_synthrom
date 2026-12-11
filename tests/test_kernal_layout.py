@@ -68,7 +68,7 @@ VEC_DEFAULTS = [
     ("do_open", 0x031A), ("do_close", 0x031C), ("do_chkin", 0x031E),
     ("do_chkout", 0x0320), ("do_clrchn", 0x0322), ("do_chrin", 0x0324),
     ("do_chrout", 0x0326), ("do_stop", 0x0328), ("do_getin", 0x032A),
-    ("do_clall", 0x032C), ("reset", 0x032E), ("do_load", 0x0330),
+    ("do_clall", 0x032C), ("warm_start", 0x032E), ("do_load", 0x0330),
     ("do_save", 0x0332),
 ]
 

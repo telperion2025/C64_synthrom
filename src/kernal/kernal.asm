@@ -271,7 +271,7 @@ do_ramtas:
 vec_defaults:
     .word irq_main, brk_handler, nmi_handler, do_open, do_close, do_chkin
     .word do_chkout, do_clrchn, do_chrin, do_chrout, do_stop, do_getin
-    .word do_clall, reset, do_load, do_save
+    .word do_clall, warm_start, do_load, do_save
 
 do_restor:
     ldx #0
@@ -333,6 +333,14 @@ do_iobase:
 
 do_rts:
     rts
+
+warm_start:
+    lda #<irq_main
+    sta $0314
+    lda #>irq_main
+    sta $0315
+    jsr do_clr
+    jmp ($A000)
 
 brk_handler:
     jmp irq_exit

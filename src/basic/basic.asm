@@ -79,7 +79,7 @@ ml_check_run:
     jmp do_run
 ml_n3:
     cmp #$85
-    bne ml_err
+    bne ml_bare
     jmp do_input
 ml_bare:
     lda $0300
