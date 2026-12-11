@@ -5,10 +5,18 @@ LNLO   = $14
 LNHI   = $15
 LEN    = $02
 OUTIDX = $03
-PTRL   = $FB
-PTRH   = $FC
+; Program offset of the current line. It was $FB/$FC, the same bytes
+; off_to_abs writes the absolute pointer to, so the offset was added twice.
+PTRL   = $3D
+PTRH   = $3E
 KLPTRL = $08
 KLPTRH = $09
+; Crunched-line / execution buffer. It used to be $0300, which overwrote the
+; documented BASIC and KERNAL vectors at $0300-$0333 (a 21-byte line reached
+; the IRQ vector at $0314). Page 1 below the stack is interpreter-private.
+TOKBUF = $0100
+RETLO  = $26        ; push_res/pop_res keep the caller's return address here
+RETHI  = $27
 
 .org $A000
     .word basic_cold
@@ -63,7 +71,7 @@ ml_have:
     jmp main_loop
 ml_cmd:
     jsr tokenize_line
-    lda $0300
+    lda TOKBUF
     cmp #$9B
     bne ml_n1
     jmp do_list
@@ -85,7 +93,7 @@ ml_n3:
     bne ml_bare
     jmp do_input
 ml_bare:
-    lda $0300
+    lda TOKBUF
     cmp #$41
     bcc ml_err
     cmp #$5B
@@ -203,7 +211,7 @@ tk_loop:
 tk_copy:
     ldy OUTIDX
     lda $0200,x
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
     inx
     bne tk_loop
@@ -212,7 +220,7 @@ tk_done:
 tk_question:
     ldy OUTIDX
     lda #$99
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
     inx
     jmp tk_loop
@@ -220,7 +228,7 @@ tk_string:
     ldy OUTIDX
 tk_str_loop:
     lda $0200,x
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
     inx
     cpx LEN
@@ -283,7 +291,7 @@ mk_cmp:
 mk_match:
     lda $0A
     ldy OUTIDX
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
     clc                 ; X stays past the keyword so it is not matched again
     rts
@@ -312,7 +320,7 @@ do_print:
     ldx #1
     cpx OUTIDX
     bcs dp_cr
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$22
     beq dp_string
     cmp #$41
@@ -323,7 +331,7 @@ do_print:
     inx
     cpx OUTIDX
     bcs dp_num_rest
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$24
     beq dp_varstr
 dp_num_rest:
@@ -363,7 +371,7 @@ dp_string:
 dp_str:
     cpx OUTIDX
     bcs dp_cr
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$22
     beq dp_cr
     jsr $FFD2
@@ -374,7 +382,7 @@ expr:
     jsr arith
     cpx OUTIDX
     bcs ex_rel_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$B1
     beq rel
     cmp #$B2
@@ -438,7 +446,7 @@ arith:
 ex_loop:
     cpx OUTIDX
     bcs ex_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$AA
     beq ex_add
     cmp #$AB
@@ -478,7 +486,7 @@ term:
 tm_loop:
     cpx OUTIDX
     bcs tm_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$AC
     beq tm_mul
     cmp #$AD
@@ -508,7 +516,7 @@ tm_done:
 factor:
     cpx OUTIDX
     bcs f_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$28
     beq f_paren
     cmp #$AB
@@ -525,7 +533,7 @@ f_paren:
     jsr expr
     cpx OUTIDX
     bcs f_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$29
     bne f_done
     inx
@@ -543,17 +551,36 @@ f_neg:
     sta $15
     rts
 
+; push_res/pop_res save the left operand on the 6502 stack. They are
+; subroutines, so the caller's return address is lifted off first and put
+; back on top (pushing under it with a bare pha/rts returned to garbage).
 push_res:
+    pla
+    sta RETLO
+    pla
+    sta RETHI
     lda $14
     pha
     lda $15
     pha
+    lda RETHI
+    pha
+    lda RETLO
+    pha
     rts
 pop_res:
+    pla
+    sta RETLO
+    pla
+    sta RETHI
     pla
     sta $17
     pla
     sta $16
+    lda RETHI
+    pha
+    lda RETLO
+    pha
     rts
 
 parse_num:
@@ -563,7 +590,7 @@ parse_num:
 pn_loop:
     cpx OUTIDX
     bcs pn_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$30
     bcc pn_done
     cmp #$3A
@@ -738,7 +765,7 @@ do_let:
     jsr parse_varname
     cpx OUTIDX
     bcs let_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$B2
     bne let_done
     inx
@@ -753,7 +780,7 @@ let_done:
 do_let_str:
     cpx OUTIDX
     bcs let_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$22
     bne let_done
     inx
@@ -762,7 +789,7 @@ do_let_str:
 sl_len:
     cpx OUTIDX
     bcs sl_len_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$22
     beq sl_len_done
     inx
@@ -787,7 +814,7 @@ sl_len_done:
 sl_copy:
     cpx OUTIDX
     bcs sl_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$22
     beq sl_done
     sta ($33),y
@@ -799,7 +826,7 @@ sl_done:
     jmp let_done
 
 parse_varname:
-    lda $0300,x
+    lda TOKBUF,x
     jsr to_upper
     sta $18
     inx
@@ -807,7 +834,7 @@ parse_varname:
     sta $19
     cpx OUTIDX
     bcs pvn_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$24
     beq pvn_sfx
     cmp #$25
@@ -938,14 +965,14 @@ oor1:
     ldx #0
 run_copy:
     lda ($FB),y
-    sta $0300,x
+    sta TOKBUF,x
     beq run_have
     inx
     iny
     bne run_copy
 run_have:
     stx OUTIDX
-    lda $0300
+    lda TOKBUF
     cmp #$99
     beq run_print
     cmp #$89
@@ -985,7 +1012,7 @@ run_print:
     jsr do_print
     jmp run_next
 run_bare:
-    lda $0300
+    lda TOKBUF
     cmp #$41
     bcc run_next
     cmp #$5B
@@ -1006,14 +1033,14 @@ run_if:
     beq run_next
     cpx OUTIDX
     bcs run_next
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$A7
     bne run_if_num
     inx
 run_if_num:
     cpx OUTIDX
     bcs run_next
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$30
     bcc run_next
     jsr parse_goto_lineno
@@ -1033,7 +1060,7 @@ run_for:
     jsr parse_varname
     cpx OUTIDX
     bcs run_next
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$B2
     bne run_next
     inx
@@ -1041,7 +1068,7 @@ run_for:
     jsr store_var
     cpx OUTIDX
     bcs run_next
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$A4
     bne run_next
     inx
@@ -1053,7 +1080,7 @@ run_for:
     sta $17
     cpx OUTIDX
     bcs for_step_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$A9
     bne for_step_done
     inx
@@ -1198,7 +1225,7 @@ in_copy:
     cpx LEN
     bcs in_copied
     lda $0200,x
-    sta $0300,y
+    sta TOKBUF,y
     inx
     iny
     bne in_copy
@@ -1221,7 +1248,7 @@ parse_goto_lineno:
 pgl_loop:
     cpx OUTIDX
     bcs pgl_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$30
     bcc pgl_done
     cmp #$3A
@@ -1487,7 +1514,7 @@ il_up_done:
 il_tok:
     cpx OUTIDX
     bcs il_term
-    lda $0300,x
+    lda TOKBUF,x
     sta ($FB),y
     inx
     iny
