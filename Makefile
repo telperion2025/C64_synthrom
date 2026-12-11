@@ -1,7 +1,7 @@
 VASM ?= $(PY) tools/asm6502.py
 PY ?= python3
 
-.PHONY: all dirs build test m0 clean
+.PHONY: all dirs build test vice-test m0 clean
 
 all: dirs
 
@@ -36,6 +36,11 @@ test: build-check
 	$(PY) tests/test_boot.py
 	$(PY) tests/test_opcode_matrix.py
 	$(PY) tools/acceptance.py
+
+# Boot the built images in headless VICE (x64sc + xvfb-run) and check the
+# screen through the remote monitor. VICE outranks every in-repo check.
+vice-test: build
+	$(PY) tools/vice_test.py
 
 m0:
 	$(PY) tools/contract_probe.py --help
