@@ -1,6 +1,6 @@
 ; Clean-room C64 KERNAL skeleton (M1). Written from documented behaviour only.
 
-PNTR   = $C5
+PNTR   = $D3
 NDX    = $C6
 BUFIDX = $C7
 ROW    = $D6
@@ -293,13 +293,13 @@ do_clall:
     rts
 
 do_screen:
-    ldx #$00
-    ldy #$04
+    ldx #40
+    ldy #25
     rts
 
 do_iobase:
     ldx #$00
-    ldy #$DD
+    ldy #$DC
     rts
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---

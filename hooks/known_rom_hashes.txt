@@ -1,0 +1,3 @@
+# md5 hashes of known Commodore 64 ROM dumps (one per line).
+# Ships empty. Add your privately-held oracle dump hashes here locally;
+# hashes identify dumps, they are not ROM content.

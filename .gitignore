@@ -1,6 +1,10 @@
 # Build outputs (untracked until first release image; then images ARE committed per doctrine)
-# Dumped/oracle ROMs are NEVER tracked in this repo
+# Dumped/oracle ROMs are NEVER tracked in this repo — blocked by name AND by hash
+# (hooks/pre-commit rejects known Commodore ROM hashes)
 *.rom
+basic.bin
+kernal.bin
+chargen.bin
 roms-oracle/
 __pycache__/
 *.pyc
