@@ -1,15 +1,20 @@
 VASM ?= vasm6502_oldstyle
 PY ?= python3
 
-.PHONY: all dirs test m0 clean
+.PHONY: all dirs build test m0 clean
 
 all: dirs
+
+build: dirs
+	$(VASM) -Fbin -o build/kernal.bin src/kernal/kernal.asm
+	$(VASM) -Fbin -o build/basic.bin src/basic/basic.asm
 
 dirs:
 	mkdir -p src/kernal src/basic src/chargen build
 
 test:
 	$(PY) tests/test_tools.py
+	$(PY) tests/test_kernal_layout.py
 
 m0:
 	$(PY) tools/contract_probe.py --help

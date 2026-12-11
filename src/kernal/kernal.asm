@@ -1,0 +1,331 @@
+; Clean-room C64 KERNAL skeleton (M1). Written from documented behaviour only.
+
+PNTR   = $C5
+NDX    = $C6
+BUFIDX = $C7
+ROW    = $D6
+STATUS = $90
+
+.org $E000
+
+reset:
+    sei
+    ldx #$FF
+    txs
+    lda #$37
+    sta $01
+    lda #$FF
+    sta $DC00
+    lda #$00
+    sta $DC01
+    lda #$1B
+    sta $D011
+    lda #$15
+    sta $D018
+    lda #$0E
+    sta $D020
+    lda #$06
+    sta $D021
+    lda #$01
+    sta $2B
+    lda #$08
+    sta $2C
+    lda #$00
+    sta $35
+    lda #$08
+    sta $36
+    lda #$00
+    sta $37
+    lda #$A0
+    sta $38
+    lda #0
+    sta PNTR
+    sta ROW
+    sta NDX
+    sta BUFIDX
+    sta STATUS
+    lda #<irq_handler
+    sta $0314
+    lda #>irq_handler
+    sta $0315
+    lda #<nmi_handler
+    sta $0318
+    lda #>nmi_handler
+    sta $0319
+    jsr do_clr
+    jmp ($A000)
+
+nmi_handler:
+    rti
+
+irq_handler:
+    pha
+    inc $A0
+    bne irq_scan
+    inc $A1
+    bne irq_scan
+    inc $A2
+irq_scan:
+    jsr scnkey_impl
+    beq irq_done
+    ldy NDX
+    cpy #10
+    bcs irq_done
+    sta $0277,y
+    inc NDX
+irq_done:
+    lda $D019
+    pla
+    rti
+
+cols:
+    .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
+bitmask:
+    .byte $01,$02,$04,$08,$10,$20,$40,$80
+keytab:
+    .byte $14,$0D,$1D,$88,$85,$86,$87,$11
+    .byte $33,$57,$41,$34,$5A,$53,$45,$00
+    .byte $35,$52,$44,$36,$43,$46,$54,$58
+    .byte $37,$59,$47,$38,$42,$48,$55,$56
+    .byte $39,$49,$4A,$30,$4D,$4B,$4F,$4E
+    .byte $2B,$50,$4C,$2D,$2E,$3A,$40,$2C
+    .byte $9C,$2A,$3B,$13,$00,$3D,$5E,$2F
+    .byte $31,$5F,$00,$32,$20,$00,$51,$00
+
+scnkey_impl:
+    ldx #0
+scn_col:
+    lda cols,x
+    sta $DC00
+    lda $DC01
+    ldy #0
+scn_row:
+    bit bitmask,y
+    beq scn_next
+    txa
+    asl a
+    asl a
+    asl a
+    sty $02
+    clc
+    adc $02
+    tax
+    lda keytab,x
+    beq scn_next
+    rts
+scn_next:
+    iny
+    cpy #8
+    bne scn_row
+    inx
+    cpy #8
+    bne scn_col
+    lda #0
+    rts
+
+do_getin:
+    lda NDX
+    beq getin_empty
+    ldy BUFIDX
+    lda $0277,y
+    inc BUFIDX
+    dec NDX
+    rts
+getin_empty:
+    lda #0
+    rts
+
+linelo:
+    .byte $00,$28,$50,$78,$A0,$C8,$F0,$18,$40,$68
+    .byte $90,$B8,$E0,$08,$30,$58,$80,$A8,$D0,$F8
+    .byte $20,$48,$70,$98,$C0
+linehi:
+    .byte $04,$04,$04,$04,$04,$04,$04,$04,$04,$04
+    .byte $05,$05,$05,$05,$05,$05,$05,$05,$05,$05
+    .byte $06,$06,$06,$06,$06
+
+do_chrout:
+    cmp #$0D
+    beq do_cr
+    cmp #$14
+    beq do_del
+    cmp #$13
+    beq do_home
+    cmp #$20
+    bcc chrout_done
+    cmp #$60
+    bcc chrout_chk40
+    sec
+    sbc #$1F
+    jmp chrout_store
+chrout_chk40:
+    cmp #$40
+    bcc chrout_store
+    sec
+    sbc #$3F
+chrout_store:
+    ldy ROW
+    lda linelo,y
+    sta $02
+    lda linehi,y
+    sta $03
+    ldy PNTR
+    sta ($02),y
+    inc PNTR
+    lda PNTR
+    cmp #40
+    bcc chrout_done
+do_cr:
+    lda #0
+    sta PNTR
+    inc ROW
+    lda ROW
+    cmp #25
+    bcc chrout_done
+    lda #24
+    sta ROW
+    jmp chrout_done
+do_del:
+    lda PNTR
+    beq chrout_done
+    dec PNTR
+    jmp chrout_done
+do_home:
+    lda #0
+    sta PNTR
+    sta ROW
+chrout_done:
+    rts
+
+do_clr:
+    lda #$20
+    ldx #0
+clr_loop:
+    sta $0400,x
+    sta $0500,x
+    sta $0600,x
+    sta $0700,x
+    dex
+    bne clr_loop
+    lda #$0E
+    ldx #0
+clr_col:
+    sta $D800,x
+    sta $D900,x
+    sta $DA00,x
+    sta $DB00,x
+    dex
+    bne clr_col
+    rts
+
+do_scinit:
+    lda #$1B
+    sta $D011
+    lda #$15
+    sta $D018
+    jmp do_clr
+
+do_ioinit:
+    lda #$FF
+    sta $DC00
+    lda #$00
+    sta $DC01
+    rts
+
+do_ramtas:
+    lda #$01
+    sta $2B
+    lda #$08
+    sta $2C
+    lda #$00
+    sta $35
+    lda #$08
+    sta $36
+    lda #$00
+    sta $37
+    lda #$A0
+    sta $38
+    rts
+
+do_restor:
+    lda #<irq_handler
+    sta $0314
+    lda #>irq_handler
+    sta $0315
+    lda #<nmi_handler
+    sta $0318
+    lda #>nmi_handler
+    sta $0319
+    rts
+
+do_memtop:
+    ldx $37
+    ldy $38
+    rts
+
+do_membot:
+    ldx $35
+    ldy $36
+    rts
+
+do_stop:
+    lda #0
+    rts
+
+do_clall:
+    lda #0
+    sta NDX
+    sta BUFIDX
+    rts
+
+do_screen:
+    ldx #$00
+    ldy #$04
+    rts
+
+do_iobase:
+    ldx #$00
+    ldy #$DD
+    rts
+
+; --- jump table: address-for-address identical to the documented KERNAL table ---
+.org $FF81
+SCINIT: jmp do_scinit
+IOINIT: jmp do_ioinit
+RAMTAS: jmp do_ramtas
+RESTOR: jmp do_restor
+VECTOR: jmp do_restor
+SETMSG: rts
+SECOND: rts
+TKSA:   rts
+MEMTOP: jmp do_memtop
+MEMBOT: jmp do_membot
+KEY:    jmp scnkey_impl
+SETNAM: rts
+SETLFS: rts
+OPEN:   rts
+CLOSE:  rts
+CHKIN:  rts
+CHKOUT: rts
+CLRCHN: jmp do_clall
+BASIN:  jmp do_getin
+BSOUT:  jmp do_chrout
+LOAD:   rts
+SAVE:   rts
+SETTIM: rts
+RDTIM:  rts
+STOP:   jmp do_stop
+GETIN:  jmp do_getin
+CLALL:  jmp do_clall
+UDTIM:  rts
+SCREEN: jmp do_screen
+PLOT:   rts
+IOBASE: jmp do_iobase
+SLOT_FFDE: rts
+CINT:   jmp do_scinit
+
+; --- vectors ---
+.org $FFFA
+    .word nmi_handler
+    .word reset
+    .word irq_handler
