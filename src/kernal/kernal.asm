@@ -269,6 +269,14 @@ do_membot:
     rts
 
 do_stop:
+    lda #$7F
+    sta $DC00
+    lda $DC01
+    and #$80
+    bne stop_yes
+    lda #1
+    rts
+stop_yes:
     lda #0
     rts
 

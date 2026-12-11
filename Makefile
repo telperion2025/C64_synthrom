@@ -24,6 +24,7 @@ test:
 	$(PY) tests/test_iec.py
 	$(PY) tests/test_tape.py
 	$(PY) tests/test_tod.py
+	$(PY) tests/test_kbd.py
 
 m0:
 	$(PY) tools/contract_probe.py --help
