@@ -7,3 +7,7 @@ synth-kernal.bin colour_codes  PETSCII colour codes in VIC colour order 0-15 (PR
 synth-kernal.bin OPEN..GETIN   jump table $FFC0-: JMP ($031A)...($0326) is the documented vectored contract
 synth-basic.bin banner         boot banner text: wording is an open decision due at M2 (handover); review it then
 synth-basic.bin err_msgs..err_in  error message words (DIVISION BY ZERO, TYPE MISMATCH, " ERROR", " IN "): user-visible text Andrew chose to match BASIC V2 exactly; the bytes are the ASCII spelling, no code
+synth-chargen.bin set1_gfx      PETSCII block and line graphics: each shape is fixed by its documented meaning (half, quarter and eighth blocks, quadrants, edge lines, box joints, checkerboard); a run may include a neighbour's blank rows
+synth-chargen.bin set1_rev_gfx  PETSCII block and line graphics: each shape is fixed by its documented meaning (half, quarter and eighth blocks, quadrants, edge lines, box joints, checkerboard); a run may include a neighbour's blank rows
+synth-chargen.bin set2_gfx      PETSCII block and line graphics: each shape is fixed by its documented meaning (half, quarter and eighth blocks, quadrants, edge lines, box joints, checkerboard); a run may include a neighbour's blank rows
+synth-chargen.bin set2_rev_gfx  PETSCII block and line graphics: each shape is fixed by its documented meaning (half, quarter and eighth blocks, quadrants, edge lines, box joints, checkerboard); a run may include a neighbour's blank rows
