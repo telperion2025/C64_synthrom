@@ -169,7 +169,7 @@ scn_none:
 ; GETIN (keyboard): A = next key from the buffer or 0 if empty. The buffer
 ; is a queue at $0277 with its length in $C6, so programs that poke keys
 ; into it (documented practice) are served in order.
-do_getin:
+kbd_getin:
     lda NDX
     beq getin_empty
     sei
@@ -206,7 +206,7 @@ linehi:
 ; CHROUT to the screen. Preserves A, X and Y (documented: no registers
 ; affected) and uses only the screen editor's own zero page, so callers'
 ; zero page (BASIC uses $02-$0A, $14/$15) is never touched.
-do_chrout:
+scr_chrout:
     sta DATA
     pha
     txa
@@ -505,6 +505,10 @@ do_scinit:
     lda #64
     sta SFDX
     sta LSTX
+    lda #3
+    sta $9A                 ; DFLTO: output to the screen
+    lda #0
+    sta $99                 ; DFLTN: input from the keyboard
     jmp do_clr
 
 ; IOINIT: CIA 1 drives the keyboard columns and makes the 1/60 s jiffy IRQ;
@@ -621,10 +625,6 @@ stop_no:
     lda #1
     rts
 
-do_clall:
-    lda #0
-    sta NDX
-    rts
 
 do_screen:
     ldx #40
@@ -654,10 +654,10 @@ warm_start:
 brk_handler:
     jmp irq_exit
 
-do_chrin:
+kbd_chrin:
     ldy #0
 chrin_loop:
-    jsr do_getin
+    jsr kbd_getin
     beq chrin_loop
     cmp #$0D
     beq chrin_done
