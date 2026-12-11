@@ -203,6 +203,18 @@ load_loop:
 do_load_cmd_done:
     jsr iec_unlsn
     jsr iec_talk
+    jsr iec_acptr
+    sta $FB
+    jsr iec_acptr
+    sta $FC
+load_rx:
+    jsr iec_acptr
+    ldy #0
+    sta ($FB),y
+    inc $FB
+    bne load_rx
+    inc $FC
+    jmp load_rx
 do_load_done:
     rts
 

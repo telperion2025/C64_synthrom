@@ -34,9 +34,14 @@ def test_talk_reads_bytes():
         bus.ciout(b)
     bus.unlisten()
     bus.talk(8, 0)
-    data = bytes(bus.acptr() for _ in range(7))
+    data = bytearray()
+    while True:
+        b = bus.acptr()
+        if b is None:
+            break
+        data.append(b)
     bus.untalk()
-    assert data == (7).to_bytes(2, "little") + b"\x01\x08\x00\x00PRG"[:5] or data[:2] == (7).to_bytes(2, "little")
+    assert bytes(data) == b"\x01\x08\x00\x00PRG"
 
 
 def test_directory_listing():
@@ -97,6 +102,24 @@ def test_read_error_status():
         bus.ciout(b)
     bus.unlisten()
     assert bus.readst() == 21
+
+
+def test_load_prg_into_memory():
+    bus, disk = make()
+    mem = bytearray(65536)
+    addr, n, ok = bus.load_prg("GAME", mem)
+    assert addr == 0x0801
+    assert n == 7
+    assert ok
+    assert bytes(mem[0x0801:0x0808]) == b"\x01\x08\x00\x00PRG"
+
+
+def test_verify_mismatch():
+    bus, disk = make()
+    mem = bytearray(65536)
+    mem[0x0801] = 0xFF
+    addr, n, ok = bus.load_prg("GAME", mem, verify=True)
+    assert ok is False
 
 
 def main():

@@ -78,8 +78,7 @@ class DiskDevice8:
         if self.secondary == 15:
             return bytearray(self.status_text(), "ascii")
         if getattr(self, "last_load", None) and self.last_load[1] is not None:
-            data = self.last_load[1]
-            return bytearray(len(data).to_bytes(2, "little") + data)
+            return bytearray(self.last_load[1])
         if getattr(self, "last_dir", False):
             lines = []
             for name, data in self.files.items():
@@ -144,6 +143,32 @@ class IecBus:
         if not self.talker:
             return None
         return self.devices[self.talker[0]].next_byte()
+
+    def load_prg(self, name, mem, verify=False):
+        disk = self.devices[8]
+        self.set_atn(True)
+        self.listen(8, 0)
+        for b in ('LOAD"%s",8' % name).encode("ascii"):
+            self.ciout(b)
+        self.set_atn(False)
+        self.unlisten()
+        self.talk(8, 0)
+        raw = bytearray()
+        while True:
+            b = self.acptr()
+            if b is None:
+                break
+            raw.append(b)
+        self.untalk()
+        addr = raw[0] | (raw[1] << 8)
+        data = bytes(raw)
+        n = len(data)
+        if verify:
+            match = all(mem[addr + i] == data[i] for i in range(n))
+            return addr, n, match
+        for i, b in enumerate(data):
+            mem[addr + i] = b
+        return addr, n, True
 
     def eoi(self):
         if not self.talker:
