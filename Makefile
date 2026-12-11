@@ -28,6 +28,7 @@ test: build-check
 	$(PY) tests/test_basic_prog.py
 	$(PY) tests/test_fp_funcs.py
 	$(PY) tests/test_iec.py
+	$(PY) tests/test_iec_lines.py
 	$(PY) tests/test_tape.py
 	$(PY) tests/test_tod.py
 	$(PY) tests/test_kbd.py

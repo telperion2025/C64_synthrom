@@ -1,10 +1,14 @@
 ; Clean-room IEC serial bus layer (M3). Lines on CIA2 port A $DD00.
-; Line map per PRG: ATN=$08, DATA=$10, CLK=$20.
+; PRG line map: bit 3 ATN OUT, bit 4 CLK OUT, bit 5 DATA OUT (outputs),
+; bit 6 CLK IN, bit 7 DATA IN (inputs). All lines active-low: writing a 0
+; to an output bit pulls the line low (asserted), 1 releases it.
 
-IEC_PORT = $DD00
-IEC_ATN  = $08
-IEC_DATA = $10
-IEC_CLK  = $20
+IEC_PORT     = $DD00
+IEC_ATN      = $08
+IEC_CLK_OUT  = $10
+IEC_DATA_OUT = $20
+IEC_CLK_IN   = $40
+IEC_DATA_IN  = $80
 
 SA     = $B9
 FA     = $BA
@@ -19,7 +23,6 @@ iec_set_atn:
     pha
     lda IEC_PORT
     and #<~IEC_ATN & $FF
-    ora IEC_ATN
     sta IEC_PORT
     pla
     rts
@@ -27,7 +30,7 @@ iec_set_atn:
 iec_clear_atn:
     pha
     lda IEC_PORT
-    and #<~IEC_ATN & $FF
+    ora #IEC_ATN
     sta IEC_PORT
     pla
     rts
@@ -36,18 +39,20 @@ iec_talk:
     jsr iec_untlk
     jsr iec_unlsn
     lda FA
+    ora #$40
     jsr iec_send_atn_byte
     lda SA
-    ora #$40
+    ora #$60
     jsr iec_send_atn_byte
     rts
 
 iec_listen:
     jsr iec_unlsn
     lda FA
+    ora #$20
     jsr iec_send_atn_byte
     lda SA
-    ora #$20
+    ora #$60
     jsr iec_send_atn_byte
     rts
 
@@ -70,50 +75,91 @@ iec_send_atn_byte:
     rts
 
 iec_send_byte:
+    sta $02
+    ; ready-to-send: release CLK, assert DATA
+    lda IEC_PORT
+    ora #IEC_CLK_OUT
+    and #<~IEC_DATA_OUT & $FF
+    sta IEC_PORT
+    ; wait for listener ready: CLK IN low
+isb_wait:
+    lda IEC_PORT
+    and #IEC_CLK_IN
+    bne isb_wait
     ldx #8
 isb_loop:
-    lsr a
+    lsr $02
     bcc isb_zero
     lda IEC_PORT
-    ora #IEC_DATA
-    bne isb_out
+    ora #IEC_DATA_OUT
+    bne isb_clk
 isb_zero:
     lda IEC_PORT
-    and #<~IEC_DATA & $FF
-isb_out:
+    and #<~IEC_DATA_OUT & $FF
+isb_clk:
     sta IEC_PORT
+    ; assert CLK, then wait for receiver ack: DATA IN low
     lda IEC_PORT
-    ora #IEC_CLK
+    and #<~IEC_CLK_OUT & $FF
     sta IEC_PORT
+isb_ack:
     lda IEC_PORT
-    and #<~IEC_CLK & $FF
+    and #IEC_DATA_IN
+    bne isb_ack
+    ; release CLK
+    lda IEC_PORT
+    ora #IEC_CLK_OUT
     sta IEC_PORT
     dex
     bne isb_loop
+    ; release DATA
+    lda IEC_PORT
+    ora #IEC_DATA_OUT
+    sta IEC_PORT
     rts
 
 iec_ciout:
     jmp iec_send_byte
 
 iec_acptr:
+    ; release DATA (we are receiving), then clock bits in
+    lda IEC_PORT
+    ora #IEC_DATA_OUT
+    sta IEC_PORT
     lda #0
     sta $02
     ldx #8
 iab_loop:
+    ; wait for sender bit: CLK IN low (bounded: timeout = EOI)
+    ldy #$FF
+iab_wait:
     lda IEC_PORT
-    and #IEC_CLK
-    bne iab_loop
+    and #IEC_CLK_IN
+    beq iab_got
+    dey
+    bne iab_wait
+    lda STATUS
+    ora #$40
+    sta STATUS
+    lda $02
+    rts
+iab_got:
+    ; sample DATA IN (active-low: low = 0 bit)
     lda IEC_PORT
-    and #IEC_DATA
+    and #IEC_DATA_IN
     beq iab_zero
     sec
+    jmp iab_rol
 iab_zero:
-    rol $02
+    clc
+iab_rol:
+    ror $02
+    ; ack: pulse DATA OUT low then high
     lda IEC_PORT
-    ora #IEC_CLK
+    and #<~IEC_DATA_OUT & $FF
     sta IEC_PORT
     lda IEC_PORT
-    and #<~IEC_CLK & $FF
+    ora #IEC_DATA_OUT
     sta IEC_PORT
     dex
     bne iab_loop
@@ -125,13 +171,16 @@ do_readst:
     rts
 
 do_second:
-    ora #$60
     jsr iec_send_atn_byte
     rts
 
 do_tksa:
-    ora #$E0
     jsr iec_send_atn_byte
+    ; talk turnaround: release CLK, hold DATA so the drive can start talking
+    lda IEC_PORT
+    ora #IEC_CLK_OUT
+    and #<~IEC_DATA_OUT & $FF
+    sta IEC_PORT
     rts
 
 do_settmo:
@@ -140,8 +189,8 @@ do_settmo:
 
 do_setlfs:
     sta LFN
-    stx SA
-    sty FA
+    stx FA
+    sty SA
     rts
 
 do_setnam:
@@ -162,9 +211,12 @@ do_open:
 do_open_disk:
     cmp #8
     bne do_open_done
-    jsr iec_talk
+    jsr iec_listen
+    lda SA
+    ora #$F0
+    jsr iec_send_atn_byte
     lda FNLEN
-    beq do_open_done
+    beq do_open_unlsn
     ldy #0
 open_loop:
     lda (FNADR),y
@@ -172,6 +224,7 @@ open_loop:
     iny
     cpy FNLEN
     bne open_loop
+do_open_unlsn:
     jsr iec_unlsn
 do_open_done:
     rts
@@ -183,7 +236,7 @@ do_close:
     jsr iec_listen
     lda LFN
     ora #$E0
-    jsr iec_ciout
+    jsr iec_send_atn_byte
     jsr iec_unlsn
 do_close_done:
     rts
@@ -193,7 +246,9 @@ do_chkin:
     cmp #8
     bne do_chkin_done
     jsr iec_listen
-    jsr iec_unlsn
+    lda SA
+    ora #$F0
+    jsr iec_send_atn_byte
 do_chkin_done:
     rts
 
@@ -202,7 +257,13 @@ do_chkout:
     cmp #8
     bne do_chkout_done
     jsr iec_talk
-    jsr iec_untlk
+    lda SA
+    ora #$F0
+    jsr iec_send_atn_byte
+    lda IEC_PORT
+    ora #IEC_CLK_OUT
+    and #<~IEC_DATA_OUT & $FF
+    sta IEC_PORT
 do_chkout_done:
     rts
 
@@ -237,6 +298,11 @@ do_load_cmd_done:
     sta $FC
 load_rx:
     jsr iec_acptr
+    pha
+    lda STATUS
+    and #$40
+    bne load_eoi
+    pla
     ldy #0
     ldx $03
     bne load_verify
@@ -253,6 +319,9 @@ load_adv:
 load_mismatch:
     lda #$10
     sta STATUS
+    rts
+load_eoi:
+    pla
 do_load_done:
     rts
 

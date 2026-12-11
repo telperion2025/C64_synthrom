@@ -154,14 +154,24 @@ def test_setlfs_setnam_setmsg_set_second_tksa():
     for addr in (0xFFA2, 0xFF93, 0xFF96):
         t = jmp_target(addr)
         assert k[t - 0xE000] != 0x60, "$%04X still a bare rts" % addr
-    # SETLFS/SETNAM/SETMSG store their arguments
+    # SETLFS register convention (PRG): A=LFN, X=device (FA), Y=secondary (SA)
     src = open(os.path.join(root, "src/kernal/iec.asm")).read()
-    assert re.search(r"do_setlfs:\s*\n\s*sta LFN\s*\n\s*stx SA\s*\n\s*sty FA", src)
+    assert re.search(r"do_setlfs:\s*\n\s*sta LFN\s*\n\s*stx FA\s*\n\s*sty SA", src)
     assert re.search(r"do_setnam:\s*\n\s*sta FNLEN\s*\n\s*stx FNADR\s*\n\s*sty FNADR\+1", src)
     assert re.search(r"do_setmsg:\s*\n\s*sta MSGFLG", src)
     assert re.search(r"do_settmo:\s*\n\s*sta TIMEOUT", src)
-    assert re.search(r"do_second:\s*\n\s*ora #\$60", src)
-    assert re.search(r"do_tksa:\s*\n\s*ora #\$E0", src)
+    # SECOND/TKSA send A unchanged (callers pass the combined byte)
+    assert re.search(r"do_second:\s*\n\s*jsr iec_send_atn_byte\s*\n\s*rts", src)
+    assert re.search(r"do_tksa:\s*\n\s*jsr iec_send_atn_byte", src)
+    assert not re.search(r"do_second:\s*\n\s*ora", src)
+    assert not re.search(r"do_tksa:\s*\n\s*ora", src)
+    # $DD00 line map (PRG): bit3 ATN, bit4 CLK OUT, bit5 DATA OUT,
+    # bit6 CLK IN, bit7 DATA IN; outputs active-low
+    assert re.search(r"IEC_ATN\s*=\s*\$08", src)
+    assert re.search(r"IEC_CLK_OUT\s*=\s*\$10", src)
+    assert re.search(r"IEC_DATA_OUT\s*=\s*\$20", src)
+    assert re.search(r"IEC_CLK_IN\s*=\s*\$40", src)
+    assert re.search(r"IEC_DATA_IN\s*=\s*\$80", src)
 
 
 def main():
