@@ -1,0 +1,26 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build vasm (fails the job if unavailable)
+        run: |
+          set -e
+          curl -fsSL http://www.sunshine2k.de/coding/download/vasm.tar.gz -o vasm.tar.gz
+          tar xzf vasm.tar.gz
+          cd vasm
+          make -f makefile CPU=6502 SYNTAX=oldstyle
+          cp vasm6502_oldstyle "$GITHUB_WORKSPACE/vasm6502_oldstyle"
+          cd "$GITHUB_WORKSPACE"
+          test -x ./vasm6502_oldstyle
+      - name: Assemble ROM images
+        run: make build VASM=./vasm6502_oldstyle
+      - name: Run test suite
+        run: make test VASM=./vasm6502_oldstyle

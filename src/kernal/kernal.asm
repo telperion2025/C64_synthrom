@@ -293,8 +293,8 @@ do_ramtas:
 
 vec_defaults:
     .word irq_main, brk_handler, nmi_handler, do_open, do_close, do_chkin
-    .word do_chkout, do_clrchn, do_getin, do_chrout, do_stop, do_getin
-    .word do_clall, do_load, do_save, 0
+    .word do_chkout, do_clrchn, do_chrin, do_chrout, do_stop, do_getin
+    .word do_clall, reset, do_load, do_save
 
 do_restor:
     ldx #0
@@ -380,8 +380,8 @@ CHKOUT: jmp ($0320)
 CLRCHN: jmp ($0322)
 CHRIN:  jmp ($0324)
 CHROUT: jmp ($0326)
-LOAD:   jmp ($032E)
-SAVE:   jmp ($0330)
+LOAD:   jmp ($0330)
+SAVE:   jmp ($0332)
 SETTIM: jmp do_settim
 RDTIM:  jmp do_rdtim
 STOP:   jmp ($0328)
@@ -393,9 +393,21 @@ PLOT:   rts
 IOBASE: jmp do_iobase
 
 brk_handler:
-    pha
-    pla
-    rti
+    jmp irq_exit
+
+do_chrin:
+    ldy #0
+chrin_loop:
+    jsr do_getin
+    beq chrin_loop
+    cmp #$0D
+    beq chrin_done
+    sta $0200,y
+    iny
+    bne chrin_loop
+chrin_done:
+    lda $0200
+    rts
 
 .org $FFFA
     .word nmi_entry

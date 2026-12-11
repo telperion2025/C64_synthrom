@@ -63,6 +63,26 @@ def test_vectors():
     assert words == ["nmi_entry", "reset", "irq_entry"], words
 
 
+VEC_DEFAULTS = [
+    ("irq_main", 0x0314), ("brk_handler", 0x0316), ("nmi_handler", 0x0318),
+    ("do_open", 0x031A), ("do_close", 0x031C), ("do_chkin", 0x031E),
+    ("do_chkout", 0x0320), ("do_clrchn", 0x0322), ("do_chrin", 0x0324),
+    ("do_chrout", 0x0326), ("do_stop", 0x0328), ("do_getin", 0x032A),
+    ("do_clall", 0x032C), ("reset", 0x032E), ("do_load", 0x0330),
+    ("do_save", 0x0332),
+]
+
+
+def test_vec_defaults_reference():
+    with open(os.path.join(ROOT, "src/kernal/kernal.asm")) as f:
+        src = f.read()
+    start = src.index("vec_defaults:")
+    end = src.index("do_restor:")
+    words = re.findall(r"\.word\s+([^\n]+)", src[start:end])
+    got = [w.strip() for line in words for w in line.split(",")]
+    assert got == [name for name, _ in VEC_DEFAULTS], got
+
+
 def test_irq_roles():
     with open(os.path.join(ROOT, "src/kernal/kernal.asm")) as f:
         src = f.read()
