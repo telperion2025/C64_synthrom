@@ -608,6 +608,53 @@ def case_keyboard_matrix(v):
     assert j > i and s[j + 1].strip() == "OK", "\n".join(s)
 
 
+ACCEPTANCE = os.path.join(ROOT, "tests", "acceptance")
+
+
+def run_acceptance(v, name):
+    """Type tests/acceptance/<name>.basic into the real BASIC, RUN it, feed
+    <name>.inputs to INPUT, and return the output lines between RUN and
+    READY. (stripped; INPUT's '? answer' echo lines dropped)."""
+    with open(os.path.join(ACCEPTANCE, name + ".basic")) as f:
+        lines = [l.rstrip("\n") for l in f if l.strip() and not l.startswith("#")]
+    inputs = []
+    ip = os.path.join(ACCEPTANCE, name + ".inputs")
+    if os.path.exists(ip):
+        with open(ip) as f:
+            inputs = [l.rstrip("\n") for l in f if l.strip()]
+    for l in lines:
+        v.type_keys(l + "\r", run_s=0.8)
+    v.type_keys("RUN\r", run_s=2.0)
+    for answer in inputs:
+        v.type_keys(answer + "\r", run_s=2.0)
+    s = v.screen()
+    start = max(i for i, ln in enumerate(s) if ln.strip() == "RUN")
+    out = []
+    for ln in s[start + 1:]:
+        t = ln.strip()
+        if t == "READY.":
+            break
+        if t.startswith("?") and t[1:].strip() in inputs:
+            continue
+        if t:
+            out.append(t)
+    return out, s
+
+
+def _acceptance_case(name):
+    def case(v):
+        with open(os.path.join(ACCEPTANCE, name + ".expected")) as f:
+            want = [l.strip() for l in f if l.strip()]
+        got, screen = run_acceptance(v, name)
+        assert got == want, "want %r\ngot  %r\n%s" % (want, got, "\n".join(screen))
+    case.__name__ = "case_acceptance_" + name
+    return case
+
+
+ACCEPTANCE_CASES = [_acceptance_case(f[:-6]) for f in sorted(os.listdir(ACCEPTANCE))
+                    if f.endswith(".basic")]
+
+
 CASES = [
     case_boot_banner_ready,
     case_jiffy_clock_advances,
@@ -618,7 +665,7 @@ CASES = [
     case_screen_scrolls,
     case_screen_is_40_columns,
     case_keyboard_matrix,
-]
+] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory
 DISK_CASES = [
