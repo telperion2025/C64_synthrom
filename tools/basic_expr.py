@@ -14,7 +14,7 @@ class ExprSyntaxError(Exception):
 
 def evaluate(data, variables=None):
     variables = variables or {}
-    toks = list(data)
+    toks = [t for t in data if t != 0x20]
     pos = [0]
 
     def peek():

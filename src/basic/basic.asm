@@ -25,6 +25,14 @@ banner_done:
     lda #$FF
     sta $39
     sta $3A
+    lda #$03
+    sta $2D
+    lda #$08
+    sta $2E
+    lda #$00
+    sta $33
+    lda #$A0
+    sta $34
 main_loop:
     jsr print_ready
     jsr read_line
@@ -57,6 +65,19 @@ ml_cmd:
     beq do_list
     cmp #$99
     beq do_print
+    cmp #$88
+    bne ml_bare
+    ldx #1
+    jmp do_let
+ml_bare:
+    lda $0300
+    cmp #$41
+    bcc ml_err
+    cmp #$5B
+    bcs ml_err
+    ldx #0
+    jmp do_let
+ml_err:
     ldx #0
 err_loop:
     lda syntax_err,x
@@ -378,6 +399,12 @@ factor:
     beq f_paren
     cmp #$AB
     beq f_neg
+    cmp #$41
+    bcc f_num
+    cmp #$5B
+    bcs f_num
+    jmp parse_var
+f_num:
     jmp parse_num
 f_paren:
     inx
@@ -589,6 +616,140 @@ pi_out:
     jsr $FFD2
     jmp pi_out
 pi_done:
+    rts
+
+do_let:
+    cpx OUTIDX
+    bcs let_done
+    jsr parse_varname
+    cpx OUTIDX
+    bcs let_done
+    lda $0300,x
+    cmp #$B2
+    bne let_done
+    inx
+    jsr expr
+    jsr store_var
+let_done:
+    rts
+
+parse_varname:
+    lda $0300,x
+    jsr to_upper
+    sta $18
+    inx
+    lda #0
+    sta $19
+    cpx OUTIDX
+    bcs pvn_done
+    lda $0300,x
+    cmp #$24
+    beq pvn_sfx
+    cmp #$25
+    beq pvn_sfx
+    rts
+pvn_sfx:
+    sta $19
+    inx
+pvn_done:
+    rts
+
+store_var:
+    lda $2D
+    sta $FB
+    lda $2E
+    sta $FC
+sv_loop:
+    lda $FB
+    cmp $33
+    lda $FC
+    sbc $34
+    bcs sv_new
+    ldy #0
+    lda ($FB),y
+    cmp $18
+    bne sv_next
+    iny
+    lda ($FB),y
+    cmp $19
+    beq sv_found
+sv_next:
+    lda $FB
+    clc
+    adc #4
+    sta $FB
+    bcc sv_loop
+    inc $FC
+    jmp sv_loop
+sv_found:
+    ldy #2
+    lda $14
+    sta ($FB),y
+    iny
+    lda $15
+    sta ($FB),y
+    rts
+sv_new:
+    ldy #0
+    lda $18
+    sta ($FB),y
+    iny
+    lda $19
+    sta ($FB),y
+    iny
+    lda $14
+    sta ($FB),y
+    iny
+    lda $15
+    sta ($FB),y
+    lda $FB
+    clc
+    adc #4
+    sta $2D
+    lda $FC
+    adc #0
+    sta $2E
+    rts
+
+parse_var:
+    jsr parse_varname
+    lda #0
+    sta $14
+    sta $15
+    lda $2D
+    sta $FB
+    lda $2E
+    sta $FC
+gv_loop:
+    lda $FB
+    cmp $33
+    lda $FC
+    sbc $34
+    bcs gv_done
+    ldy #0
+    lda ($FB),y
+    cmp $18
+    bne gv_next
+    iny
+    lda ($FB),y
+    cmp $19
+    beq gv_found
+gv_next:
+    lda $FB
+    clc
+    adc #4
+    sta $FB
+    bcc gv_loop
+    inc $FC
+    jmp gv_loop
+gv_found:
+    ldy #2
+    lda ($FB),y
+    sta $14
+    iny
+    lda ($FB),y
+    sta $15
+gv_done:
     rts
 
 off_to_abs:
