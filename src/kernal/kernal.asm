@@ -471,10 +471,21 @@ clr_col:
 
 ; CINT: VIC-II to the text screen at $0400, editor state, clear screen
 do_scinit:
-    lda #$1B
+    lda #$1B                ; text mode, screen on, 25 rows, YSCROLL 3
     sta $D011
-    lda #$15
+    lda #$C8                ; 40 columns (CSEL=1), XSCROLL 0, no multicolour
+    sta $D016
+    lda #$15                ; screen $0400, character set at $1000 (upper case)
     sta $D018
+    lda #0
+    sta $D015               ; sprites off, unexpanded, no priority/multicolour
+    sta $D017
+    sta $D01B
+    sta $D01C
+    sta $D01D
+    sta $D01A               ; no VIC-II interrupt sources
+    lda #$FF
+    sta $D019               ; clear any latched VIC-II interrupt
     lda #$0E
     sta $D020
     lda #$06

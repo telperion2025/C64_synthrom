@@ -182,6 +182,50 @@ class Vice:
         self.cmd('screenshot "%s" 2' % path, quiet_s=1.0)
 
 
+def read_png_rgb(path):
+    """Minimal stdlib PNG reader (8-bit RGB/RGBA, non-interlaced) -> rows of (r,g,b)."""
+    import struct
+    import zlib
+    with open(path, "rb") as f:
+        data = f.read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    pos, idat, w = 8, b"", 0
+    while pos < len(data):
+        n, typ = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if typ == b"IHDR":
+            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert depth == 8 and ctype in (2, 6) and not interlace, "unsupported PNG"
+            bpp = 3 if ctype == 2 else 4
+        elif typ == b"IDAT":
+            idat += body
+        pos += 12 + n
+    raw = zlib.decompress(idat)
+    stride = w * bpp
+    rows, prev = [], bytearray(stride)
+    for y in range(h):
+        ft = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if ft == 1:
+                line[i] = (line[i] + a) & 0xFF
+            elif ft == 2:
+                line[i] = (line[i] + b) & 0xFF
+            elif ft == 3:
+                line[i] = (line[i] + (a + b) // 2) & 0xFF
+            elif ft == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                line[i] = (line[i] + pr) & 0xFF
+        rows.append([tuple(line[x * bpp:x * bpp + 3]) for x in range(w)])
+        prev = line
+    return rows
+
+
 # --- cases ---------------------------------------------------------------
 
 def _find(lines, text):
@@ -251,6 +295,25 @@ def case_screen_scrolls(v):
     assert s[-2].strip() == "READY." and s[-3].strip() == "14", "\n".join(s)
 
 
+def case_screen_is_40_columns(v):
+    """Screenshot: the background (blank font, so no glyph pixels) must be
+    320 pixels wide and 200 high: 40 x 25 cells, not the 38-column window."""
+    path = os.path.join(BUILD, "vice-40col.png")
+    if os.path.exists(path):
+        os.unlink(path)
+    v.cmd('screenshot "%s" 2' % path, quiet_s=1.5)
+    rows = read_png_rgb(path)
+    mid = rows[len(rows) // 2]
+    bg = mid[len(mid) // 2]
+    xs = [x for x, px in enumerate(mid) if px == bg]
+    width = xs[-1] - xs[0] + 1
+    col = [r[len(mid) // 2] for r in rows]
+    ys = [y for y, px in enumerate(col) if px == bg]
+    height = ys[-1] - ys[0] + 1
+    assert width == 320, "text window is %d px wide (38 columns = 304)" % width
+    assert height == 200, "text window is %d px high" % height
+
+
 CASES = [
     case_boot_banner_ready,
     case_jiffy_clock_advances,
@@ -258,6 +321,7 @@ CASES = [
     case_program_list_run,
     case_multiply_and_line_numbers,
     case_screen_scrolls,
+    case_screen_is_40_columns,
 ]
 
 
