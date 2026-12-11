@@ -304,8 +304,45 @@ do_print:
     lda $0300,x
     cmp #$22
     beq dp_string
+    cmp #$41
+    bcc dp_num
+    cmp #$5B
+    bcs dp_num
+    stx $68
+    inx
+    cpx OUTIDX
+    bcs dp_num_rest
+    lda $0300,x
+    cmp #$24
+    beq dp_varstr
+dp_num_rest:
+    ldx $68
+dp_num:
     jsr expr
     jsr print_int
+    jmp dp_cr
+dp_varstr:
+    ldx $68
+    jsr parse_varname
+    jsr parse_var
+    lda $14
+    sta $FB
+    lda $15
+    sta $FC
+    ldy #0
+    lda ($FB),y
+    sta $69
+    ldy #1
+pvs_loop:
+    tya
+    sec
+    sbc #1
+    cmp $69
+    bcs dp_cr
+    lda ($FB),y
+    jsr $FFD2
+    iny
+    bne pvs_loop
 dp_cr:
     lda #$0D
     jsr $FFD2
@@ -694,10 +731,61 @@ do_let:
     cmp #$B2
     bne let_done
     inx
+    lda $19
+    cmp #$24
+    beq do_let_str
     jsr expr
     jsr store_var
 let_done:
     rts
+
+do_let_str:
+    cpx OUTIDX
+    bcs let_done
+    lda $0300,x
+    cmp #$22
+    bne let_done
+    inx
+    stx $68
+    ldy #0
+sl_len:
+    cpx OUTIDX
+    bcs sl_len_done
+    lda $0300,x
+    cmp #$22
+    beq sl_len_done
+    inx
+    iny
+    bne sl_len
+sl_len_done:
+    sty $69
+    lda $33
+    sec
+    sbc $69
+    sta $33
+    sta $14
+    lda $34
+    sbc #0
+    sta $34
+    sta $15
+    ldy #0
+    lda $69
+    sta ($33),y
+    ldx $68
+    ldy #1
+sl_copy:
+    cpx OUTIDX
+    bcs sl_done
+    lda $0300,x
+    cmp #$22
+    beq sl_done
+    sta ($33),y
+    inx
+    iny
+    bne sl_copy
+sl_done:
+    jsr store_var
+    jmp let_done
 
 parse_varname:
     lda $0300,x

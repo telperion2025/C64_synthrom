@@ -19,7 +19,16 @@ def test_let_print():
 def test_print_expr():
     r = Runner()
     assert r.run_direct("PRINT 1+2*3") == "7"
-    assert r.run_direct('PRINT "HI"') == "?SYNTAX ERROR"
+
+
+def test_strings():
+    r = Runner()
+    assert r.run_direct('PRINT "HI"') == "HI"
+    assert r.run_direct('A$="AB"') == ""
+    assert r.run_direct("PRINT A$") == "AB"
+    assert r.run_direct('PRINT LEN("ABC")') == "3"
+    assert r.run_direct("PRINT LEN(A$)") == "2"
+    assert r.run_direct('PRINT "A"=A$') == "0"
 
 
 def test_undefined_var_is_zero():

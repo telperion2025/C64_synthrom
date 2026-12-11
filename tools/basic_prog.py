@@ -3,7 +3,7 @@
 Oracle for the 6502 do_run. Step-limited so GOTO loops can't hang tests.
 """
 
-from basic_expr import ExprSyntaxError, evaluate
+from basic_expr import ExprSyntaxError, TypeMismatch, evaluate
 from basic_line import Program
 from basic_run import Runner, fmt
 from cbm_float import CbmFloat
@@ -54,7 +54,7 @@ class Interpreter(Runner):
             if t0 == PRINT:
                 try:
                     out.append(fmt(evaluate(toks[1:], self.vars)))
-                except (ExprSyntaxError, ZeroDivisionError):
+                except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
                     out.append("?SYNTAX ERROR")
                 pc += 1
             elif t0 == LET:
@@ -81,7 +81,7 @@ class Interpreter(Runner):
                 rest = toks[then_idx + 1:] if then_idx < len(toks) else []
                 try:
                     truth = evaluate(cond, self.vars).to_float()
-                except (ExprSyntaxError, ZeroDivisionError):
+                except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
                     truth = 0.0
                 if truth == -1:
                     if rest and all(0x30 <= t <= 0x39 for t in rest):
@@ -126,7 +126,7 @@ class Interpreter(Runner):
             start = evaluate(start_toks, self.vars)
             end = evaluate(end_toks, self.vars)
             step = evaluate(step_toks, self.vars) if step_toks else CbmFloat.from_int(1)
-        except (ExprSyntaxError, ZeroDivisionError):
+        except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
             return pc + 1
         self.vars[name] = start
         self.loops.append({"var": name, "end": end.to_float(),
@@ -150,7 +150,7 @@ class Interpreter(Runner):
         if t0 == PRINT:
             try:
                 return fmt(evaluate(toks[1:], self.vars))
-            except (ExprSyntaxError, ZeroDivisionError):
+            except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
                 return "?SYNTAX ERROR"
         if t0 == LET:
             return self._assign(toks[1:])
@@ -170,7 +170,7 @@ class Interpreter(Runner):
             return "?SYNTAX ERROR"
         try:
             self.vars[name] = evaluate(toks[i + 1:], self.vars)
-        except (ExprSyntaxError, ZeroDivisionError):
+        except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
             return "?SYNTAX ERROR"
         return ""
 

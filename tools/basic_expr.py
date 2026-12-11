@@ -12,6 +12,10 @@ class ExprSyntaxError(Exception):
     pass
 
 
+class TypeMismatch(Exception):
+    pass
+
+
 def evaluate(data, variables=None):
     variables = variables or {}
     toks = [t for t in data if t != 0x20]
@@ -36,8 +40,13 @@ def evaluate(data, variables=None):
         if peek() in (0xB1, 0xB2, 0xB3):
             op = advance()
             r = parse_expr()
-            a, b = v.to_float(), r.to_float()
-            ok = (a > b) if op == 0xB1 else (a == b) if op == 0xB2 else (a < b)
+            if isinstance(v, str) or isinstance(r, str):
+                if not (isinstance(v, str) and isinstance(r, str)):
+                    raise TypeMismatch("string vs number")
+                ok = (v > r) if op == 0xB1 else (v == r) if op == 0xB2 else (v < r)
+            else:
+                a, b = v.to_float(), r.to_float()
+                ok = (a > b) if op == 0xB1 else (a == b) if op == 0xB2 else (a < b)
             return CbmFloat.from_int(-1 if ok else 0)
         return v
 
@@ -73,6 +82,25 @@ def evaluate(data, variables=None):
 
     def parse_primary():
         t = peek()
+        if t == 0x22:
+            advance()
+            chars = []
+            while peek() is not None and peek() != 0x22:
+                chars.append(chr(advance()))
+            if peek() is None:
+                raise ExprSyntaxError("unterminated string")
+            advance()
+            return "".join(chars)
+        if t == 0xC2:
+            advance()
+            if advance() != 0x28:
+                raise ExprSyntaxError("missing ( after LEN")
+            v = parse_expr()
+            if advance() != 0x29:
+                raise ExprSyntaxError("missing )")
+            if not isinstance(v, str):
+                raise TypeMismatch("LEN of number")
+            return CbmFloat.from_int(len(v))
         if t == 0x28:
             advance()
             v = parse_expr()
@@ -86,9 +114,12 @@ def evaluate(data, variables=None):
             return CbmFloat.from_float(float(s))
         if is_alpha(t):
             name = chr(advance()).upper()
+            suffix = ""
             if peek() in (0x24, 0x25):
-                name += chr(advance())
-            return variables.get(name, CbmFloat())
+                suffix = chr(advance())
+            name += suffix
+            default = "" if suffix == "$" else CbmFloat()
+            return variables.get(name, default)
         raise ExprSyntaxError("unexpected token $%02X" % t if t is not None else "unexpected end")
 
     v = parse_relation()

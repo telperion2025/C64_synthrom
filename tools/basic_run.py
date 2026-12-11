@@ -4,7 +4,7 @@ Oracle for the 6502 statement layer. Variables are CBM floats keyed by
 uppercase name with optional $ / % suffix.
 """
 
-from basic_expr import ExprSyntaxError, evaluate
+from basic_expr import ExprSyntaxError, TypeMismatch, evaluate
 from basic_line import tokenize
 from cbm_float import CbmFloat
 
@@ -14,6 +14,8 @@ EQ = 0xB2
 
 
 def fmt(v):
+    if isinstance(v, str):
+        return v
     f = v.to_float()
     if f == int(f) and abs(f) < 1e15:
         return str(int(f))
@@ -35,7 +37,7 @@ class Runner:
         if toks[0] == PRINT:
             try:
                 return fmt(evaluate(toks[1:], self.vars))
-            except (ExprSyntaxError, ZeroDivisionError):
+            except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
                 return "?SYNTAX ERROR"
         if toks[0] == LET:
             toks = toks[1:]
@@ -50,7 +52,7 @@ class Runner:
             if i < len(toks) and toks[i] == EQ:
                 try:
                     self.vars[name] = evaluate(toks[i + 1:], self.vars)
-                except (ExprSyntaxError, ZeroDivisionError):
+                except (ExprSyntaxError, TypeMismatch, ZeroDivisionError):
                     return "?SYNTAX ERROR"
                 return ""
         return "?SYNTAX ERROR"
