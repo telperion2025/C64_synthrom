@@ -501,12 +501,12 @@ ex_sub:
     inx
     jsr term
     jsr pop_res
-    sec
-    lda $14
-    sbc $16
+    sec                     ; left ($16/$17) minus right ($14/$15)
+    lda $16
+    sbc $14
     sta $14
-    lda $15
-    sbc $17
+    lda $17
+    sbc $15
     sta $15
     jmp ex_loop
 ex_done:

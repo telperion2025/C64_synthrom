@@ -574,10 +574,12 @@ def case_screen_is_40_columns(v):
 
 def case_keyboard_matrix(v):
     """Keys pressed on VICE's emulated keyboard (not poked into the buffer):
-    exercises CIA 1 setup, SCNKEY, debounce, SHIFT and the IRQ."""
-    v.press_keys(["p", "r", "i", "n", "t", "space", "6", "asterisk", "7", "Return"])
+    exercises CIA 1 setup, SCNKEY, debounce, SHIFT (the quote) and the IRQ."""
+    # minus: unshifted on the host and on the C64. (Host-shifted keys such
+    # as * race VICE's SHIFT mapping and sometimes arrive shifted.)
+    v.press_keys(["p", "r", "i", "n", "t", "space", "5", "0", "minus", "8", "Return"])
     s = v.screen()
-    i = _find(s, "PRINT 6*7")
+    i = _find(s, "PRINT 50-8")
     assert i >= 0, "typed line not echoed:\n" + "\n".join(s)
     assert s[i + 1].strip() == "42", "\n".join(s)
     assert "READY." in s[i + 2], "\n".join(s)
