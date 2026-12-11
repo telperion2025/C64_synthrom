@@ -15,6 +15,7 @@ dirs:
 test:
 	$(PY) tests/test_tools.py
 	$(PY) tests/test_kernal_layout.py
+	$(PY) tests/test_m2_data.py
 
 m0:
 	$(PY) tools/contract_probe.py --help
