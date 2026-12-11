@@ -19,6 +19,8 @@ class DiskDevice8:
         self.listening = False
         self.talking = False
         self.secondary = None
+        self.eoi = False
+        self.status = 0
 
     def on_listen(self, secondary):
         self.listening = True
@@ -34,7 +36,9 @@ class DiskDevice8:
     def on_talk(self, secondary):
         self.talking = True
         self.secondary = secondary
-        self.out_buf = bytearray(self._channel_output())
+        out = self._channel_output()
+        self.eoi = len(out) > 0
+        self.out_buf = bytearray(out)
 
     def on_untalk(self):
         self.talking = False
@@ -45,7 +49,10 @@ class DiskDevice8:
     def next_byte(self):
         if not self.out_buf:
             return None
-        return self.out_buf.pop(0)
+        b = self.out_buf.pop(0)
+        if not self.out_buf:
+            self.eoi = True
+        return b
 
     def _exec_command(self, cmd):
         name = cmd.decode("ascii", "replace").strip()
@@ -53,11 +60,13 @@ class DiskDevice8:
             fname = name.split('"')[1] if '"' in name else "*"
             if fname == "$":
                 self.last_dir = True
+                self.status = 0
                 return
             if fname == "*":
                 fname = next(iter(self.files), None)
             data = self.files.get(fname)
             self.last_load = (fname, data)
+            self.status = 0 if data is not None else 21
         elif name.startswith("SAVE"):
             parts = name.split('"')
             fname = parts[1] if len(parts) > 1 else "*"
@@ -88,6 +97,7 @@ class IecBus:
         self.atn = False
         self.talker = None
         self.listeners = set()
+        self.last_dev = None
         self.log = []
 
     def attach(self, dev, device):
@@ -99,6 +109,7 @@ class IecBus:
         if dev not in self.devices:
             raise BusError("device not present")
         self.talker = (dev, secondary)
+        self.last_dev = dev
         self.devices[dev].on_talk(secondary)
         self.log.append(("talk", dev, secondary))
 
@@ -106,6 +117,7 @@ class IecBus:
         if dev not in self.devices:
             raise BusError("device not present")
         self.listeners.add((dev, secondary))
+        self.last_dev = dev
         self.devices[dev].on_listen(secondary)
         self.log.append(("listen", dev, secondary))
 
@@ -132,3 +144,13 @@ class IecBus:
         if not self.talker:
             return None
         return self.devices[self.talker[0]].next_byte()
+
+    def eoi(self):
+        if not self.talker:
+            return False
+        return self.devices[self.talker[0]].eoi
+
+    def readst(self):
+        if self.last_dev is None:
+            return 0
+        return self.devices[self.last_dev].status

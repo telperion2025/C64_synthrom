@@ -95,6 +95,31 @@ iec_ciout:
 
 iec_acptr:
     lda #0
+    sta $02
+    ldx #8
+iab_loop:
+    lda IEC_PORT
+    and #IEC_CLK
+    bne iab_loop
+    lda IEC_PORT
+    and #IEC_DATA
+    beq iab_zero
+    sec
+iab_zero:
+    rol $02
+    lda IEC_PORT
+    ora #IEC_CLK
+    sta IEC_PORT
+    lda IEC_PORT
+    and #<~IEC_CLK & $FF
+    sta IEC_PORT
+    dex
+    bne iab_loop
+    lda $02
+    rts
+
+do_readst:
+    lda STATUS
     rts
 
 do_setlfs:

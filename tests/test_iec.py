@@ -75,6 +75,30 @@ def test_save_writes_file():
     assert disk.files["NEW"] == b"DATA"
 
 
+def test_eoi_and_status():
+    bus, disk = make()
+    bus.listen(8, 0)
+    for b in b'LOAD"GAME",8':
+        bus.ciout(b)
+    bus.unlisten()
+    bus.talk(8, 0)
+    n = 0
+    while bus.acptr() is not None:
+        n += 1
+    assert bus.eoi()
+    assert bus.readst() == 0
+    bus.untalk()
+
+
+def test_read_error_status():
+    bus, disk = make()
+    bus.listen(8, 0)
+    for b in b'LOAD"MISSING",8':
+        bus.ciout(b)
+    bus.unlisten()
+    assert bus.readst() == 21
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
