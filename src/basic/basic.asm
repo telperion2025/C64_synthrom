@@ -1777,7 +1777,7 @@ kwtab:
     .text "FRE"
     .byte 0
     .byte $B9
-    .text "POS("
+    .text "POS"
     .byte 0
     .byte $BA
     .text "SQR"

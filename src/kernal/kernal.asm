@@ -60,11 +60,7 @@ nmi_handler:
 
 irq_handler:
     pha
-    inc $A2
-    bne irq_scan
-    inc $A1
-    bne irq_scan
-    inc $A0
+    jsr do_udtim
 irq_scan:
     jsr scnkey_impl
     beq irq_done
@@ -275,9 +271,7 @@ do_membot:
     rts
 
 do_stop:
-    lda #$7F
-    sta $DC00
-    lda $DC01
+    lda $91
     and #$80
     bne stop_yes
     lda #1

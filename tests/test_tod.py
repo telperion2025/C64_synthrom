@@ -14,6 +14,13 @@ def test_little_endian_bytes():
     assert (c.lo(), c.mid(), c.hi()) == (0x03, 0x02, 0x01)
 
 
+def test_rollover_at_24h_boundary():
+    c = JiffyClock()
+    c.set(0x4F19FF)
+    c.tick(1)
+    assert c.read() == 0
+
+
 def test_tick_and_rollover():
     c = JiffyClock()
     c.set(ROLLOVER - 1)

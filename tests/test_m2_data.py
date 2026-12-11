@@ -43,7 +43,7 @@ def test_token_table():
     assert TOKENS[0x80] == "END"
     assert TOKENS[0xCB] == "GO"
     assert TOKENS[0xCA] == "MID$"
-    assert TOKENS[0xB9] == "POS("
+    assert TOKENS[0xB9] == "POS"
     assert TOKENS[0x9D] == "CMD"
     assert TOKENS[0x9E] == "SYS"
     assert TOKENS[0x9F] == "OPEN"
@@ -58,7 +58,7 @@ def test_token_bytes_per_prg():
     from basic_line import tokenize
     assert tokenize("SYS 2061") == bytes([0x9E, 0x20, 0x32, 0x30, 0x36, 0x31])
     assert tokenize("GO TO") == bytes([0xCB, 0x20, 0xA4])
-    assert tokenize("PRINT POS(0)") == bytes([0x99, 0x20, 0xB9, 0x30, 0x29])
+    assert tokenize("PRINT POS(0)") == bytes([0x99, 0x20, 0xB9, 0x28, 0x30, 0x29])
     assert tokenize("MID$") == bytes([0xCA])
 
 

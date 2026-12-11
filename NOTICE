@@ -11,6 +11,6 @@ This project builds a synthetic replacement for the Commodore 64 system ROMs (BA
 5. The character generator font is redrawn from scratch.
 6. VICE source (GPL) may be read to understand behaviour; no code is copied from it into this repository.
 
-The resulting ROM images in build/ will contain zero Commodore/Microsoft provenance and will be fully publishable. This is enforced mechanically, not just promised: a pre-commit hook (hooks/pre-commit) rejects any file whose hash matches a known Commodore ROM dump, and a local-only CI step scans each built image for long matching byte runs against the privately-held oracle ROM before any release. Rights-holders who believe any committed content infringes their rights may open an issue and it will be addressed promptly.
+The resulting ROM images in build/ will contain zero Commodore/Microsoft provenance and will be fully publishable. This is enforced mechanically, not just promised: a pre-commit hook (hooks/pre-commit) rejects any file whose hash matches a known Commodore ROM dump, and a local-only CI step (planned; tool ships once the oracle dump is available locally) will scan each built image for long matching byte runs against the privately-held oracle ROM before any release. Rights-holders who believe any committed content infringes their rights may open an issue and it will be addressed promptly.
 
 Our code is MIT-licensed (see LICENSE).

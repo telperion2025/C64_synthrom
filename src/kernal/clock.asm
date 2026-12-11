@@ -1,9 +1,7 @@
 ; Clean-room jiffy clock (M5): TI is a 24-bit little-endian jiffy count at
-; $A2 (low) / $A1 / $A0 (high), rolling over at 5,184,000 (24 h). No CIA TOD.
-
-ROLLOVER_LO = $00
-ROLLOVER_MID = $1A
-ROLLOVER_HI = $4F
+; $A2 (low) / $A1 / $A0 (high), rolling over at 5,184,000 ($4F1A00, 24 h).
+; UDTIM also samples the STOP key column into $91 on every tick.
+; No CIA TOD.
 
 do_settim:
     sta $A2
@@ -19,19 +17,23 @@ do_rdtim:
 
 do_udtim:
     inc $A2
-    bne udt_done
+    bne udt_stop
     inc $A1
-    bne udt_done
+    bne udt_stop
     inc $A0
+udt_stop:
+    lda #$7F
+    sta $DC00
+    lda $DC01
+    sta $91
     lda $A0
-    cmp #ROLLOVER_HI
+    cmp #$4F
     bcc udt_done
+    bne udt_zero
     lda $A1
-    cmp #ROLLOVER_MID
+    cmp #$1A
     bcc udt_done
-    lda $A2
-    cmp #ROLLOVER_LO
-    bcc udt_done
+udt_zero:
     lda #0
     sta $A2
     sta $A1
