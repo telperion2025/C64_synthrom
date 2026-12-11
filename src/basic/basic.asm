@@ -45,6 +45,8 @@ banner_done:
     sta $34
 basic_warm:
 main_loop:
+    ldx #$FF                ; top level: the stack holds nothing we need
+    txs
     jsr print_ready
     jsr read_line
     tya
@@ -66,11 +68,24 @@ ml_have:
     cmp #$3A
     bcs ml_cmd
     jsr parse_lineno
+ml_lnsp:
+    cpx LEN                 ; spaces after the line number are not stored
+    bcs ml_lnsp_done
+    lda $0200,x
+    cmp #$20
+    bne ml_lnsp_done
+    inx
+    bne ml_lnsp
+ml_lnsp_done:
     jsr tokenize_line
     jsr insert_line
     jmp main_loop
 ml_cmd:
     jsr tokenize_line
+    jsr squeeze_spaces
+    jsr ml_exec             ; the statement handlers end in rts
+    jmp main_loop
+ml_exec:
     lda TOKBUF
     cmp #$9B
     bne ml_n1
@@ -109,7 +124,7 @@ err_loop:
     inx
     bne err_loop
 err_done:
-    jmp main_loop
+    rts
 
 print_ready:
     ldx #0
@@ -204,9 +219,12 @@ tk_loop:
     beq tk_string
     cmp #$3F
     beq tk_question
-    jsr is_alpha
-    bcc tk_copy
-    jsr match_keyword
+    cmp #$30
+    bcc tk_try
+    cmp #$3A
+    bcc tk_copy             ; digits are never keywords
+tk_try:
+    jsr match_keyword       ; letters and operators (+ - * / ^ > = <)
     bcc tk_loop
 tk_copy:
     ldy OUTIDX
@@ -236,6 +254,40 @@ tk_str_loop:
     cmp #$22
     bne tk_str_loop
     jmp tk_loop
+
+; Drop spaces outside quotes from the crunched statement in TOKBUF before it
+; is executed (BASIC V2 skips spaces when it fetches program text; the
+; stored line keeps them for LIST).
+squeeze_spaces:
+    ldx #0                  ; read index
+    ldy #0                  ; write index
+    lda #0
+    sta $04                 ; 1 while inside quotes
+sq_loop:
+    cpx OUTIDX
+    bcs sq_done
+    lda TOKBUF,x
+    inx
+    cmp #$22
+    bne sq_notq
+    lda $04
+    eor #1
+    sta $04
+    lda #$22
+    bne sq_keep
+sq_notq:
+    cmp #$20
+    bne sq_keep
+    lda $04
+    beq sq_loop             ; space outside quotes: drop it
+    lda #$20
+sq_keep:
+    sta TOKBUF,y
+    iny
+    bne sq_loop
+sq_done:
+    sty OUTIDX
+    rts
 
 is_alpha:
     cmp #$41
@@ -276,10 +328,10 @@ mk_loop:
     stx $05
     ldy #1
 mk_cmp:
+    lda (KLPTRL),y
+    beq mk_match            ; end of keyword first: a keyword may end the line
     cpx LEN
     bcs mk_nomatch
-    lda (KLPTRL),y
-    beq mk_match
     sta $06
     lda $0200,x
     jsr to_upper
@@ -972,6 +1024,7 @@ run_copy:
     bne run_copy
 run_have:
     stx OUTIDX
+    jsr squeeze_spaces
     lda TOKBUF
     cmp #$99
     beq run_print
