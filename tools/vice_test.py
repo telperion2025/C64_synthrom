@@ -64,17 +64,34 @@ class Vice:
         if not os.path.exists(CHARGEN):
             with open(CHARGEN, "wb") as f:
                 f.write(bytes(4096))
-        cmd = ["xvfb-run", "-a", "-s", "-screen 0 1024x768x24",
-               "x64sc", "-default", "-config", "/dev/null",
+        self.log = open(os.path.join(BUILD, "vice-%d.log" % self.port), "w")
+        # Own X server (not xvfb-run) so key events can be sent to VICE's
+        # window with xdotool. Xvfb leads a new process group; x64sc joins
+        # it, and close() kills the whole group.
+        self.display = self._free_display()
+        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1024x768x24",
+                                      "-nolisten", "tcp"],
+                                     stdout=self.log, stderr=subprocess.STDOUT,
+                                     process_group=0)
+        self.pgid = self.xvfb.pid
+        env = dict(os.environ, DISPLAY=self.display)
+        deadline = time.time() + 10
+        while subprocess.run(["xdpyinfo"], env=env, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL).returncode:
+            if time.time() > deadline:
+                self.close()
+                raise RuntimeError("Xvfb did not start on %s" % self.display)
+            time.sleep(0.1)
+        cmd = ["x64sc", "-default", "-config", "/dev/null",
                "-kernal", KERNAL, "-basic", BASIC, "-chargen", CHARGEN,
                "-sounddev", "dummy", "-warp",
                "-remotemonitor", "-remotemonitoraddress",
                "ip4://127.0.0.1:%d" % self.port] + self.extra_args
         if "-drive8type" not in self.extra_args:
             cmd += ["-drive8type", "0"]
-        self.log = open(os.path.join(BUILD, "vice-%d.log" % self.port), "w")
-        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=self.log,
-                                     stderr=subprocess.STDOUT, start_new_session=True)
+        self.env = env
+        self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=self.log, env=env,
+                                     stderr=subprocess.STDOUT, process_group=self.pgid)
         deadline = time.time() + 30
         while True:
             try:
@@ -89,6 +106,14 @@ class Vice:
         self.resume(self.boot_s)
         return self
 
+    @staticmethod
+    def _free_display():
+        for n in range(90, 200):
+            if not os.path.exists("/tmp/.X%d-lock" % n) and \
+                    not os.path.exists("/tmp/.X11-unix/X%d" % n):
+                return ":%d" % n
+        raise RuntimeError("no free X display")
+
     def __exit__(self, *exc):
         self.close()
 
@@ -99,16 +124,18 @@ class Vice:
             except OSError:
                 pass
             self.sock = None
-        if self.proc is not None:
+        pgid = getattr(self, "pgid", None)
+        if pgid:
             try:
-                os.killpg(self.proc.pid, signal.SIGKILL)
+                os.killpg(pgid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            self.proc.wait()
-            self.proc = None
-        # xvfb-run can leave Xvfb in another group on some systems
-        subprocess.run(["pkill", "-9", "-f", "remotemonitoraddress ip4://127.0.0.1:%d" % self.port],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for p in (self.proc, getattr(self, "xvfb", None)):
+                if p is not None:
+                    p.wait()
+            self.pgid = None
+        self.proc = None
+        self.xvfb = None
 
     # -- monitor ---------------------------------------------------------
     def _drain(self, quiet_s):
@@ -177,6 +204,45 @@ class Vice:
             self.poke(0x0277, [ord(c) for c in chunk])
             self.poke(0x00C6, [len(chunk)])
             self.resume(run_s)
+
+    def press_keys(self, keys, hold_s=0.15, gap_s=0.15):
+        """Type through VICE's emulated keyboard matrix: X key events go to
+        the x64sc window, VICE maps them onto the CIA 1 matrix, and only the
+        ROM's own SCNKEY can turn them into characters. The machine runs
+        while the keys are sent. keys: list of X keysym names."""
+        self.sock.sendall(b"x\n")
+        time.sleep(0.3)
+        self._drain(0.1)
+        # No window manager: X focus follows the pointer, so put the pointer
+        # over the largest visible x64sc window (the emulator screen).
+        wids = subprocess.run(["xdotool", "search", "--onlyvisible", "--class", "x64sc"],
+                              env=self.env, capture_output=True, text=True).stdout.split()
+        best = None
+        for w in wids:
+            g = subprocess.run(["xdotool", "getwindowgeometry", "--shell", w], env=self.env,
+                               capture_output=True, text=True).stdout
+            kv = dict(l.split("=", 1) for l in g.split() if "=" in l)
+            area = int(kv.get("WIDTH", 0)) * int(kv.get("HEIGHT", 0))
+            if best is None or area > best[0]:
+                best = (area, w, int(kv.get("WIDTH", 0)), int(kv.get("HEIGHT", 0)))
+        if best:
+            subprocess.run(["xdotool", "mousemove", "--window", best[1],
+                            str(best[2] // 2), str(best[3] // 2)], env=self.env)
+            subprocess.run(["xdotool", "windowfocus", best[1]], env=self.env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.0)
+        if not getattr(self, "_kbd_warm", False):
+            # VICE 3.7.1 GTK under a bare Xvfb drops every key until the
+            # first SPACE reaches it (seen: SFDX stays $40 while a letter is
+            # held). Type SPACE + DEL once; BASIC's line editor nets it out.
+            keys = ["space", "BackSpace"] + list(keys)
+            self._kbd_warm = True
+        for k in keys:
+            subprocess.run(["xdotool", "keydown", k], env=self.env)
+            time.sleep(hold_s)
+            subprocess.run(["xdotool", "keyup", k], env=self.env)
+            time.sleep(gap_s)
+        time.sleep(0.5)
 
     def screenshot(self, path):
         self.cmd('screenshot "%s" 2' % path, quiet_s=1.0)
@@ -314,6 +380,24 @@ def case_screen_is_40_columns(v):
     assert height == 200, "text window is %d px high" % height
 
 
+def case_keyboard_matrix(v):
+    """Keys pressed on VICE's emulated keyboard (not poked into the buffer):
+    exercises CIA 1 setup, SCNKEY, debounce, SHIFT and the IRQ."""
+    v.press_keys(["p", "r", "i", "n", "t", "space", "6", "asterisk", "7", "Return"])
+    s = v.screen()
+    i = _find(s, "PRINT 6*7")
+    assert i >= 0, "typed line not echoed:\n" + "\n".join(s)
+    assert s[i + 1].strip() == "42", "\n".join(s)
+    assert "READY." in s[i + 2], "\n".join(s)
+    v.press_keys(["1", "0", "space", "p", "r", "i", "n", "t", "space", "quotedbl",
+                  "o", "k", "quotedbl", "Return", "r", "u", "n", "Return"])
+    s = v.screen()
+    i = _find(s, 'PRINT "OK"')
+    assert i >= 0, "shifted quote not typed:\n" + "\n".join(s)
+    j = _find(s, "RUN")
+    assert j > i and s[j + 1].strip() == "OK", "\n".join(s)
+
+
 CASES = [
     case_boot_banner_ready,
     case_jiffy_clock_advances,
@@ -322,13 +406,14 @@ CASES = [
     case_multiply_and_line_numbers,
     case_screen_scrolls,
     case_screen_is_40_columns,
+    case_keyboard_matrix,
 ]
 
 
 def main(argv):
-    for tool in ("x64sc", "xvfb-run"):
+    for tool in ("x64sc", "Xvfb", "xdpyinfo", "xdotool"):
         if subprocess.run(["which", tool], stdout=subprocess.DEVNULL).returncode:
-            print("vice-test: %s not found (apt-get install vice xvfb)" % tool)
+            print("vice-test: %s not found (apt-get install vice xvfb x11-utils xdotool)" % tool)
             return 2
     for img in (KERNAL, BASIC):
         if not os.path.exists(img):
