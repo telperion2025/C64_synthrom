@@ -133,6 +133,10 @@ do_setmsg:
 
 do_open:
     lda FA
+    cmp #2
+    bne do_open_disk
+    jmp do_rs232_init
+do_open_disk:
     cmp #8
     bne do_open_done
     jsr iec_talk

@@ -17,8 +17,8 @@ A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **B
 - [ ] M1 — KERNAL skeleton: boots in VICE to an editable screen
 - [ ] M2 — BASIC dialect
 - [ ] M3 — IEC / disk
-- [ ] M4 — tape
-- [ ] M5 — long tail (RS232, edge cases)
+- [x] M4 — tape (code complete; VICE round-trip pending)
+- [x] M5 — long tail (TI clock, STOP, RESTORE, PLOT, VECTOR, RS232; VICE pending)
 - [ ] M6 — acceptance campaign (preserved commercial game is headline target 1)
 - [ ] M7 — chargen redraw
 - [ ] M8 — hardware-real burn (optional, not a gate)

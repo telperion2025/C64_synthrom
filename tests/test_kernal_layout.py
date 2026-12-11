@@ -106,6 +106,15 @@ def test_fp_package_labels():
         assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
 
 
+def test_m45_labels():
+    src = "".join(open(os.path.join(ROOT, p)).read() for p in [
+        "src/kernal/kernal.asm", "src/kernal/tape.asm",
+        "src/kernal/rs232.asm", "src/kernal/clock.asm", "src/kernal/iec.asm"])
+    for label in ["tape_read_pulse", "tape_save", "tape_load", "plot_set",
+                  "vector_set", "do_rs232_init", "rs232_out", "rs232_in"]:
+        assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

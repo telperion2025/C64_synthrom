@@ -356,7 +356,7 @@ CINT:   jmp do_scinit
 IOINIT: jmp do_ioinit
 RAMTAS: jmp do_ramtas
 RESTOR: jmp do_restor
-VECTOR: jmp do_restor
+VECTOR: jmp do_vector
 SETMSG: jmp do_setmsg
 SECOND: rts
 TKSA:   rts
@@ -389,11 +389,48 @@ GETIN:  jmp ($032A)
 CLALL:  jmp ($032C)
 UDTIM:  jmp do_udtim
 SCREEN: jmp do_screen
-PLOT:   rts
+PLOT:   jmp do_plot
 IOBASE: jmp do_iobase
+
+do_vector:
+    bcs vector_set
+    ldy #0
+vec_read:
+    lda $0314,y
+    sta ($64),y
+    iny
+    cpy #32
+    bne vec_read
+    rts
+vector_set:
+    ldy #0
+vec_write:
+    lda ($64),y
+    sta $0314,y
+    iny
+    cpy #32
+    bne vec_write
+    rts
+
+do_plot:
+    bcs plot_set
+    ldx PNTR
+    ldy ROW
+    clc
+    rts
+plot_set:
+    stx PNTR
+    sty ROW
+    sec
+    rts
 
 brk_handler:
     jmp irq_exit
+
+.include "iec.asm"
+.include "tape.asm"
+.include "clock.asm"
+.include "rs232.asm"
 
 do_chrin:
     ldy #0
