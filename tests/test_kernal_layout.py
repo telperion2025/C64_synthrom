@@ -69,6 +69,13 @@ def test_basic_entry():
     assert re.search(r"^\s*jmp\s+basic_cold", text, re.MULTILINE)
 
 
+def test_fp_package_labels():
+    with open(os.path.join(ROOT, "src/basic/fp.asm")) as f:
+        src = f.read()
+    for label in ["fac_norm", "fac_add", "fac_sub", "fac_mul", "fac_div", "fac_cmp", "fac_neg"]:
+        assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
