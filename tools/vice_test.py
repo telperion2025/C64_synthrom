@@ -694,6 +694,27 @@ def case_keyboard_cbm_ctrl_keys(v):
     assert before ^ after == 0x02, "$D018 %02X -> %02X" % (before, after)
 
 
+def _entry_point_case(i):
+    """One internal entry point from tools/m0_survey.py, on our ROMs."""
+    def case(v):
+        import m0_survey
+        addr, what, body, ok, want = m0_survey.PROBES[i]
+        r = run_stub(v, body + "\n", timeout_s=12)
+        assert ok(r), "%s (%s): want %s, got %s" % (addr, what, want, " ".join("%02X" % b for b in r[:5]))
+    return case
+
+
+def _entry_point_cases():
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import m0_survey
+    cases = []
+    for i, p in enumerate(m0_survey.PROBES):
+        c = _entry_point_case(i)
+        c.__name__ = "case_entry_point_%s" % p[0][1:]
+        cases.append(c)
+    return cases
+
+
 ACCEPTANCE = os.path.join(ROOT, "tests", "acceptance")
 
 
@@ -774,7 +795,7 @@ def main(argv):
         if not os.path.exists(img):
             print("vice-test: %s missing; run make build" % img)
             return 2
-    plan = [(c, list) for c in CASES] + FONT_CASES + DISK_CASES
+    plan = [(c, list) for c in CASES + _entry_point_cases()] + FONT_CASES + DISK_CASES
     selected = [(c, a) for c, a in plan if not argv or any(x in c.__name__ for x in argv)]
     failed = skipped = 0
     for case, args in selected:

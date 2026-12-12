@@ -34,20 +34,21 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
 
 | Address | Behaviour | Pass when | Stock | Synth |
 |---|---|---|---|---|
-| $E544 | clear screen (CLS) | screen blank, cursor home | yes | **no** (did not return) |
-| $E566 | cursor home | cursor at row 0, column 0 | yes | **no** (did not return) |
-| $AB1E | STROUT: print the zero-terminated string at A/Y | "HI!" on screen | yes | **no** (did not return) |
-| $BDCD | print the unsigned integer in A (high) / X (low) | "4660" on screen | yes | **no** (did not return) |
-| $E716 | screen editor: output the character in A | "A" on screen | yes | **no** (did not return) |
+| $E544 | clear screen (CLS) | screen blank, cursor home | yes | yes |
+| $E566 | cursor home | cursor at row 0, column 0 | yes | yes |
+| $AB1E | STROUT: print the zero-terminated string at A/Y | "HI!" on screen | yes | yes |
+| $BDCD | print the unsigned integer in A (high) / X (low) | "4660" on screen | yes | yes |
+| $E716 | screen editor: output the character in A | "A" on screen | yes | yes |
 | $EA31 | standard IRQ handler (programs chain to it from $0314) | own handler runs, jiffy clock still advances | yes | yes |
 | $EA81 | IRQ exit: restore Y, X, A and RTI | own handler runs, returns cleanly, clock not advanced | yes | yes |
-| $EA7E | IRQ tail: acknowledge CIA 1, then restore and RTI | own handler runs and returns | yes | **no** (did not return) |
+| $EA7E | IRQ tail: acknowledge CIA 1, then restore and RTI | own handler runs and returns | yes | yes |
 
 ## Notes
 - All eight probes pass on the stock ROMs, which shows the probes themselves work.
-- $EA31 and $EA81 already exist in our KERNAL (pinned with `.org`). $EA7E, $E544, $E566 and
-  $E716 in the KERNAL, and $AB1E and $BDCD in BASIC, are not there yet: a program that calls
-  them crashes.
+- All eight now pass on our ROMs too. $E544, $E566, $E716 and $EA7E (KERNAL) and $AB1E and
+  $BDCD (BASIC) were added after the first run: each is pinned with `.org` and written from
+  the documented behaviour. The stock ROMs were used only as the black box in this table.
+  `make vice-test` runs the same probes on our ROMs (`case_entry_point_*`).
 - $DD00 differs only in the CLK lines: the stock KERNAL leaves CLK OUT asserted after reset
   (bit 4 set, so CLK IN reads low); ours leaves it released. Programs that switch VIC banks
   keep bits 2-7, so this matters only to code that reads the serial bus directly.

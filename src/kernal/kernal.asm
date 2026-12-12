@@ -51,6 +51,22 @@ cart_sig:
 nmi_handler:
     rti
 
+; Internal entry points that programs call directly. The addresses are a
+; published interface (memory maps list them); the routines are ours.
+.org $E544
+scr_cls:                    ; clear the screen and home the cursor
+    jsr do_clr
+    jmp set_line_ptrs
+.org $E566
+scr_home:                   ; cursor to row 0, column 0
+    lda #0
+    sta PNTR
+    sta ROW
+    jmp set_line_ptrs
+.org $E716
+scr_out:                    ; screen editor: output the character in A
+    jmp scr_chrout
+
 .org $EA31
 irq_main:
     jsr do_udtim
@@ -58,6 +74,11 @@ irq_main:
     lda $DC0D           ; acknowledge the CIA 1 timer interrupt
     jmp irq_exit
 
+; acknowledge CIA 1 and leave the interrupt: three bytes that fall
+; through into the standard exit below
+.org $EA7E
+irq_ack_exit:
+    lda $DC0D
 ; standard exit: restore Y/X/A, RTI
 .org $EA81
 irq_exit:

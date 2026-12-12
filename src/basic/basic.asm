@@ -1488,6 +1488,10 @@ next_loop:
     jmp for_frame_push_loop
 next_done:
     jmp run_next
+; STROUT (published BASIC entry point): print the zero-terminated string
+; whose address is in A (low) / Y (high)
+.org $AB1E
+    jmp strout
 for_frame_push_loop:
     lda $67
     pha
@@ -2259,3 +2263,26 @@ err_word:
 err_in:
     .text " IN "
     .byte 0
+
+strout:
+    sta $22
+    sty $23
+    ldy #0
+so_loop:
+    lda ($22),y
+    beq so_done
+    jsr $FFD2
+    iny
+    bne so_loop
+so_done:
+    rts
+
+; print the unsigned 16-bit number in A (high) / X (low)
+print_ax:
+    sta $15
+    stx $14
+    jmp print_uint
+
+; published BASIC entry point for the above
+.org $BDCD
+    jmp print_ax
