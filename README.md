@@ -17,8 +17,8 @@ A clean-room, from-scratch reimplementation of the Commodore 64 system ROMs: **B
 - [ ] M1 — KERNAL skeleton: boots in VICE to an editable screen
 - [ ] M2 — BASIC dialect
 - [ ] M3 — IEC / disk
-- [x] M4 — tape (code complete; VICE round-trip pending)
-- [x] M5 — long tail (TI clock, STOP, RESTORE, PLOT, VECTOR, RS232; VICE pending)
+- [ ] M4 — tape: KERNAL LOAD/SAVE/VERIFY on the datasette pass 7 VICE cases (real pulses through .TAP files; SAVE→LOAD round trip). Tape data files (OPEN 1,1) and preserved .TAP programs still to do
+- [ ] M5 — long tail: RS-232 (OPEN/CHKIN/CHKOUT/GETIN/CHROUT/CLOSE, NMI-driven, 3-line) passes 8 VICE cases against a TCP "modem"; RUN/STOP+RESTORE and x-line handshake still to do
 - [ ] M6 — acceptance campaign (preserved commercial game is headline target 1)
 - [ ] M7 — chargen redraw (font drawn and checked in VICE; game-art review open, see docs/c64/m7)
 - [ ] M8 — hardware-real burn (optional, not a gate)

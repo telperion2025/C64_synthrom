@@ -12,9 +12,20 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   Disk cases (`case_disk_*`) run the real 1541 DOS with true drive emulation
   and virtual-device traps off; point `SYNTH_DOS1541` at a 1541 ROM from a
   VICE install (never committed). Without it they print SKIP, not ok.
+  Tape cases (`case_tape_*`) attach .TAP images written by `tools/tape.py`
+  (the documented pulse format) with tape traps off (`+virtualdev1`), press
+  the datasette keys with the monitor's `tapectrl`, and decode what VICE
+  records on SAVE. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
+  connected to a TCP socket the harness listens on (the far end of the line).
+  `SYNTH_STOCK_ROMS=<VICE data/C64>` runs the cases on the stock ROMs instead,
+  to check that a case asks only for real behaviour (local oracle, never
+  committed). All tape cases pass there; RS-232 too, apart from two noted
+  stock quirks (OPEN returns carry set; the first received byte arrives one
+  bit early).
 - `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
 - `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
 - `petscii.py` — screen-RAM → text grid + hashing helpers.
+- `tape.py` — the CBM tape format as pulses: .TAP writer/reader and block decoder.
 - `contract_probe.py` — **M0**: breakpoints/watches on the KERNAL jump table and zero-page
   ranges across a corpus, producing a ranked coverage report.
 - `golden_trace.py` — runs one program under oracle ROMs vs synthetic ROMs, hashes

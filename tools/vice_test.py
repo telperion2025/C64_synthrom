@@ -28,6 +28,14 @@ CHARGEN = os.path.join(BUILD, "blank-chargen.bin")
 SYNTH_CHARGEN = os.path.join(BUILD, "synth-chargen.bin")
 FONT_SRC = os.path.join(ROOT, "src", "chargen", "font.txt")
 
+# SYNTH_STOCK_ROMS=<dir with VICE's kernal-901227-03.bin, basic-901226-01.bin>
+# runs the cases on the stock ROMs instead: a check that a case asks only
+# for documented behaviour. A local oracle; those images are never committed.
+STOCK = os.environ.get("SYNTH_STOCK_ROMS")
+if STOCK:
+    KERNAL = os.path.join(STOCK, "kernal-901227-03.bin")
+    BASIC = os.path.join(STOCK, "basic-901226-01.bin")
+
 
 def free_port():
     s = socket.socket()
@@ -370,8 +378,13 @@ def run_stub(v, body, timeout_s=30):
     """Assemble body at $C000 with the house assembler, run it with the
     monitor's g command, and wait for it to write $AA to $C100. The stub's
     results are at $C101.. (stub's choice)."""
-    src = os.path.join(BUILD, "stub.asm")
-    out = os.path.join(BUILD, "stub.bin")
+    start_stub(v, body)
+    return wait_stub(v, timeout_s)
+
+
+def start_stub(v, body):
+    src = os.path.join(BUILD, "stub-%d.asm" % v.port)
+    out = os.path.join(BUILD, "stub-%d.bin" % v.port)
     with open(src, "w") as f:
         f.write(".org $C000\n" + body + "\n    lda #$AA\n    sta $C100\nstub_done:\n"
                 "    jmp stub_done\n")
@@ -383,10 +396,13 @@ def run_stub(v, body, timeout_s=30):
     for i in range(0, end, 32):
         v.poke(0xC000 + i, list(code[i:min(end, i + 32)]))
     v.cmd("g c000", quiet_s=0.2)
+
+
+def wait_stub(v, timeout_s=30, flag=0xC100, value=0xAA):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         time.sleep(1.0)
-        if v.mem(0xC100, 0xC100)[0] == 0xAA:
+        if v.mem(flag, flag)[0] == value:
             return v.mem(0xC101, 0xC10F)
         v.resume(0)
     raise AssertionError("stub did not finish; PC: %s" % v.regs())
@@ -488,6 +504,417 @@ def case_disk_device_not_present(v):
     res = run_stub(v, load_stub("TESTFILE"), timeout_s=20)
     assert _carry(res) and res[0] == 5, "want carry set, A=5; got A=%d P=$%02X ST=$%02X" % (
         res[0], res[3], res[4])
+
+
+# --- datasette (VICE plays and records .TAP files) -----------------------
+
+def tape_file(name, pulses):
+    import tape
+    path = os.path.join(BUILD, name)
+    tape.write_tap(path, pulses)
+    return path
+
+
+def tape_args(path):
+    # +virtualdev1: no tape traps, so every bit goes through our pulse code
+    return ["+virtualdev1", "-1", path]
+
+
+def poke_block(v, addr, data):
+    for i in range(0, len(data), 32):
+        v.poke(addr + i, list(data[i:i + 32]))
+
+
+def tape_test_tap():
+    """TESTFILE (type 3, $3000), SECOND (type 1, $2000), end-of-tape."""
+    import tape
+    p = []
+    for name, start, data, kind in (("TESTFILE", 0x3000, TESTFILE, tape.T_PRG_ABS),
+                                    ("SECOND", 0x2000, SECOND, tape.T_PRG)):
+        p += tape.block_pulses(tape.header(kind, start, start + len(data), name), leader=0x6A00)
+        p += tape.block_pulses(data, leader=0x1500)
+    p += tape.block_pulses(tape.header(tape.T_EOT, 0, 0, ""), leader=0x6A00)
+    return tape_file("vice-test.tap", p)
+
+
+SECOND = TESTFILE[::-1][:300]
+
+
+def tape_play_args():
+    return tape_args(tape_test_tap())
+
+
+def blank_tape():
+    import tape
+    return tape_file("vice-rec.tap", [tape.SHORT] * 8)
+
+
+def tape_rec_args():
+    return tape_args(blank_tape())
+
+
+def tape_reload(v, path):
+    """Back to the start of the tape: attach the image again, press PLAY.
+    (Rewinding needs the motor, which the KERNAL runs only while the
+    machine is running; re-attaching is deterministic.)"""
+    v.cmd('attach "%s" 1' % path, quiet_s=1.0)
+    v.cmd("tapectrl 1")
+
+
+def tape_load(v, name, sa, xy=0x0000, verify=0):
+    return run_stub(v, load_stub(name, sa=sa, dev=1, xy=xy, verify=verify), timeout_s=180)
+
+
+def _regs(res):
+    return "A=$%02X X=$%02X Y=$%02X P=$%02X ST=$%02X" % tuple(res[:5])
+
+
+def case_tape_load_own_address(v):
+    """LOAD"TESTFILE",1,1: header and data block decoded from real pulses,
+    payload at the header's address, X/Y = end, carry clear, ST clean."""
+    v.cmd("tapectrl 1")
+    res = tape_load(v, "TESTFILE", sa=1)
+    assert not _carry(res), _regs(res)
+    end = res[1] | (res[2] << 8)
+    assert end == 0x3000 + len(TESTFILE), "end address $%04X" % end
+    assert not res[4] & 0xBF, _regs(res)
+    got = v.mem(0x3000, 0x3000 + len(TESTFILE) - 1)
+    bad = [i for i in range(len(TESTFILE)) if got[i] != TESTFILE[i]]
+    assert not bad, "%d bytes differ, first at +%d" % (len(bad), bad[0])
+    assert v.mem(0x033C, 0x033C)[0] == 3, "tape buffer type $%02X" % v.mem(0x033C, 0x033C)[0]
+
+
+def case_tape_load_by_name(v):
+    """LOAD"SECOND",1,1 passes over TESTFILE and loads the second file."""
+    v.cmd("tapectrl 1")
+    res = tape_load(v, "SECOND", sa=1, xy=0x5000)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x2000 + len(SECOND), _regs(res)
+    assert v.mem(0x2000, 0x2000 + len(SECOND) - 1) == SECOND, "payload differs"
+
+
+def case_tape_load_relocated(v):
+    """SA 0: a type-1 file loads at X/Y, a type-3 file at its own address."""
+    import tape
+    p = []
+    for name, start, data, kind in (("RELOC", 0x2000, SECOND, tape.T_PRG),
+                                    ("TESTFILE", 0x3000, TESTFILE, tape.T_PRG_ABS)):
+        p += tape.block_pulses(tape.header(kind, start, start + len(data), name), leader=0x6A00)
+        p += tape.block_pulses(data, leader=0x1500)
+    tape_reload(v, tape_file("vice-reloc.tap", p))
+    res = tape_load(v, "", sa=0, xy=0x5000)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x5000 + len(SECOND), _regs(res)
+    assert v.mem(0x5000, 0x5000 + len(SECOND) - 1) == SECOND, "payload differs"
+    res = tape_load(v, "", sa=0, xy=0x6000)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x3000 + len(TESTFILE), _regs(res)
+    assert v.mem(0x3000, 0x3000 + len(TESTFILE) - 1) == TESTFILE, "payload differs"
+
+
+def case_tape_verify(v):
+    """VERIFY of equal data leaves ST bit 4 clear; a changed byte sets it
+    and memory is not written."""
+    poke_block(v, 0x3000, TESTFILE)
+    v.cmd("tapectrl 1")
+    res = tape_load(v, "TESTFILE", sa=1, verify=1)
+    assert not _carry(res) and not res[4] & 0x10, "verify of equal data: " + _regs(res)
+    v.poke(0x3123, [TESTFILE[0x123] ^ 0xFF])
+    tape_reload(v, os.path.join(BUILD, "vice-test.tap"))
+    res = tape_load(v, "TESTFILE", sa=1, verify=1)
+    assert not _carry(res) and res[4] & 0x10, "verify missed a changed byte: " + _regs(res)
+    assert v.mem(0x3123, 0x3123)[0] == TESTFILE[0x123] ^ 0xFF, "VERIFY wrote memory"
+
+
+def case_tape_end_of_tape(v):
+    """A name not on the tape: the end-of-tape header ends the search with
+    carry set and A = 5 (what the stock ROM returns there, not 4)."""
+    v.cmd("tapectrl 1")
+    res = tape_load(v, "NOSUCH", sa=0)
+    assert _carry(res) and res[0] == 5, "want carry set, A=5; got " + _regs(res)
+
+
+def case_tape_prompts(v):
+    """Direct-mode messages (MSGFLG bit 7): with no key down LOAD asks for
+    PLAY and waits; after PLAY it says OK, SEARCHING FOR <name>, FOUND for
+    each program header, then LOADING."""
+    v.poke(0x009D, [0x80])
+    start_stub(v, load_stub("SECOND", sa=1, dev=1))
+    v.resume(2.0)
+    s = v.screen()
+    assert _find(s, "PRESS PLAY ON TAPE") >= 0, "no PLAY prompt:\n" + "\n".join(s)
+    assert v.mem(0xC100, 0xC100)[0] != 0xAA, "LOAD did not wait for PLAY"
+    v.cmd("tapectrl 1")
+    res = wait_stub(v, 180)
+    assert not _carry(res), _regs(res)
+    s = v.screen()
+    for text in ("OK", "SEARCHING FOR SECOND", "FOUND TESTFILE", "FOUND SECOND", "LOADING"):
+        assert _find(s, text) >= 0, "no %r on screen:\n%s" % (text, "\n".join(s))
+    assert v.mem(0x2000, 0x2000 + len(SECOND) - 1) == SECOND, "payload differs"
+
+
+def save_stub(name, start, end, sa=0, dev=1):
+    return (SETUP.format(lfn=1, dev=dev, sa=sa, nlen=len(name)) +
+            "    lda #$%02X\n    sta $FB\n    lda #$%02X\n    sta $FC\n" % (start & 0xFF, start >> 8) +
+            "    lda #$FB\n    ldx #$%02X\n    ldy #$%02X\n    jsr $FFD8\n" % (end & 0xFF, end >> 8) +
+            SAVE_RESULTS + "    jmp stub_end\nname:\n    .text \"%s\"\nstub_end:" % name)
+
+
+SAVE_DATA = bytes((i * 13 + 5) & 0xFF for i in range(300))
+
+
+def tape_save(v, sa=0):
+    """SAVE"SAVED" $3000-$312B with RECORD pressed; returns the stub's results."""
+    poke_block(v, 0x3000, SAVE_DATA)
+    v.cmd("tapectrl 4")
+    res = run_stub(v, save_stub("SAVED", 0x3000, 0x3000 + len(SAVE_DATA), sa=sa), timeout_s=180)
+    v.cmd("tapectrl 0")
+    return res
+
+
+def flush_tape(v):
+    """VICE writes a recording out when the image is detached."""
+    v.resume(0.3)
+    v.cmd("detach 1", quiet_s=1.0)
+
+
+def case_tape_save_format(v):
+    """SAVE with SA 3: VICE records the pulses; tools/tape.py decodes a type-3
+    header (name, addresses), the data block and an end-of-tape header, each
+    block in two good copies with the $89/$09 countdowns."""
+    import tape
+    res = tape_save(v, sa=3)
+    assert not _carry(res), "SAVE carry set, A=%d ST=$%02X" % (res[0], res[4])
+    flush_tape(v)
+    pulses = tape.read_tap(os.path.join(BUILD, "vice-rec.tap"))
+    blocks = tape.decode_blocks(pulses)
+    kinds = [(cd, len(d), ok) for cd, d, ok in blocks]
+    want = [(0x89, 192, True), (0x09, 192, True), (0x89, 300, True), (0x09, 300, True),
+            (0x89, 192, True), (0x09, 192, True)]
+    assert kinds == want, "blocks on tape: %r" % kinds
+    hdr = blocks[0][1]
+    assert hdr[:5] == bytes([3, 0x00, 0x30, 0x2C, 0x31]), "header %s" % hdr[:5].hex()
+    assert hdr[5:21] == b"SAVED" + b" " * 11, "name field %r" % hdr[5:21]
+    assert blocks[2][1] == SAVE_DATA, "data block differs"
+    assert blocks[4][1][0] == 5, "no end-of-tape header"
+
+
+def case_tape_save_then_load(v):
+    """SAVE (SA 0, type 1), rewind, LOAD it back at $5000 with SA 0, then
+    the jiffy clock still runs (the IRQ timer is ours again)."""
+    res = tape_save(v)
+    assert not _carry(res), "SAVE carry set, A=%d ST=$%02X" % (res[0], res[4])
+    flush_tape(v)
+    tape_reload(v, os.path.join(BUILD, "vice-rec.tap"))
+    res = tape_load(v, "SAVED", sa=0, xy=0x5000)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x5000 + len(SAVE_DATA), res[:5].hex()
+    assert v.mem(0x5000, 0x5000 + len(SAVE_DATA) - 1) == SAVE_DATA, "saved file reads back different"
+    case_jiffy_clock_advances(v)
+
+
+# --- RS-232 (VICE's user-port RS-232 talking to a TCP socket here) ---------
+
+class Modem:
+    """The far end of the serial line: VICE's RS-232 device connects to this
+    socket; bytes the C64 sends arrive here, bytes we send reach its RXD."""
+
+    def __init__(self):
+        import threading
+        self.srv = socket.socket()
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        self.conn = None
+        self.got = bytearray()
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        self.srv.settimeout(120)
+        try:
+            self.conn, _ = self.srv.accept()
+        except OSError:
+            return
+        while True:
+            try:
+                d = self.conn.recv(4096)
+            except OSError:
+                return
+            if not d:
+                return
+            with self.lock:
+                self.got += d
+
+    def send(self, data, gap_s=0.0):
+        deadline = time.time() + 30
+        while self.conn is None:
+            if time.time() > deadline:
+                raise AssertionError("VICE never connected to the modem socket")
+            time.sleep(0.1)
+        for b in data:
+            self.conn.sendall(bytes([b]))
+            if gap_s:
+                time.sleep(gap_s)
+
+    def received(self):
+        with self.lock:
+            return bytes(self.got)
+
+    def close(self):
+        for s in (self.conn, self.srv):
+            try:
+                if s:
+                    s.close()
+            except OSError:
+                pass
+
+
+MODEM = None
+
+
+def rs232_args(baud):
+    def args():
+        global MODEM
+        if MODEM:
+            MODEM.close()
+        MODEM = Modem()
+        return ["-userportdevice", "2", "-rsuserdev", "0", "-rsuserbaud", str(baud),
+                "-rsdev1", "127.0.0.1:%d" % MODEM.port, "+rsdev1ip232"]
+    return args
+
+
+# control register: baud index in bits 3-0 (6 = 300, 8 = 1200, 10 = 2400)
+BAUD_CODE = {300: 6, 1200: 8, 2400: 10}
+
+RS_OPEN = """
+    lda #2
+    ldx #2
+    ldy #0
+    jsr $FFBA
+    lda #{nlen}
+    ldx #<rsname
+    ldy #>rsname
+    jsr $FFBD
+    jsr $FFC0
+    php
+    pla
+    sta $C10D
+"""
+
+
+def rs_open(ctrl, cmd=0x00):
+    return RS_OPEN.format(nlen=2), "rsname:\n    .byte $%02X,$%02X\n" % (ctrl, cmd)
+
+
+def case_rs232_open_state(v):
+    """OPEN 2,2,0,CHR$(8)+CHR$(0): parameters at $0293/$0294, 256-byte
+    receive and transmit buffers taken from the top of memory ($F7, $F9,
+    MEMSIZ $0283/$0284 down by 512); CLOSE gives the memory back."""
+    before = v.mem(0x0283, 0x0284)
+    code, data = rs_open(0x08)
+    body = (code + "    lda $F7\n    sta $C101\n    lda $F8\n    sta $C102\n"
+            "    lda $F9\n    sta $C103\n    lda $FA\n    sta $C104\n"
+            "    lda $0283\n    sta $C105\n    lda $0284\n    sta $C106\n"
+            "    lda $0293\n    sta $C107\n    lda $0294\n    sta $C108\n"
+            "    lda #2\n    jsr $FFC3\n"
+            "    lda $0283\n    sta $C109\n    lda $0284\n    sta $C10A\n"
+            "    jmp rs_end\n" + data + "rs_end:")
+    r = run_stub(v, body)
+    top = before[0] | before[1] << 8
+    if not STOCK:
+        # (the stock ROM returns from this OPEN with carry set and A = 0,
+        # which BASIC's OPEN does not treat as an error; ours clears it)
+        assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN returned carry set"
+    rib, rob = r[0] | r[1] << 8, r[2] | r[3] << 8
+    assert r[6:8] == bytes([0x08, 0x00]), "control/command %s" % r[6:8].hex()
+    assert (r[4] | r[5] << 8) == top - 512, "MEMSIZ $%04X after OPEN (was $%04X)" % (
+        r[4] | r[5] << 8, top)
+    assert {rib, rob} == {top - 256, top - 512}, "buffers at $%04X / $%04X" % (rib, rob)
+    assert (r[8] | r[9] << 8) == top, "MEMSIZ $%04X after CLOSE" % (r[8] | r[9] << 8)
+
+
+def case_rs232_keeps_jiffy_clock(v):
+    """With RS-232 open (and sending), the jiffy clock still counts 60 a
+    second of emulated time: OPEN must leave CIA 1 timer A alone."""
+    code, data = rs_open(BAUD_CODE[1200])
+    body = (code + "    ldx #2\n    jsr $FFC9\n    lda #$55\n    jsr $FFD2\n    jsr $FFCC\n"
+            "    jmp rs_end\n" + data + "rs_end:")
+    run_stub(v, body)
+    a = v.mem(0xA0, 0xA2)
+    v.cmd("sw reset")
+    v.resume(1.5)
+    out = v.cmd("sw")
+    b = v.mem(0xA0, 0xA2)
+    import re
+    m = re.search(r"(\d+)\s*cycles|(\d{4,})", out.replace(",", ""))
+    assert m, "no stopwatch reading: %r" % out
+    cycles = int(m.group(1) or m.group(2))
+    jiffies = ((b[0] << 16) | (b[1] << 8) | b[2]) - ((a[0] << 16) | (a[1] << 8) | a[2])
+    rate = jiffies / (cycles / 985248.0)
+    assert 55 < rate < 65, "jiffy clock at %.1f Hz (%d jiffies in %d cycles)" % (rate, jiffies, cycles)
+
+
+def _rs_send_case(baud):
+    msg = b"HELLO, MODEM 0123456789\r"
+
+    def case(v):
+        code, data = rs_open(BAUD_CODE[baud])
+        body = (code + "    ldx #2\n    jsr $FFC9\n    ldy #0\n"
+                "rs_tx:\n    lda rsmsg,y\n    beq rs_txd\n    jsr $FFD2\n    iny\n    bne rs_tx\n"
+                "rs_txd:\n    jsr $FFCC\n"
+                "rs_drain:\n    lda $029D\n    cmp $029E\n    bne rs_drain\n"
+                "    jmp rs_end\n" + data +
+                "rsmsg:\n    .text \"%s\"\n    .byte 13,0\nrs_end:" % msg[:-1].decode())
+        run_stub(v, body, timeout_s=60)
+        deadline = time.time() + 20
+        while time.time() < deadline and len(MODEM.received()) < len(msg):
+            v.resume(0.5)
+        got = MODEM.received()
+        assert got == msg, "modem got %r, want %r" % (got, msg)
+    case.__name__ = "case_rs232_send_%d" % baud
+    return case
+
+
+def _rs_receive_case(baud):
+    msg = b"ABC xyz 789!"
+
+    def case(v):
+        code, data = rs_open(BAUD_CODE[baud])
+        body = (code + "    ldx #2\n    jsr $FFC6\n    lda #0\n    sta $C10E\n"
+                "    lda #$55\n    sta $C10F\n"
+                "rs_rx:\n    jsr $FFE4\n    cmp #0\n    beq rs_rx\n    ldy $C10E\n    sta $C140,y\n"
+                "    inc $C10E\n    lda $C10E\n    cmp #%d\n    bne rs_rx\n"
+                "    jsr $FFCC\n    jsr $FFB7\n    sta $C101\n"
+                "    jmp rs_end\n" % len(msg) + data + "rs_end:")
+        start_stub(v, body)
+        wait_stub(v, 20, flag=0xC10F, value=0x55)
+        MODEM.send(msg, gap_s=0.02)
+        try:
+            wait_stub(v, 60)
+        finally:
+            n = v.mem(0xC10E, 0xC10E)[0]
+            got = v.mem(0xC140, 0xC140 + max(n, 1) - 1)[:n]
+        if STOCK:
+            # the stock ROM, in VICE, takes the first byte after CHKIN one
+            # bit early ($82 for $41); its other bytes are right
+            got, want = got[1:], msg[1:]
+        else:
+            want = msg
+        assert got == want, "C64 got %r, want %r" % (got, want)
+    case.__name__ = "case_rs232_receive_%d" % baud
+    return case
+
+
+def case_rs232_empty_status(v):
+    """GETIN with nothing received: A = 0 and status bit 3 (buffer empty);
+    READST on device 2 returns that status and clears it."""
+    code, data = rs_open(BAUD_CODE[1200])
+    body = (code + "    ldx #2\n    jsr $FFC6\n    jsr $FFE4\n    sta $C101\n"
+            "    jsr $FFB7\n    sta $C102\n    jsr $FFB7\n    sta $C103\n    jsr $FFCC\n"
+            "    lda #2\n    jsr $FFC3\n"
+            "    jmp rs_end\n" + data + "rs_end:")
+    r = run_stub(v, body)
+    assert r[0] == 0 and r[1] & 0x08 and not r[2] & 0x08, "GETIN %02X, ST %02X then %02X" % (
+        r[0], r[1], r[2])
 
 
 # --- cases ---------------------------------------------------------------
@@ -785,6 +1212,28 @@ DISK_CASES = [
     (case_disk_device_not_present, lambda: []),
 ]
 
+TAPE_CASES = [
+    (case_tape_load_own_address, tape_play_args),
+    (case_tape_load_by_name, tape_play_args),
+    (case_tape_load_relocated, tape_play_args),
+    (case_tape_verify, tape_play_args),
+    (case_tape_end_of_tape, tape_play_args),
+    (case_tape_prompts, tape_play_args),
+    (case_tape_save_format, tape_rec_args),
+    (case_tape_save_then_load, tape_rec_args),
+]
+
+RS232_CASES = [
+    (case_rs232_open_state, rs232_args(1200)),
+    (case_rs232_keeps_jiffy_clock, rs232_args(1200)),
+    (case_rs232_empty_status, rs232_args(1200)),
+    (_rs_send_case(300), rs232_args(300)),
+    (_rs_send_case(1200), rs232_args(1200)),
+    (_rs_send_case(2400), rs232_args(2400)),
+    (_rs_receive_case(300), rs232_args(300)),
+    (_rs_receive_case(1200), rs232_args(1200)),
+]
+
 
 def main(argv):
     for tool in ("x64sc", "Xvfb", "xdpyinfo", "xdotool"):
@@ -795,7 +1244,7 @@ def main(argv):
         if not os.path.exists(img):
             print("vice-test: %s missing; run make build" % img)
             return 2
-    plan = [(c, list) for c in CASES + _entry_point_cases()] + FONT_CASES + DISK_CASES
+    plan = [(c, list) for c in CASES + _entry_point_cases()] + FONT_CASES + DISK_CASES + TAPE_CASES + RS232_CASES
     selected = [(c, a) for c, a in plan if not argv or any(x in c.__name__ for x in argv)]
     failed = skipped = 0
     for case, args in selected:
