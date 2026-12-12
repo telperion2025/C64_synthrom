@@ -4,6 +4,14 @@ Oracle-side harness. Everything here runs **outside** the repo's clean-room boun
 it drives a local VICE install and the privately-held oracle ROMs (never committed,
 see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
 
+- `vice_test.py` — `make vice-test`: boots `build/synth-*.bin` in headless x64sc
+  (own Xvfb display, remote monitor on a free port, own process group killed after
+  every case) and checks screen RAM / zero page. Keys go in through the
+  documented buffer `$0277`/`$C6`. Uses a generated all-zero character ROM;
+  no stand-in font is ever committed. Needs `apt-get install vice xvfb x11-utils xdotool`. The keyboard case types through VICE's emulated matrix with xdotool.
+  Disk cases (`case_disk_*`) run the real 1541 DOS with true drive emulation
+  and virtual-device traps off; point `SYNTH_DOS1541` at a 1541 ROM from a
+  VICE install (never committed). Without it they print SKIP, not ok.
 - `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
 - `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
 - `petscii.py` — screen-RAM → text grid + hashing helpers.

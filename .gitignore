@@ -8,3 +8,7 @@ roms-oracle/
 __pycache__/
 *.pyc
 .DS_Store
+build/*.log
+build/*.lbl
+# every other build/ output (test disks, stubs, screenshots) is scratch
+build/*

@@ -5,10 +5,28 @@ LNLO   = $14
 LNHI   = $15
 LEN    = $02
 OUTIDX = $03
-PTRL   = $FB
-PTRH   = $FC
+; Program offset of the current line. It was $FB/$FC, the same bytes
+; off_to_abs writes the absolute pointer to, so the offset was added twice.
+PTRL   = $3D
+PTRH   = $3E
 KLPTRL = $08
 KLPTRH = $09
+; Crunched-line / execution buffer. It used to be $0300, which overwrote the
+; documented BASIC and KERNAL vectors at $0300-$0333 (a 21-byte line reached
+; the IRQ vector at $0314). Page 1 below the stack is interpreter-private.
+TOKBUF = $0100
+VARNAM = $45        ; current variable name (2 chars), as in BASIC V2
+STRPTR = $50        ; string descriptor: $50/$51 -> characters, $52 length
+STRLEN = $52
+LSTPTR = $53        ; left operand of a string +
+LSTLEN = $55
+RSTPTR = $56        ; right operand
+RSTLEN = $58
+RELOP  = $1F        ; relational operator token while the right side is parsed
+RETLO  = $26        ; push_res/pop_res keep the caller's return address here
+RETHI  = $27
+ERR_DIV0 = 7        ; offsets into err_msgs
+ERR_TYPE = 24
 
 .org $A000
     .word basic_cold
@@ -31,12 +49,19 @@ banner_done:
     sta $2D
     lda #$08
     sta $2E
+    lda #0                  ; NEW: empty program = a null link at $0801.
+    sta $0801               ; RAM is not zero at power-on, so the end
+    sta $0802               ; marker must be written, not assumed
+    jsr do_clr_vars
     lda #$00
     sta $33
     lda #$A0
     sta $34
 basic_warm:
 main_loop:
+    ldx #$FF                ; top level: the stack holds nothing we need
+    txs
+    stx $3A                 ; CURLIN high byte $FF: direct mode
     jsr print_ready
     jsr read_line
     tya
@@ -58,12 +83,27 @@ ml_have:
     cmp #$3A
     bcs ml_cmd
     jsr parse_lineno
+ml_lnsp:
+    cpx LEN                 ; spaces after the line number are not stored
+    bcs ml_lnsp_done
+    lda $0200,x
+    cmp #$20
+    bne ml_lnsp_done
+    inx
+    bne ml_lnsp
+ml_lnsp_done:
     jsr tokenize_line
     jsr insert_line
+    jsr relink
+    jsr do_clr_vars
     jmp main_loop
 ml_cmd:
     jsr tokenize_line
-    lda $0300
+    jsr squeeze_spaces
+    jsr ml_exec             ; the statement handlers end in rts
+    jmp main_loop
+ml_exec:
+    lda TOKBUF
     cmp #$9B
     bne ml_n1
     jmp do_list
@@ -85,7 +125,7 @@ ml_n3:
     bne ml_bare
     jmp do_input
 ml_bare:
-    lda $0300
+    lda TOKBUF
     cmp #$41
     bcc ml_err
     cmp #$5B
@@ -101,6 +141,52 @@ err_loop:
     inx
     bne err_loop
 err_done:
+    rts
+
+; BASIC errors: X = offset of the message in err_msgs. Prints
+; ?<message> ERROR, then IN <line> when a program was running (CURLIN high
+; byte not $FF), and returns to READY.
+run_syntax:
+    ldx #0
+basic_error:
+    lda #$0D
+    jsr $FFD2
+    lda #$3F
+    jsr $FFD2
+be_msg:
+    lda err_msgs,x
+    beq be_msg_done
+    jsr $FFD2
+    inx
+    bne be_msg
+be_msg_done:
+    ldx #0
+be_err:
+    lda err_word,x
+    beq be_err_done
+    jsr $FFD2
+    inx
+    bne be_err
+be_err_done:
+    lda $3A
+    cmp #$FF
+    beq be_end
+    ldx #0
+be_in:
+    lda err_in,x
+    beq be_in_done
+    jsr $FFD2
+    inx
+    bne be_in
+be_in_done:
+    lda $39
+    sta $14
+    lda $3A
+    sta $15
+    jsr print_uint
+be_end:
+    lda #$0D
+    jsr $FFD2
     jmp main_loop
 
 print_ready:
@@ -153,31 +239,7 @@ pl_loop:
     bcs pl_done
     sec
     sbc #$30
-    sta $04
-    lda LNLO
-    sta $05
-    lda LNHI
-    sta $06
-    lda $05
-    asl a
-    rol $06
-    asl a
-    rol $06
-    asl a
-    rol $06
-    clc
-    adc $05
-    sta LNLO
-    lda $06
-    adc LNHI
-    sta LNHI
-    lda LNLO
-    clc
-    adc $04
-    sta LNLO
-    lda LNHI
-    adc #0
-    sta LNHI
+    jsr times10_plus
     inx
     jmp pl_loop
 pl_done:
@@ -196,14 +258,17 @@ tk_loop:
     beq tk_string
     cmp #$3F
     beq tk_question
-    jsr is_alpha
-    bcc tk_copy
-    jsr match_keyword
+    cmp #$30
+    bcc tk_try
+    cmp #$3A
+    bcc tk_copy             ; digits are never keywords
+tk_try:
+    jsr match_keyword       ; letters and operators (+ - * / ^ > = <)
     bcc tk_loop
 tk_copy:
     ldy OUTIDX
     lda $0200,x
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
     inx
     bne tk_loop
@@ -212,22 +277,65 @@ tk_done:
 tk_question:
     ldy OUTIDX
     lda #$99
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
     inx
     jmp tk_loop
+; inside quotes nothing is crunched: copy up to and including the closing
+; quote. (The old loop stopped at the opening quote, so keywords inside
+; strings were tokenized: "DONE" printed as D, ON-token, E.)
 tk_string:
     ldy OUTIDX
-tk_str_loop:
-    lda $0200,x
-    sta $0300,y
-    inc OUTIDX
+    lda $0200,x             ; the opening quote
+    sta TOKBUF,y
+    iny
     inx
+tk_str_loop:
     cpx LEN
-    bcs tk_done
+    bcs tk_str_end
+    lda $0200,x
+    sta TOKBUF,y
+    iny
+    inx
     cmp #$22
     bne tk_str_loop
+tk_str_end:
+    sty OUTIDX
     jmp tk_loop
+
+; Drop spaces outside quotes from the crunched statement in TOKBUF before it
+; is executed (BASIC V2 skips spaces when it fetches program text; the
+; stored line keeps them for LIST).
+squeeze_spaces:
+    ldx #0                  ; read index
+    ldy #0                  ; write index
+    lda #0
+    sta $04                 ; 1 while inside quotes
+sq_loop:
+    cpx OUTIDX
+    bcs sq_done
+    lda TOKBUF,x
+    inx
+    cmp #$22
+    bne sq_notq
+    lda $04
+    eor #1
+    sta $04
+    lda #$22
+    bne sq_keep
+sq_notq:
+    cmp #$20
+    bne sq_keep
+    lda $04
+    beq sq_loop             ; space outside quotes: drop it
+    lda #$20
+sq_keep:
+    sta TOKBUF,y
+    iny
+    bne sq_loop
+sq_done:
+    sty OUTIDX
+    rts
 
 is_alpha:
     cmp #$41
@@ -268,10 +376,10 @@ mk_loop:
     stx $05
     ldy #1
 mk_cmp:
+    lda (KLPTRL),y
+    beq mk_match            ; end of keyword first: a keyword may end the line
     cpx LEN
     bcs mk_nomatch
-    lda (KLPTRL),y
-    beq mk_match
     sta $06
     lda $0200,x
     jsr to_upper
@@ -283,10 +391,9 @@ mk_cmp:
 mk_match:
     lda $0A
     ldy OUTIDX
-    sta $0300,y
+    sta TOKBUF,y
     inc OUTIDX
-    ldx $05
-    clc
+    clc                 ; X stays past the keyword so it is not matched again
     rts
 mk_nomatch:
     ldx $05
@@ -309,73 +416,202 @@ mk_fail:
     sec
     rts
 
+; PRINT <expression>: a string expression (literals, string variables,
+; joined with +) or a numeric one
 do_print:
     ldx #1
     cpx OUTIDX
     bcs dp_cr
-    lda $0300,x
-    cmp #$22
-    beq dp_string
-    cmp #$41
+    jsr is_str_start
     bcc dp_num
-    cmp #$5B
-    bcs dp_num
-    stx $68
-    inx
-    cpx OUTIDX
-    bcs dp_num_rest
-    lda $0300,x
-    cmp #$24
-    beq dp_varstr
-dp_num_rest:
-    ldx $68
+    jsr str_expr
+    ldy #0
+dp_str_out:
+    cpy STRLEN
+    beq dp_cr
+    lda (STRPTR),y
+    jsr $FFD2
+    iny
+    bne dp_str_out
 dp_num:
     jsr expr
     jsr print_int
-    jmp dp_cr
-dp_varstr:
-    ldx $68
-    jsr parse_varname
-    jsr parse_var
-    lda $14
-    sta $FB
-    lda $15
-    sta $FC
-    ldy #0
-    lda ($FB),y
-    sta $69
-    ldy #1
-pvs_loop:
-    tya
-    sec
-    sbc #1
-    cmp $69
-    bcs dp_cr
-    lda ($FB),y
-    jsr $FFD2
-    iny
-    bne pvs_loop
 dp_cr:
     lda #$0D
     jsr $FFD2
     rts
-dp_string:
-    inx
-dp_str:
-    cpx OUTIDX
-    bcs dp_cr
-    lda $0300,x
+
+; C set when a string expression starts at TOKBUF,x: a quote, or a
+; one-letter variable name with the $ suffix
+is_str_start:
+    lda TOKBUF,x
     cmp #$22
-    beq dp_cr
-    jsr $FFD2
+    beq iss_yes
+    jsr is_alpha
+    bcc iss_no
+    lda TOKBUF+1,x
+    cmp #$24
+    beq iss_yes
+iss_no:
+    clc
+    rts
+iss_yes:
+    sec
+    rts
+
+; one string operand -> STRPTR/STRLEN (STRPTR may point into TOKBUF)
+str_term:
+    lda TOKBUF,x
+    cmp #$22
+    bne st_var
     inx
-    bne dp_str
+    txa
+    clc
+    adc #<TOKBUF
+    sta STRPTR
+    lda #>TOKBUF
+    adc #0
+    sta STRPTR+1
+    ldy #0
+st_lit:
+    cpx OUTIDX
+    bcs st_lit_end
+    lda TOKBUF,x
+    inx
+    cmp #$22
+    beq st_lit_end
+    iny
+    bne st_lit
+st_lit_end:
+    sty STRLEN
+    rts
+st_var:
+    jsr is_alpha
+    bcc st_type
+    jsr parse_var
+    lda VARNAM+1
+    cmp #$24
+    bne st_type
+    lda #0
+    sta STRLEN
+    lda $14
+    ora $15
+    beq st_var_done         ; never assigned: empty string
+    ldy #0
+    lda ($14),y
+    sta STRLEN
+    lda $14
+    clc
+    adc #1
+    sta STRPTR
+    lda $15
+    adc #0
+    sta STRPTR+1
+st_var_done:
+    rts
+st_type:
+    ldx #ERR_TYPE
+    jmp basic_error
+
+; string expression: terms joined by + are concatenated into a new heap
+; string. Result in STRPTR/STRLEN.
+str_expr:
+    jsr str_term
+se_loop:
+    cpx OUTIDX
+    bcs se_done
+    lda TOKBUF,x
+    cmp #$AA                ; +
+    bne se_done
+    inx
+    lda STRPTR
+    pha
+    lda STRPTR+1
+    pha
+    lda STRLEN
+    pha
+    jsr str_term
+    lda STRPTR
+    sta RSTPTR
+    lda STRPTR+1
+    sta RSTPTR+1
+    lda STRLEN
+    sta RSTLEN
+    pla
+    sta LSTLEN
+    pla
+    sta LSTPTR+1
+    pla
+    sta LSTPTR
+    lda LSTLEN
+    clc
+    adc RSTLEN
+    sta STRLEN
+    jsr str_alloc
+    ldy #0
+se_cpl:
+    cpy LSTLEN
+    beq se_cpl_done
+    lda (LSTPTR),y
+    sta (STRPTR),y
+    iny
+    bne se_cpl
+se_cpl_done:
+    lda STRPTR
+    clc
+    adc LSTLEN
+    sta LSTPTR              ; reuse as the destination of the right part
+    lda STRPTR+1
+    adc #0
+    sta LSTPTR+1
+    ldy #0
+se_cpr:
+    cpy RSTLEN
+    beq se_loop
+    lda (RSTPTR),y
+    sta (LSTPTR),y
+    iny
+    bne se_cpr
+se_done:
+    rts
+
+; take STRLEN+1 bytes from the top of the string heap ($33 down): a length
+; byte, then the characters. STRPTR -> the characters, $14/$15 -> the length
+; byte (the value a string variable holds).
+str_alloc:
+    lda $33
+    sec
+    sbc STRLEN
+    sta $33
+    lda $34
+    sbc #0
+    sta $34
+    lda $33
+    bne sa_nb
+    dec $34
+sa_nb:
+    dec $33
+    lda $33
+    sta $14
+    lda $34
+    sta $15
+    ldy #0
+    lda STRLEN
+    sta ($14),y
+    lda $14
+    clc
+    adc #1
+    sta STRPTR
+    lda $15
+    adc #0
+    sta STRPTR+1
+    rts
 
 expr:
     jsr arith
     cpx OUTIDX
     bcs ex_rel_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$B1
     beq rel
     cmp #$B2
@@ -385,7 +621,7 @@ expr:
 ex_rel_done:
     rts
 rel:
-    sta $18
+    sta RELOP               ; ($18 was clobbered by the digit parser)
     jsr push_res
     inx
     jsr arith
@@ -409,17 +645,17 @@ rel_samesign:
     bne rel_gt
     jmp rel_eq
 rel_lt:
-    lda $18
+    lda RELOP
     cmp #$B3
     beq rel_true
     jmp rel_false
 rel_gt:
-    lda $18
+    lda RELOP
     cmp #$B1
     beq rel_true
     jmp rel_false
 rel_eq:
-    lda $18
+    lda RELOP
     cmp #$B2
     beq rel_true
     jmp rel_false
@@ -439,7 +675,7 @@ arith:
 ex_loop:
     cpx OUTIDX
     bcs ex_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$AA
     beq ex_add
     cmp #$AB
@@ -463,12 +699,12 @@ ex_sub:
     inx
     jsr term
     jsr pop_res
-    sec
-    lda $14
-    sbc $16
+    sec                     ; left ($16/$17) minus right ($14/$15)
+    lda $16
+    sbc $14
     sta $14
-    lda $15
-    sbc $17
+    lda $17
+    sbc $15
     sta $15
     jmp ex_loop
 ex_done:
@@ -479,7 +715,7 @@ term:
 tm_loop:
     cpx OUTIDX
     bcs tm_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$AC
     beq tm_mul
     cmp #$AD
@@ -497,6 +733,12 @@ tm_div:
     inx
     jsr factor
     jsr pop_res
+    lda $14
+    ora $15
+    bne tm_div_ok
+    ldx #ERR_DIV0
+    jmp basic_error
+tm_div_ok:
     jsr div16
     lda $16
     sta $14
@@ -509,7 +751,11 @@ tm_done:
 factor:
     cpx OUTIDX
     bcs f_done
-    lda $0300,x
+    lda TOKBUF,x
+    cmp #$C3                ; LEN(
+    beq f_len
+    cmp #$22
+    beq f_type              ; a string where a number belongs
     cmp #$28
     beq f_paren
     cmp #$AB
@@ -518,15 +764,39 @@ factor:
     bcc f_num
     cmp #$5B
     bcs f_num
+    lda TOKBUF+1,x
+    cmp #$24
+    beq f_type
     jmp parse_var
 f_num:
     jmp parse_num
+f_type:
+    ldx #ERR_TYPE
+    jmp basic_error
+f_len:
+    inx
+    lda TOKBUF,x
+    cmp #$28
+    bne f_syntax
+    inx
+    jsr str_expr
+    lda TOKBUF,x
+    cmp #$29
+    bne f_syntax
+    inx
+    lda STRLEN
+    sta $14
+    lda #0
+    sta $15
+    rts
+f_syntax:
+    jmp run_syntax
 f_paren:
     inx
     jsr expr
     cpx OUTIDX
     bcs f_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$29
     bne f_done
     inx
@@ -544,17 +814,36 @@ f_neg:
     sta $15
     rts
 
+; push_res/pop_res save the left operand on the 6502 stack. They are
+; subroutines, so the caller's return address is lifted off first and put
+; back on top (pushing under it with a bare pha/rts returned to garbage).
 push_res:
+    pla
+    sta RETLO
+    pla
+    sta RETHI
     lda $14
     pha
     lda $15
     pha
+    lda RETHI
+    pha
+    lda RETLO
+    pha
     rts
 pop_res:
+    pla
+    sta RETLO
+    pla
+    sta RETHI
     pla
     sta $17
     pla
     sta $16
+    lda RETHI
+    pha
+    lda RETLO
+    pha
     rts
 
 parse_num:
@@ -564,41 +853,51 @@ parse_num:
 pn_loop:
     cpx OUTIDX
     bcs pn_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$30
     bcc pn_done
     cmp #$3A
     bcs pn_done
     sec
     sbc #$30
+    jsr times10_plus
+    inx
+    jmp pn_loop
+pn_done:
+    rts
+
+; ($14/$15) = ($14/$15) * 10 + A. Uses $18-$1A. (The three digit loops
+; computed n*8 + n = 9n, so "10" was stored as line 9.)
+times10_plus:
     sta $18
     lda $14
+    asl a
     sta $19
     lda $15
-    sta $1A
+    rol a
+    sta $1A                 ; $19/$1A = 2n
+    lda $19
+    asl a
+    sta $14
+    lda $1A
+    rol a
+    sta $15                 ; 4n
     asl $14
-    rol $15
-    asl $14
-    rol $15
-    asl $14
-    rol $15
-    clc
+    rol $15                 ; 8n
     lda $14
+    clc
     adc $19
     sta $14
     lda $15
     adc $1A
-    sta $15
-    clc
+    sta $15                 ; 10n
     lda $14
+    clc
     adc $18
     sta $14
     lda $15
     adc #0
     sta $15
-    inx
-    jmp pn_loop
-pn_done:
     rts
 
 mul16:
@@ -632,10 +931,10 @@ m16_loop:
     adc $17
     sta $1D
 m16_skip:
-    asl $14
-    rol $15
-    lsr $17
-    ror $16
+    lsr $15                 ; multiplier right, multiplicand left
+    ror $14                 ; (the directions were swapped)
+    asl $16
+    rol $17
     dec $1E
     bne m16_loop
     lda $1B
@@ -705,6 +1004,7 @@ print_int:
     sbc $15
     sta $15
 pi_pos:
+print_uint:
     lda $14
     sta $16
     lda $15
@@ -735,87 +1035,81 @@ pi_done:
 
 do_let:
     cpx OUTIDX
-    bcs let_done
+    bcs let_bad
     jsr parse_varname
     cpx OUTIDX
-    bcs let_done
-    lda $0300,x
+    bcs let_bad
+    lda TOKBUF,x
     cmp #$B2
-    bne let_done
+    bne let_bad
     inx
-    lda $19
+    lda VARNAM+1
     cmp #$24
     beq do_let_str
+    lda VARNAM              ; the expression may name other variables
+    pha
+    lda VARNAM+1
+    pha
     jsr expr
+    pla
+    sta VARNAM+1
+    pla
+    sta VARNAM
     jsr store_var
 let_done:
     rts
+let_bad:
+    jmp run_syntax
 
 do_let_str:
-    cpx OUTIDX
-    bcs let_done
-    lda $0300,x
-    cmp #$22
-    bne let_done
-    inx
-    stx $68
+    lda VARNAM
+    pha
+    lda VARNAM+1
+    pha
+    jsr is_str_start
+    bcs dls_ok
+    ldx #ERR_TYPE
+    jmp basic_error
+dls_ok:
+    jsr str_expr
+    lda STRPTR              ; copy the result: a literal still points into
+    sta RSTPTR              ; TOKBUF, which the next statement overwrites
+    lda STRPTR+1
+    sta RSTPTR+1
+    jsr str_alloc
     ldy #0
-sl_len:
-    cpx OUTIDX
-    bcs sl_len_done
-    lda $0300,x
-    cmp #$22
-    beq sl_len_done
-    inx
+dls_copy:
+    cpy STRLEN
+    beq dls_store
+    lda (RSTPTR),y
+    sta (STRPTR),y
     iny
-    bne sl_len
-sl_len_done:
-    sty $69
-    lda $33
-    sec
-    sbc $69
-    sta $33
-    sta $14
-    lda $34
-    sbc #0
-    sta $34
-    sta $15
-    ldy #0
-    lda $69
-    sta ($33),y
-    ldx $68
-    ldy #1
-sl_copy:
-    cpx OUTIDX
-    bcs sl_done
-    lda $0300,x
-    cmp #$22
-    beq sl_done
-    sta ($33),y
-    inx
-    iny
-    bne sl_copy
-sl_done:
+    bne dls_copy
+dls_store:
+    pla
+    sta VARNAM+1
+    pla
+    sta VARNAM
     jsr store_var
-    jmp let_done
+    rts
 
 parse_varname:
-    lda $0300,x
+    lda TOKBUF,x
     jsr to_upper
-    sta $18
+    sta VARNAM
     inx
     lda #0
-    sta $19
+    sta VARNAM+1
     cpx OUTIDX
     bcs pvn_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$24
     beq pvn_sfx
     cmp #$25
     beq pvn_sfx
     rts
 pvn_sfx:
-    sta $19
+    sta VARNAM+1
     inx
 pvn_done:
     rts
@@ -826,18 +1120,18 @@ store_var:
     lda $2E
     sta $FC
 sv_loop:
-    lda $FB
-    cmp $33
-    lda $FC
-    sbc $34
+    lda $FB                 ; simple variables live from VARTAB ($2D) to
+    cmp $2F                 ; ARYTAB ($2F); they were searched up to the
+    lda $FC                 ; string heap at $33, through free RAM, and new
+    sbc $30                 ; ones were stored over VARTAB itself
     bcs sv_new
     ldy #0
     lda ($FB),y
-    cmp $18
+    cmp VARNAM
     bne sv_next
     iny
     lda ($FB),y
-    cmp $19
+    cmp VARNAM+1
     beq sv_found
 sv_next:
     lda $FB
@@ -857,10 +1151,10 @@ sv_found:
     rts
 sv_new:
     ldy #0
-    lda $18
+    lda VARNAM
     sta ($FB),y
     iny
-    lda $19
+    lda VARNAM+1
     sta ($FB),y
     iny
     lda $14
@@ -871,14 +1165,18 @@ sv_new:
     lda $FB
     clc
     adc #4
-    sta $2D
+    sta $2F
+    sta $31                 ; STREND: no arrays yet
     lda $FC
     adc #0
-    sta $2E
+    sta $30
+    sta $32
     rts
 
 parse_var:
     jsr parse_varname
+; value of the variable named in VARNAM -> $14/$15 (0 if it does not exist)
+var_value:
     lda #0
     sta $14
     sta $15
@@ -888,17 +1186,17 @@ parse_var:
     sta $FC
 gv_loop:
     lda $FB
-    cmp $33
+    cmp $2F
     lda $FC
-    sbc $34
+    sbc $30
     bcs gv_done
     ldy #0
     lda ($FB),y
-    cmp $18
+    cmp VARNAM
     bne gv_next
     iny
     lda ($FB),y
-    cmp $19
+    cmp VARNAM+1
     beq gv_found
 gv_next:
     lda $FB
@@ -919,6 +1217,7 @@ gv_done:
     rts
 
 do_run:
+    jsr do_clr_vars
     lda #0
     sta PTRL
     sta PTRH
@@ -935,18 +1234,26 @@ run_walk:
     bne oor1
     jmp run_done
 oor1:
+    ldy #2                  ; CURLIN ($39/$3A): the line now running
+    lda ($FB),y
+    sta $39
+    iny
+    lda ($FB),y
+    sta $3A
     ldy #4
     ldx #0
 run_copy:
     lda ($FB),y
-    sta $0300,x
+    sta TOKBUF,x
     beq run_have
     inx
     iny
     bne run_copy
 run_have:
     stx OUTIDX
-    lda $0300
+    jsr squeeze_spaces
+run_dispatch:
+    lda TOKBUF
     cmp #$99
     beq run_print
     cmp #$89
@@ -986,7 +1293,7 @@ run_print:
     jsr do_print
     jmp run_next
 run_bare:
-    lda $0300
+    lda TOKBUF
     cmp #$41
     bcc run_next
     cmp #$5B
@@ -1007,19 +1314,32 @@ run_if:
     beq run_next
     cpx OUTIDX
     bcs run_next
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$A7
     bne run_if_num
     inx
 run_if_num:
     cpx OUTIDX
     bcs run_next
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$30
-    bcc run_next
-    jsr parse_goto_lineno
+    bcc run_if_stmt
+    cmp #$3A
+    bcs run_if_stmt
+    jsr parse_goto_lineno   ; THEN <line number>
     jsr find_line
     jmp run_walk
+run_if_stmt:                ; THEN <statement>: move it to the front, run it
+    ldy #0
+run_if_move:
+    lda TOKBUF,x
+    sta TOKBUF,y
+    inx
+    iny
+    cpx OUTIDX
+    bcc run_if_move
+    sty OUTIDX
+    jmp run_dispatch
 run_next:
     lda $06
     sta PTRL
@@ -1027,60 +1347,69 @@ run_next:
     sta PTRH
     jmp run_walk
 run_done:
-    rts
+    jmp main_loop           ; END or end of program: FOR/GOSUB frames on the
+                            ; 6502 stack are dropped when READY resets it
 
+; FOR var = start TO limit [STEP step]. Frame on the 6502 stack, 8 bytes:
+; next-line offset, limit, step, variable name. NEXT pops it, steps the
+; variable and pushes it again while the loop goes on. (The old code lost
+; STEP under pop_res, lost the name under the digit parser and never
+; pushed the frame back, so the second NEXT popped garbage.)
 run_for:
     ldx #1
     jsr parse_varname
+    lda VARNAM
+    sta $66
+    lda VARNAM+1
+    sta $67
     cpx OUTIDX
-    bcs run_next
-    lda $0300,x
-    cmp #$B2
-    bne run_next
+    bcs for_bad
+    lda TOKBUF,x
+    cmp #$B2                ; =
+    bne for_bad
     inx
     jsr expr
+    lda $66
+    sta VARNAM
+    lda $67
+    sta VARNAM+1
     jsr store_var
     cpx OUTIDX
-    bcs run_next
-    lda $0300,x
-    cmp #$A4
-    bne run_next
-    inx
-    jsr expr
-    jsr push_res
-    lda #1
-    sta $16
-    lda #0
-    sta $17
-    cpx OUTIDX
-    bcs for_step_done
-    lda $0300,x
-    cmp #$A9
-    bne for_step_done
+    bcs for_bad
+    lda TOKBUF,x
+    cmp #$A4                ; TO
+    bne for_bad
     inx
     jsr expr
     lda $14
-    sta $16
-    lda $15
-    sta $17
-for_step_done:
-    jsr pop_res
-    lda $06
-    sta $60
-    lda $07
-    sta $61
-    lda $16
     sta $62
-    lda $17
+    lda $15
     sta $63
+    lda #1
+    sta $64
+    lda #0
+    sta $65
+    cpx OUTIDX
+    bcs for_push
+    lda TOKBUF,x
+    cmp #$A9                ; STEP
+    bne for_push
+    inx
+    jsr expr
     lda $14
     sta $64
     lda $15
     sta $65
-    lda $18
-    sta $66
-    lda $19
-    sta $67
+for_push:
+    lda $06
+    sta $60
+    lda $07
+    sta $61
+    jmp for_frame_push
+for_bad:
+    jmp run_syntax
+
+for_frame_push:
     lda $67
     pha
     lda $66
@@ -1117,10 +1446,10 @@ run_next_cmd:
     pla
     sta $67
     lda $66
-    sta $18
+    sta VARNAM
     lda $67
-    sta $19
-    jsr parse_var
+    sta VARNAM+1
+    jsr var_value
     clc
     lda $14
     adc $64
@@ -1130,30 +1459,54 @@ run_next_cmd:
     sta $15
     jsr store_var
     lda $65
-    and #$80
-    bne next_down
-    sec
+    bmi next_down
+    sec                     ; counting up: done when var > limit
     lda $62
     sbc $14
     lda $63
     sbc $15
+    bvc next_up_nv
+    eor #$80
+next_up_nv:
     bmi next_done
     jmp next_loop
 next_down:
-    sec
+    sec                     ; counting down: done when var < limit
     lda $14
     sbc $62
     lda $15
     sbc $63
+    bvc next_dn_nv
+    eor #$80
+next_dn_nv:
     bmi next_done
 next_loop:
     lda $60
     sta PTRL
     lda $61
     sta PTRH
-    jmp run_walk
+    jmp for_frame_push_loop
 next_done:
     jmp run_next
+for_frame_push_loop:
+    lda $67
+    pha
+    lda $66
+    pha
+    lda $65
+    pha
+    lda $64
+    pha
+    lda $63
+    pha
+    lda $62
+    pha
+    lda $61
+    pha
+    lda $60
+    pha
+    jmp run_walk
+
 run_gosub:
     lda $06
     pha
@@ -1199,7 +1552,7 @@ in_copy:
     cpx LEN
     bcs in_copied
     lda $0200,x
-    sta $0300,y
+    sta TOKBUF,y
     inx
     iny
     bne in_copy
@@ -1222,38 +1575,14 @@ parse_goto_lineno:
 pgl_loop:
     cpx OUTIDX
     bcs pgl_done
-    lda $0300,x
+    lda TOKBUF,x
     cmp #$30
     bcc pgl_done
     cmp #$3A
     bcs pgl_done
     sec
     sbc #$30
-    sta $04
-    lda LNLO
-    sta $05
-    lda LNHI
-    sta $06
-    lda $05
-    asl a
-    rol $06
-    asl a
-    rol $06
-    asl a
-    rol $06
-    clc
-    adc $05
-    sta LNLO
-    lda $06
-    adc LNHI
-    sta LNHI
-    lda LNLO
-    clc
-    adc $04
-    sta LNLO
-    lda LNHI
-    adc #0
-    sta LNHI
+    jsr times10_plus
     inx
     jmp pgl_loop
 pgl_done:
@@ -1289,6 +1618,66 @@ fl_next:
     sta PTRH
     jmp fl_walk
 fl_done:
+    rts
+
+; Rebuild every line link from the line contents (BASIC V2 relinks after
+; each edit). Inserting a line in the middle moved the later lines but left
+; their links pointing at the old offsets, so LIST and RUN looped.
+relink:
+    lda $2B
+    sta $FB
+    lda $2C
+    sta $FC
+lk_line:
+    ldy #0
+    lda ($FB),y
+    iny
+    ora ($FB),y
+    beq lk_done             ; 0,0: end of program
+    ldy #4
+lk_scan:
+    lda ($FB),y
+    beq lk_end
+    iny
+    bne lk_scan
+lk_end:
+    iny                     ; Y = length of this line
+    tya
+    clc
+    adc $FB
+    sta $0E
+    lda $FC
+    adc #0
+    sta $0F                 ; $0E/$0F = next line
+    sec
+    lda $0E
+    sbc $2B
+    ldy #0
+    sta ($FB),y             ; link = offset of the next line from TXTTAB
+    lda $0F
+    sbc $2C
+    iny
+    sta ($FB),y
+    lda $0E
+    sta $FB
+    lda $0F
+    sta $FC
+    jmp lk_line
+lk_done:
+    rts
+
+; CLR: forget all variables and strings (RUN, NEW and every program edit)
+do_clr_vars:
+    lda $2D
+    sta $2F
+    sta $31
+    lda $2E
+    sta $30
+    sta $32
+    lda #$00
+    sta $33                 ; string heap starts again at the top of RAM
+    lda #$A0
+    sta $34
     rts
 
 off_to_abs:
@@ -1422,6 +1811,10 @@ il_insert:
     clc
     adc #5
     sta $04
+    lda $2D                 ; remember the end of the program: the move
+    sta $22                 ; loop below walks $2D down to the insert point
+    lda $2E
+    sta $23
     lda $2D
     bne il_s0
     dec $2E
@@ -1456,11 +1849,11 @@ il_d2:
     dec $0E
     jmp il_up
 il_up_done:
-    lda $2D
-    clc
-    adc $04
+    lda $22                 ; new end = old end + line length (it was
+    clc                     ; computed from the walked-down pointer, which
+    adc $04                 ; only worked when RAM above the program was 0)
     sta $2D
-    lda $2E
+    lda $23
     adc #0
     sta $2E
     jsr off_to_abs
@@ -1488,7 +1881,7 @@ il_up_done:
 il_tok:
     cpx OUTIDX
     bcs il_term
-    lda $0300,x
+    lda TOKBUF,x
     sta ($FB),y
     inx
     iny
@@ -1562,37 +1955,15 @@ dl_end:
 dl_done:
     rts
 
+; line number in LNLO/LNHI ($14/$15), printed as an unsigned decimal
 print_lineno:
-    lda LNHI
-    beq pl_hiz
-    lda LNHI
-    clc
-    adc #$30
-    jsr $FFD2
-pl_hiz:
-    lda LNLO
-    ldx #0
-pl_div:
-    cmp #10
-    bcc pl_units
-    sec
-    sbc #10
-    inx
-    bne pl_div
-pl_units:
-    cpx #0
-    beq pl_one
-    txa
-    clc
-    adc #$30
-    jsr $FFD2
-pl_one:
-    clc
-    adc #$30
-    jsr $FFD2
-    rts
-
+    jmp print_uint
 print_keyword:
+    sty $05                 ; LIST walks the line with Y: keep it
+    jsr print_kw_body
+    ldy $05
+    rts
+print_kw_body:
     sec
     sbc #$80
     sta $04
@@ -1874,3 +2245,17 @@ ready:
 syntax_err:
     .text "?SYNTAX ERROR"
     .byte $0D,0
+; error messages as BASIC V2 words them; offsets are used by basic_error
+err_msgs:
+    .text "SYNTAX"
+    .byte 0
+    .text "DIVISION BY ZERO"
+    .byte 0
+    .text "TYPE MISMATCH"
+    .byte 0
+err_word:
+    .text " ERROR"
+    .byte 0
+err_in:
+    .text " IN "
+    .byte 0

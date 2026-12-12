@@ -10,6 +10,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from basic_line import tokenize
 from basic_prog import Interpreter, StepLimit
 
+# Cases where this Python model is known to differ from Commodore BASIC V2.
+# The .expected files follow V2 (owner's decision, 11 Dec 2026); the VICE
+# run of the real ROM (make vice-test, case_acceptance_*) is the check that
+# counts. Reported as XFAIL, never as passed.
+MODEL_DIVERGES = {
+    "errors": "model maps 1/0 to ?SYNTAX ERROR and keeps running; V2 stops with ?DIVISION BY ZERO ERROR IN 10",
+    "strings": "model rejects A$+B$ as TYPE MISMATCH; V2 concatenates",
+}
+
 ACCEPTANCE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "acceptance")
 
 
@@ -29,7 +38,7 @@ def run_case(path):
 
 def main():
     cases = sorted(f for f in os.listdir(ACCEPTANCE_DIR) if f.endswith(".basic"))
-    failed = 0
+    failed = xfail = 0
     for case in cases:
         base = case[:-6]
         expected_path = os.path.join(ACCEPTANCE_DIR, base + ".expected")
@@ -42,12 +51,15 @@ def main():
             got = run_case(os.path.join(ACCEPTANCE_DIR, case))
         except StepLimit:
             got = "<STEP LIMIT>"
-        if got == expected:
+        if base in MODEL_DIVERGES and got != expected:
+            xfail += 1
+            print("XFAIL %s: %s" % (base, MODEL_DIVERGES[base]))
+        elif got == expected:
             print("ok   %s" % base)
         else:
             failed += 1
             print("FAIL %s:\n  expected %r\n  got      %r" % (base, expected, got))
-    print("%d/%d passed" % (len(cases) - failed, len(cases)))
+    print("%d/%d passed, %d known model divergences" % (len(cases) - failed - xfail, len(cases), xfail))
     sys.exit(1 if failed else 0)
 
 

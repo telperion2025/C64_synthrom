@@ -1,7 +1,18 @@
-; Clean-room IEC serial bus layer (M3). Lines on CIA2 port A $DD00.
-; PRG line map: bit 3 ATN OUT, bit 4 CLK OUT, bit 5 DATA OUT (outputs),
-; bit 6 CLK IN, bit 7 DATA IN (inputs). All lines active-low: writing a 0
-; to an output bit pulls the line low (asserted), 1 releases it.
+; Clean-room IEC serial bus (M3), rewritten against the documented bus
+; protocol (bug 4). Lines on CIA 2 port A, $DD00:
+;   outputs (through inverters): bit 3 ATN, bit 4 CLK, bit 5 DATA.
+;     Writing 1 PULLS THE LINE LOW (asserts it); 0 releases it.
+;   inputs (not inverted): bit 6 CLK, bit 7 DATA. 1 = line high (released).
+; Bits 0-1 (VIC bank) and 2 (RS-232 TXD) are preserved on every write.
+;
+; Byte transfer, talker -> listener(s):
+;   talker releases CLK ("ready to send"); listeners release DATA when ready.
+;   EOI: talker waits > 200 us without pulling CLK; a listener answers by
+;   pulling DATA low for >= 60 us. Talker pulls CLK; 8 bits LSB first, each
+;   placed on DATA (released = 1) while CLK is low and valid while CLK is
+;   released. After the 8th bit the talker holds CLK low and releases DATA;
+;   the listener acknowledges the byte by pulling DATA low within 1 ms.
+; Commands go under ATN; devices answer ATN by pulling DATA within 1 ms.
 
 IEC_PORT     = $DD00
 IEC_ATN      = $08
@@ -17,169 +28,324 @@ FNLEN  = $B7
 LFN    = $B8
 STATUS = $90
 MSGFLG = $9D
+VERCK  = $93        ; 0 = LOAD, 1 = VERIFY
+C3PO   = $94        ; bit 7: a byte is buffered in BSOUR for CIOUT
+BSOUR  = $95        ; CIOUT's buffered byte
+LDTND  = $98        ; number of open files
+DFLTN  = $99        ; current input device (0 = keyboard)
+DFLTO  = $9A        ; current output device (3 = screen)
+IECBYT = $A4        ; byte being shifted in or out
+IECCNT = $A5        ; bit counter
+IECEOI = $A3        ; bit 7: EOI seen in the current ACPTR
+IECTMP = $A6        ; line-settle scratch (tape buffer index, idle during IEC)
+EAL    = $AE        ; $AE/$AF load/save pointer
+STAL   = $C1        ; $C1/$C2 save start
+MEMUSS = $C3        ; $C3/$C4 LOAD address from X/Y
 TIMEOUT = $0285
+LAT    = $0259      ; logical file numbers
+FAT    = $0263      ; their device numbers
+SAT    = $026D      ; their secondary addresses (| $60)
 
-iec_set_atn:
-    pha
-    lda IEC_PORT
-    and #<~IEC_ATN & $FF
+; --- line primitives ---------------------------------------------------
+; assert (pull low) or release one output line, keeping the other bits
+clk_lo:
+    lda #IEC_CLK_OUT
+    bne port_set
+data_lo:
+    lda #IEC_DATA_OUT
+    bne port_set
+atn_lo:
+    lda #IEC_ATN
+port_set:
+    ora IEC_PORT
     sta IEC_PORT
-    pla
+    rts
+clk_hi:
+    lda #$EF
+    bne port_clear
+data_hi:
+    lda #$DF
+    bne port_clear
+atn_hi:
+    lda #$F7
+port_clear:
+    and IEC_PORT
+    sta IEC_PORT
+    rts
+; read the inputs until two reads agree: C = DATA, N = CLK (1 = released)
+lines_in:
+    lda IEC_PORT
+    and #$C0
+    sta IECTMP
+    lda IEC_PORT
+    and #$C0
+    cmp IECTMP
+    bne lines_in            ; lines still settling
+    asl a
     rts
 
-iec_clear_atn:
-    pha
-    lda IEC_PORT
-    ora #IEC_ATN
-    sta IEC_PORT
-    pla
+; wait A*5+ cycles (roughly A*5 us)
+delay:
+    tax
+dly_loop:
+    dex
+    bne dly_loop
+    rts
+delay_1ms:
+    ldy #4
+d1m_loop:
+    lda #50
+    jsr delay
+    dey
+    bne d1m_loop
     rts
 
-; LISTEN: A = device number, sends $20|A under ATN. Secondary address is
-; sent separately by the caller via SECOND.
+; --- send one byte (A); EOI if C3PO bit 6 is set by the caller ----------
+; Entry: we hold CLK low, DATA released. Exit: CLK low, DATA released.
+iec_tx_eoi:
+    sec
+    bcs iec_tx_go
+iec_tx:
+    clc
+iec_tx_go:
+    sta IECBYT
+    txa                     ; CIOUT and friends keep X and Y
+    pha
+    tya
+    pha
+    php
+    sei
+    ror IECEOI              ; bit 7 = send with EOI
+    jsr data_hi
+    jsr lines_in
+    bcc tx_present          ; a listener holds DATA low: someone is there
+    lda #$80                ; device not present
+    jmp tx_error
+tx_present:
+    jsr clk_hi              ; ready to send
+tx_wait_ready:
+    jsr lines_in
+    bcc tx_wait_ready       ; until every listener released DATA
+    bit IECEOI
+    bpl tx_noeoi
+tx_eoi_ack:                 ; hold off > 200 us: listener pulses DATA low
+    jsr lines_in
+    bcs tx_eoi_ack
+tx_eoi_end:
+    jsr lines_in
+    bcc tx_eoi_end
+tx_noeoi:
+    jsr clk_lo
+    lda #8
+    sta IECCNT
+tx_bit:
+    lda IEC_PORT
+    and #$DF                ; DATA released = 1
+    lsr IECBYT
+    bcs tx_bit_set
+    ora #IEC_DATA_OUT       ; DATA low = 0
+tx_bit_set:
+    sta IEC_PORT
+    lda #8                  ; setup ~40 us with CLK low
+    jsr delay
+    jsr clk_hi              ; bit valid while CLK released
+    lda #12                 ; ~60 us
+    jsr delay
+    jsr clk_lo
+    jsr data_hi
+    dec IECCNT
+    bne tx_bit
+    ldy #0                  ; frame handshake: DATA low within 1 ms
+tx_ack:
+    jsr lines_in
+    bcc tx_done
+    lda #3
+    jsr delay
+    dey
+    bne tx_ack
+    lda #$03                ; write timeout
+tx_error:
+    ora STATUS
+    sta STATUS
+    jsr clk_hi
+    jsr atn_hi
+tx_done:
+    plp
+    pla
+    tay
+    pla
+    tax
+    rts
+
+; --- receive one byte (ACPTR) ------------------------------------------
+; Entry: talker holds CLK low, we hold DATA low. Exit: A = byte, DATA low.
+iec_acptr:
+    tya
+    pha
+    txa
+    pha
+    php
+    sei
+    lda #0
+    sta IECEOI
+rx_wait_talker:
+    jsr lines_in
+    bpl rx_wait_talker      ; talker releases CLK: ready to send
+rx_ready:
+    jsr data_hi             ; we are ready
+    ldy #24                 ; ~250 us before the talker must pull CLK
+rx_wait_clk:
+    jsr lines_in
+    bpl rx_clk_low
+    dey
+    bne rx_wait_clk
+    bit IECEOI
+    bmi rx_timeout          ; second hold-off: the talker is gone
+    lda #$80
+    sta IECEOI              ; EOI: acknowledge with a DATA pulse
+    jsr data_lo
+    lda #16                 ; ~80 us
+    jsr delay
+    jmp rx_ready
+rx_timeout:
+    lda #$02                ; read timeout
+    ora STATUS
+    sta STATUS
+    jsr data_lo
+    lda #0
+    sta IECBYT
+    jmp rx_exit
+rx_clk_low:
+    lda #8
+    sta IECCNT
+rx_bit:                     ; tight loops: the talker's bit window is short.
+    bit IEC_PORT            ; BIT: V = CLK in, N = DATA in
+    bvc rx_bit              ; wait CLK released: bit valid (DATA set up before)
+    lda IEC_PORT
+    asl a                   ; C = DATA
+    ror IECBYT
+rx_bit_end:
+    bit IEC_PORT
+    bvs rx_bit_end          ; wait CLK low again
+    dec IECCNT
+    bne rx_bit
+    jsr data_lo             ; byte acknowledge
+    bit IECEOI
+    bpl rx_done
+    lda #$40                ; EOI
+    ora STATUS
+    sta STATUS
+rx_done:
+rx_exit:
+    plp
+    pla
+    tax
+    pla
+    tay
+    lda IECBYT
+    clc
+    rts
+
+; --- commands under ATN --------------------------------------------------
+; flush a byte CIOUT is still holding, with EOI (it was the last one)
+iec_flush:
+    bit C3PO
+    bpl iflush_done
+    lda BSOUR
+    jsr iec_tx_eoi
+    lda #0
+    sta C3PO
+iflush_done:
+    rts
+
+; send A under ATN, leaving ATN asserted
+iec_atn_cmd:
+    pha
+    jsr iec_flush
+    pla
+    sta BSOUR
+    php
+    sei
+    jsr data_hi
+    jsr atn_lo
+    jsr clk_lo
+    jsr delay_1ms           ; devices answer ATN by pulling DATA
+    lda BSOUR
+    jsr iec_tx
+    plp
+    rts
+
+; LISTEN: A = device number, sends $20|A under ATN (ATN stays asserted
+; for SECOND). TALK: $40|A.
 iec_listen:
     ora #$20
-    jsr iec_send_atn_byte
-    rts
-
-; TALK: A = device number, sends $40|A under ATN. Secondary via TKSA.
+    jmp iec_atn_cmd
 iec_talk:
     ora #$40
-    jsr iec_send_atn_byte
+    jmp iec_atn_cmd
+
+; SECOND: A is sent unchanged under ATN after LISTEN, then ATN released
+do_second:
+    jsr iec_tx
+    jmp atn_hi
+
+; TKSA: A sent unchanged after TALK, then turn the bus around: we pull
+; DATA, release ATN and CLK, and wait for the device to take CLK
+do_tksa:
+    jsr iec_tx
+    bit STATUS
+    bpl tksa_turn
+    rts                     ; nobody answered: do not wait for a talker
+tksa_turn:
+    php
+    sei
+    jsr data_lo
+    jsr atn_hi
+    jsr clk_hi
+tksa_wait:
+    jsr lines_in
+    bmi tksa_wait
+    plp
     rts
 
-; internal helper: send $60|SA (listen-side secondary) under ATN
-iec_secondary:
-    lda SA
-    ora #$60
-    jsr iec_send_atn_byte
+; CIOUT: buffer one byte so the last one can go out with EOI
+iec_ciout:
+    bit C3PO
+    bpl ciout_store
+    pha
+    lda BSOUR
+    jsr iec_tx
+    pla
+ciout_store:
+    sta BSOUR
+    lda #$80
+    sta C3PO
+    clc
     rts
 
 iec_unlsn:
     lda #$3F
-    jsr iec_send_atn_byte
-    rts
+    jsr iec_atn_cmd
+    jmp iec_release
 
 iec_untlk:
+    php
+    sei
+    jsr clk_lo              ; take the clock back from the talker
+    jsr atn_lo
+    plp
     lda #$5F
-    jsr iec_send_atn_byte
-    rts
+    jsr iec_atn_cmd
+iec_release:
+    jsr atn_hi
+    lda #8
+    jsr delay
+    jsr clk_hi
+    jmp data_hi
 
-iec_send_atn_byte:
-    pha
-    jsr iec_set_atn
-    jsr iec_send_byte
-    jsr iec_clear_atn
-    pla
-    rts
-
-iec_send_byte:
-    sta $02
-    ; ready-to-send: release CLK, assert DATA
-    lda IEC_PORT
-    ora #IEC_CLK_OUT
-    and #<~IEC_DATA_OUT & $FF
-    sta IEC_PORT
-    ; wait for listener ready: CLK IN low
-isb_wait:
-    lda IEC_PORT
-    and #IEC_CLK_IN
-    bne isb_wait
-    ldx #8
-isb_loop:
-    lsr $02
-    bcc isb_zero
-    lda IEC_PORT
-    ora #IEC_DATA_OUT
-    bne isb_clk
-isb_zero:
-    lda IEC_PORT
-    and #<~IEC_DATA_OUT & $FF
-isb_clk:
-    sta IEC_PORT
-    ; assert CLK, then wait for receiver ack: DATA IN low
-    lda IEC_PORT
-    and #<~IEC_CLK_OUT & $FF
-    sta IEC_PORT
-isb_ack:
-    lda IEC_PORT
-    and #IEC_DATA_IN
-    bne isb_ack
-    ; release CLK
-    lda IEC_PORT
-    ora #IEC_CLK_OUT
-    sta IEC_PORT
-    dex
-    bne isb_loop
-    ; release DATA
-    lda IEC_PORT
-    ora #IEC_DATA_OUT
-    sta IEC_PORT
-    rts
-
-iec_ciout:
-    jmp iec_send_byte
-
-iec_acptr:
-    ; release DATA (we are receiving), then clock bits in
-    lda IEC_PORT
-    ora #IEC_DATA_OUT
-    sta IEC_PORT
-    lda #0
-    sta $02
-    ldx #8
-iab_loop:
-    ; wait for sender bit: CLK IN low (bounded: timeout = EOI)
-    ldy #$FF
-iab_wait:
-    lda IEC_PORT
-    and #IEC_CLK_IN
-    beq iab_got
-    dey
-    bne iab_wait
-    lda STATUS
-    ora #$40
-    sta STATUS
-    lda $02
-    rts
-iab_got:
-    ; sample DATA IN (active-low: low = 0 bit)
-    lda IEC_PORT
-    and #IEC_DATA_IN
-    beq iab_zero
-    sec
-    jmp iab_rol
-iab_zero:
-    clc
-iab_rol:
-    ror $02
-    ; ack: pulse DATA OUT low then high
-    lda IEC_PORT
-    and #<~IEC_DATA_OUT & $FF
-    sta IEC_PORT
-    lda IEC_PORT
-    ora #IEC_DATA_OUT
-    sta IEC_PORT
-    dex
-    bne iab_loop
-    lda $02
-    rts
-
+; --- small setters -------------------------------------------------------
 do_readst:
     lda STATUS
-    rts
-
-do_second:
-    jsr iec_send_atn_byte
-    rts
-
-do_tksa:
-    jsr iec_send_atn_byte
-    ; talk turnaround: release CLK, hold DATA so the drive can start talking
-    lda IEC_PORT
-    ora #IEC_CLK_OUT
-    and #<~IEC_DATA_OUT & $FF
-    sta IEC_PORT
     rts
 
 do_settmo:
@@ -202,153 +368,471 @@ do_setmsg:
     sta MSGFLG
     rts
 
+; --- error exits: carry set, A = KERNAL error number ----------------------
+err_too_many:
+    ldx #1
+    bne err_exit
+err_open:
+    ldx #2
+    bne err_exit
+err_not_open:
+    ldx #3
+    bne err_exit
+err_not_found:
+    ldx #4
+    bne err_exit
+err_not_present:
+    ldx #5
+    bne err_exit
+err_not_input:
+    ldx #6
+    bne err_exit
+err_not_output:
+    ldx #7
+    bne err_exit
+err_no_name:
+    ldx #8
+    bne err_exit
+err_bad_device:
+    ldx #9
+err_exit:
+    txa
+    sec
+    rts
+
+; --- file table ------------------------------------------------------------
+; find LFN A in LAT: Z set and X = slot if found
+find_lfn:
+    ldx LDTND
+fl_loop:
+    dex
+    bmi fl_none
+    cmp LAT,x
+    bne fl_loop
+    rts
+fl_none:
+    ldx #$FF                ; Z clear
+    rts
+
+; X = slot: copy its LA/FA/SA into LFN/FA/SA
+slot_params:
+    lda LAT,x
+    sta LFN
+    lda FAT,x
+    sta FA
+    lda SAT,x
+    sta SA
+    rts
+
+; OPEN: LFN/FA/SA from SETLFS, name from SETNAM
 do_open:
-    lda FA
-    cmp #2
-    bne do_open_disk
-    jmp do_rs232_init
-do_open_disk:
-    cmp #8
-    bne do_open_done
-    lda FA
-    jsr iec_listen
-    lda SA
-    ora #$F0
-    jsr iec_send_atn_byte
-    lda FNLEN
-    beq do_open_unlsn
-    ldy #0
-open_loop:
-    lda (FNADR),y
-    jsr iec_ciout
-    iny
-    cpy FNLEN
-    bne open_loop
-do_open_unlsn:
-    jsr iec_unlsn
-do_open_done:
-    rts
-
-do_close:
-    lda FA
-    cmp #8
-    bne do_close_done
-    jsr iec_listen
+    lda #0
+    sta STATUS
     lda LFN
-    ora #$E0
-    jsr iec_send_atn_byte
-    jsr iec_unlsn
-do_close_done:
-    rts
-
-do_chkin:
-    lda FA
-    cmp #8
-    bne do_chkin_done
-    jsr iec_listen
+    jsr find_lfn
+    beq err_open
+    ldx LDTND
+    cpx #10
+    bcs err_too_many
+    inc LDTND
+    lda LFN
+    sta LAT,x
     lda SA
-    ora #$F0
-    jsr iec_send_atn_byte
-do_chkin_done:
-    rts
-
-do_chkout:
+    ora #$60
+    sta SA
+    sta SAT,x
     lda FA
-    cmp #8
-    bne do_chkout_done
-    jsr iec_talk
+    sta FAT,x
+    cmp #2
+    bne open_not_rs232
+    jmp do_rs232_init
+open_not_rs232:
+    cmp #4
+    bcc open_ok             ; keyboard, tape, screen: nothing on the bus
     lda SA
-    ora #$F0
-    jsr iec_send_atn_byte
-    lda IEC_PORT
-    ora #IEC_CLK_OUT
-    and #<~IEC_DATA_OUT & $FF
-    sta IEC_PORT
-do_chkout_done:
-    rts
-
-do_clrchn:
-    jsr iec_unlsn
-    jsr iec_untlk
-    rts
-
-do_load:
-    sta $03
-    lda FA
-    cmp #8
-    bne do_load_done
-    lda FA
-    jsr iec_listen
-    jsr iec_secondary
-    lda #'L' & $7F
-    jsr iec_ciout
+    bmi open_ok             ; SA $FF: no secondary address
     lda FNLEN
-    beq do_load_cmd_done
+    beq open_ok
+    lda FA
+    jsr iec_listen
+    lda SA
+    ora #$F0                ; OPEN channel
+    jsr do_second
+    lda STATUS
+    bmi open_absent
     ldy #0
-load_loop:
+open_name:
     lda (FNADR),y
     jsr iec_ciout
     iny
     cpy FNLEN
-    bne load_loop
-do_load_cmd_done:
+    bne open_name
     jsr iec_unlsn
+open_ok:
+    clc
+    rts
+open_absent:
+    jsr iec_release
+    dec LDTND
+    jmp err_not_present
+
+; CLOSE: A = logical file number
+do_close:
+    jsr find_lfn
+    bne close_done
+    txa
+    pha
+    jsr slot_params
+    lda FA
+    cmp #4
+    bcc close_slot
+    lda SA
+    bmi close_slot
+    lda FA
+    jsr iec_listen
+    lda SA
+    and #$EF                ; $6x -> $Ex: CLOSE channel
+    ora #$E0
+    jsr do_second
+    jsr iec_unlsn
+close_slot:
+    pla
+    tax
+    dec LDTND
+    ldy LDTND               ; move the last entry into the freed slot:
+    lda #3                  ; LAT, FAT and SAT are 10 bytes apart
+    sta IECCNT
+close_move:
+    lda LAT,y
+    sta LAT,x
+    txa
+    clc
+    adc #10
+    tax
+    tya
+    clc
+    adc #10
+    tay
+    dec IECCNT
+    bne close_move
+close_done:
+    clc
+    rts
+
+; CHKIN: X = logical file number
+do_chkin:
+    txa
+    jsr find_lfn
+    beq chkin_found
+    jmp err_not_open
+chkin_found:
+    jsr slot_params
+    lda FA
+    beq chkin_set           ; keyboard
+    cmp #3
+    beq chkin_set           ; screen
+    bcc chkin_bad           ; tape / RS-232 input: not available
+    lda #0
+    sta STATUS
     lda FA
     jsr iec_talk
     lda SA
-    ora #$E0
-    jsr iec_send_atn_byte
-    jsr iec_acptr
-    sta $FB
-    jsr iec_acptr
-    sta $FC
-load_rx:
-    jsr iec_acptr
+    bmi chkin_nosa
+    jsr do_tksa
+    jmp chkin_check
+chkin_nosa:
+    jsr iec_tx
+    jsr atn_hi
+chkin_check:
+    lda STATUS
+    bpl chkin_set
+    jsr iec_release
+    jmp err_not_present
+chkin_set:
+    lda FA
+    sta DFLTN
+    clc
+    rts
+chkin_bad:
+    jmp err_not_input
+
+; CHKOUT: X = logical file number
+do_chkout:
+    txa
+    jsr find_lfn
+    beq chkout_found
+    jmp err_not_open
+chkout_found:
+    jsr slot_params
+    lda FA
+    beq chkout_bad          ; keyboard
+    cmp #3
+    beq chkout_set
+    bcc chkout_bad
+    lda #0
+    sta STATUS
+    lda FA
+    jsr iec_listen
+    lda SA
+    bmi chkout_nosa
+    jsr do_second
+    jmp chkout_check
+chkout_nosa:
+    jsr atn_hi
+chkout_check:
+    lda STATUS
+    bpl chkout_set
+    jsr iec_release
+    jmp err_not_present
+chkout_set:
+    lda FA
+    sta DFLTO
+    clc
+    rts
+chkout_bad:
+    jmp err_not_output
+
+; CLRCHN: end serial I/O, back to keyboard and screen
+do_clrchn:
+    lda DFLTO
+    cmp #4
+    bcc clrchn_in
+    jsr iec_unlsn
+clrchn_in:
+    lda DFLTN
+    cmp #4
+    bcc clrchn_set
+    jsr iec_untlk
+clrchn_set:
+    lda #3
+    sta DFLTO
+    lda #0
+    sta DFLTN
+    rts
+
+do_clall:
+    lda #0
+    sta LDTND
+    jmp do_clrchn
+
+; CHRIN / GETIN / CHROUT route by DFLTN / DFLTO
+do_chrin:
+    lda DFLTN
+    bne chrin_dev
+    jmp kbd_chrin
+chrin_dev:
+    cmp #4
+    bcc chrin_none
+    lda STATUS
+    beq chrin_rx
+    lda #$0D                ; after EOI or an error: end of line
+    clc
+    rts
+chrin_rx:
+    jmp iec_acptr
+chrin_none:
+    lda #0
+    clc
+    rts
+
+do_getin:
+    lda DFLTN
+    bne chrin_dev
+    jmp kbd_getin
+
+do_chrout:
     pha
+    lda DFLTO
+    cmp #3
+    bne chrout_dev
+    pla
+    jmp scr_chrout
+chrout_dev:
+    cmp #4
+    bcc chrout_drop
+    pla
+    sta DATA
+    txa
+    pha
+    tya
+    pha
+    lda DATA
+    jsr iec_ciout
+    pla
+    tay
+    pla
+    tax
+    lda DATA
+    clc
+    rts
+chrout_drop:
+    pla
+    clc
+    rts
+
+; --- LOAD / VERIFY (bug 5) -------------------------------------------------
+; A = 0 load, 1 verify. SA = 0: load at X/Y; else at the file's own address.
+; Returns X/Y = end address + 1, carry clear; or carry set, A = error.
+do_load:
+    sta VERCK
+    stx MEMUSS
+    sty MEMUSS+1
+    lda #0
+    sta STATUS
+    lda FA
+    cmp #4
+    bcs load_serial
+    jmp err_bad_device      ; tape LOAD is not wired to LOAD yet
+load_serial:
+    lda FNLEN
+    bne load_named
+    jmp err_no_name
+load_named:
+    lda FA
+    jsr iec_listen
+    lda #$F0                ; OPEN channel 0 (load)
+    jsr do_second
+    lda STATUS
+    bpl load_present
+    jsr iec_release
+    jmp err_not_present
+load_present:
+    ldy #0
+load_name:
+    lda (FNADR),y
+    jsr iec_ciout
+    iny
+    cpy FNLEN
+    bne load_name
+    jsr iec_unlsn
+    lda FA
+    jsr iec_talk
+    lda #$60                ; data on channel 0
+    jsr do_tksa
+    jsr iec_acptr
+    sta EAL
+    lda STATUS
+    and #$02
+    beq load_hdr_hi
+    jsr iec_untlk           ; nothing came: file not found
+    jsr load_close
+    jmp err_not_found
+load_hdr_hi:
+    jsr iec_acptr
+    sta EAL+1
+    lda SA
+    bne load_data
+    lda MEMUSS
+    sta EAL
+    lda MEMUSS+1
+    sta EAL+1
+load_data:
+    lda STATUS
+    and #$42
+    bne load_end            ; file shorter than its header
+load_byte:
+    jsr iec_acptr
+    ldx STATUS
+    cpx #$02
+    beq load_end            ; timeout: no byte
+    ldy #0
+    ldx VERCK
+    bne load_verify
+    sta (EAL),y
+    jmp load_next
+load_verify:
+    cmp (EAL),y
+    beq load_next
+    lda #$10                ; verify error
+    ora STATUS
+    sta STATUS
+load_next:
+    inc EAL
+    bne load_eoi_chk
+    inc EAL+1
+load_eoi_chk:
     lda STATUS
     and #$40
-    bne load_eoi
-    pla
-    ldy #0
-    ldx $03
-    bne load_verify
-    sta ($FB),y
-    jmp load_adv
-load_verify:
-    cmp ($FB),y
-    bne load_mismatch
-load_adv:
-    inc $FB
-    bne load_rx
-    inc $FC
-    jmp load_rx
-load_mismatch:
-    lda #$10
-    sta STATUS
+    beq load_byte
+load_end:
+    jsr iec_untlk
+    jsr load_close
+    ldx EAL
+    ldy EAL+1
+    clc
     rts
-load_eoi:
-    pla
-do_load_done:
-    rts
-
-do_save:
+load_close:
     lda FA
-    cmp #8
-    bne do_save_done
     jsr iec_listen
-    jsr iec_secondary
-    lda #'S' & $7F
-    jsr iec_ciout
+    lda #$E0
+    jsr do_second
+    jmp iec_unlsn
+
+; --- SAVE -------------------------------------------------------------------
+; A = zero-page address of the start pointer, X/Y = end address + 1
+do_save:
+    stx EAL
+    sty EAL+1
+    tax
+    lda $00,x
+    sta STAL
+    lda $01,x
+    sta STAL+1
+    lda #0
+    sta STATUS
+    lda FA
+    cmp #4
+    bcs save_serial
+    jmp err_bad_device
+save_serial:
     lda FNLEN
-    beq do_save_cmd_done
+    bne save_named
+    jmp err_no_name
+save_named:
+    lda FA
+    jsr iec_listen
+    lda #$F1                ; OPEN channel 1 (save)
+    jsr do_second
+    lda STATUS
+    bpl save_present
+    jsr iec_release
+    jmp err_not_present
+save_present:
     ldy #0
-save_loop:
+save_name:
     lda (FNADR),y
     jsr iec_ciout
     iny
     cpy FNLEN
-    bne save_loop
-do_save_cmd_done:
+    bne save_name
     jsr iec_unlsn
-do_save_done:
+    lda FA
+    jsr iec_listen
+    lda #$61                ; data on channel 1
+    jsr do_second
+    lda STAL
+    jsr iec_ciout
+    lda STAL+1
+    jsr iec_ciout
+save_byte:
+    lda STAL
+    cmp EAL
+    lda STAL+1
+    sbc EAL+1
+    bcs save_end
+    ldy #0
+    lda (STAL),y
+    jsr iec_ciout
+    inc STAL
+    bne save_byte
+    inc STAL+1
+    jmp save_byte
+save_end:
+    jsr iec_unlsn
+    lda FA
+    jsr iec_listen
+    lda #$E1                ; CLOSE channel 1
+    jsr do_second
+    jsr iec_unlsn
+    clc
     rts

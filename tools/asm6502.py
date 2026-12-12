@@ -107,6 +107,9 @@ def classify(op, arg):
     return "abs"
 
 
+LAST_LABELS = {}
+
+
 def assemble(path):
     lines = parse(path)
     labels = {}
@@ -184,6 +187,9 @@ def assemble(path):
         if kind == "org":
             if base is None:
                 base = item[1]
+            if len(out) > item[1] - base:
+                raise SyntaxError(".org $%04X: code already reaches $%04X (overlap)"
+                                  % (item[1], base + len(out)))
             if len(out) < item[1] - (base or 0):
                 out.extend(b"\x00" * (item[1] - (base or 0) - len(out)))
             continue
@@ -224,7 +230,7 @@ def assemble(path):
                 else:
                     off = value(arg) - (addr + 2)
                 if not -128 <= off <= 127:
-                    raise SyntaxError("branch out of range at $%04X" % addr)
+                    raise SyntaxError("branch out of range at $%04X (%s %s)" % (addr, op, arg))
                 out.append(off & 0xFF)
             else:
                 a2 = arg[1:arg.index(")")] if mode == "ind" else arg
@@ -234,6 +240,9 @@ def assemble(path):
                 out += bytes([w & 0xFF, (w >> 8) & 0xFF])
     if base is not None and len(out) < 8192:
         out.extend(b"\x00" * (8192 - len(out)))
+    LAST_LABELS.clear()
+    LAST_LABELS.update({k: v for k, v in labels.items()
+                        if any(k == lb for lb, _, _, _ in parsed)})
     return bytes(out)
 
 
@@ -244,6 +253,10 @@ def main():
     data = assemble(inp)
     with open(outp, "wb") as f:
         f.write(data)
+    if "--labels" in ap_args:
+        with open(ap_args[ap_args.index("--labels") + 1], "w") as f:
+            for name, addr in sorted(LAST_LABELS.items(), key=lambda kv: kv[1]):
+                f.write("%04X %s\n" % (addr, name))
     print("%s -> %s (%d bytes)" % (inp, outp, len(data)))
 
 
