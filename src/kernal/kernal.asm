@@ -48,8 +48,7 @@ no_cart:
 cart_sig:
     .text "CBM80"
 
-nmi_handler:
-    rti
+.include "rs232.asm"
 
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
@@ -70,6 +69,7 @@ scr_out:                    ; screen editor: output the character in A
 .org $EA31
 irq_main:
     jsr do_udtim
+    jsr tape_irq_motor
     jsr scnkey_impl
     lda $DC0D           ; acknowledge the CIA 1 timer interrupt
     jmp irq_exit
@@ -681,7 +681,32 @@ do_scinit:
     sta $9A                 ; DFLTO: output to the screen
     lda #0
     sta $99                 ; DFLTN: input from the keyboard
+    jsr pal_detect
     jmp do_clr
+
+; PAL or NTSC: a PAL VIC-II has 312 raster lines, NTSC 262 or 263. Seeing
+; line 264 or later means PAL. $02A6 = 1 PAL, 0 NTSC; the jiffy timer is
+; set for 60 Hz on that clock.
+pal_detect:
+pd_low:
+    lda $D011               ; wait for a line below 256
+    bmi pd_low
+pd_high:
+    lda $D011               ; then for line 256
+    bpl pd_high
+    ldx #0
+pd_watch:
+    lda $D012
+    cmp #8
+    bcs pd_pal
+    lda $D011
+    bmi pd_watch            ; back below 256 without reaching 264: NTSC
+    bpl pd_set
+pd_pal:
+    ldx #1
+pd_set:
+    stx $02A6
+    jmp jiffy_timer
 
 ; IOINIT: CIA 1 drives the keyboard columns and makes the 1/60 s jiffy IRQ;
 ; CIA 2 port A bits 0-5 are outputs (VIC bank 0, serial lines released).
@@ -708,14 +733,27 @@ do_ioinit:
     sta $00
     lda #0
     sta $D418               ; SID volume off
-    lda #$25                ; timer A = $4025 cycles: ~60 Hz on PAL
-    sta $DC04
-    lda #$40
-    sta $DC05
+    jsr jiffy_timer
     lda #$81
     sta $DC0D               ; enable timer A interrupt
     lda #$11
     sta $DC0E               ; force load, start, continuous
+    rts
+
+; CIA 1 timer A for 60 interrupts a second: $4025 cycles on PAL, $4295 on
+; NTSC ($02A6)
+jiffy_timer:
+    lda $02A6
+    beq jt_ntsc
+    lda #$25
+    ldx #$40
+    bne jt_set
+jt_ntsc:
+    lda #$95
+    ldx #$42
+jt_set:
+    sta $DC04
+    stx $DC05
     rts
 
 ; RAMTAS: clear zero page, pages 2 and 3; set the tape buffer pointer,
@@ -815,7 +853,6 @@ do_iobase:
 .include "iec.asm"
 .include "tape.asm"
 .include "clock.asm"
-.include "rs232.asm"
 
 do_rts:
     rts

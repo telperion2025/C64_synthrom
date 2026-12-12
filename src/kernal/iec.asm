@@ -344,7 +344,17 @@ iec_release:
     jmp data_hi
 
 ; --- small setters -------------------------------------------------------
-do_readst:
+do_readst:                  ; RS-232: its own status, cleared by reading
+    lda FA
+    cmp #2
+    bne readst_st
+    lda RSSTAT
+    pha
+    lda #0
+    sta RSSTAT
+    pla
+    rts
+readst_st:
     lda STATUS
     rts
 
@@ -445,7 +455,7 @@ do_open:
     sta FAT,x
     cmp #2
     bne open_not_rs232
-    jmp do_rs232_init
+    jmp rs232_open
 open_not_rs232:
     cmp #4
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
@@ -484,6 +494,11 @@ do_close:
     pha
     jsr slot_params
     lda FA
+    cmp #2
+    bne close_not_rs232
+    jsr rs232_close
+    jmp close_slot
+close_not_rs232:
     cmp #4
     bcc close_slot
     lda SA
@@ -531,7 +546,9 @@ chkin_found:
     beq chkin_set           ; keyboard
     cmp #3
     beq chkin_set           ; screen
-    bcc chkin_bad           ; tape / RS-232 input: not available
+    cmp #2
+    beq chkin_set           ; RS-232 (3-line: nothing to ask the modem)
+    bcc chkin_bad           ; tape data files: not yet
     lda #0
     sta STATUS
     lda FA
@@ -568,6 +585,8 @@ chkout_found:
     beq chkout_bad          ; keyboard
     cmp #3
     beq chkout_set
+    cmp #2
+    beq chkout_set          ; RS-232
     bcc chkout_bad
     lda #0
     sta STATUS
@@ -621,6 +640,10 @@ do_chrin:
     bne chrin_dev
     jmp kbd_chrin
 chrin_dev:
+    cmp #2
+    bne chrin_not_rs232
+    jmp rs232_in            ; never waits: 0 and status bit 3 when empty
+chrin_not_rs232:
     cmp #4
     bcc chrin_none
     lda STATUS
@@ -648,8 +671,11 @@ do_chrout:
     pla
     jmp scr_chrout
 chrout_dev:
+    cmp #2
+    beq chrout_ok
     cmp #4
     bcc chrout_drop
+chrout_ok:
     pla
     sta DATA
     txa
@@ -657,7 +683,14 @@ chrout_dev:
     tya
     pha
     lda DATA
+    ldx DFLTO
+    cpx #2
+    bne chrout_iec
+    jsr rs232_out
+    jmp chrout_done
+chrout_iec:
     jsr iec_ciout
+chrout_done:
     pla
     tay
     pla
@@ -680,9 +713,13 @@ do_load:
     lda #0
     sta STATUS
     lda FA
+    cmp #1
+    bne load_not_tape
+    jmp tape_load
+load_not_tape:
     cmp #4
     bcs load_serial
-    jmp err_bad_device      ; tape LOAD is not wired to LOAD yet
+    jmp err_bad_device      ; keyboard, RS-232, screen
 load_serial:
     lda FNLEN
     bne load_named
@@ -781,6 +818,10 @@ do_save:
     lda #0
     sta STATUS
     lda FA
+    cmp #1
+    bne save_not_tape
+    jmp tape_save
+save_not_tape:
     cmp #4
     bcs save_serial
     jmp err_bad_device
