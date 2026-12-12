@@ -1,0 +1,264 @@
+"""Minimal two-pass 6502 assembler (house assembler, spec §4.2 purist route).
+
+Supports the subset used by src/: labels, .org, .byte, .word, .text, .include,
+all standard addressing modes. Usage: asm6502.py input.asm -o out.bin
+"""
+
+import os
+import re
+import sys
+
+IMP = {"impl": 0, "acc": 0}
+GRID = {
+    "lda": {"imm": 0xA9, "zp": 0xA5, "zpx": 0xB5, "abs": 0xAD, "abx": 0xBD, "aby": 0xB9, "izx": 0xA1, "izy": 0xB1},
+    "ldx": {"imm": 0xA2, "zp": 0xA6, "zpy": 0xB6, "abs": 0xAE, "aby": 0xBE},
+    "ldy": {"imm": 0xA0, "zp": 0xA4, "zpx": 0xB4, "abs": 0xAC, "abx": 0xBC},
+    "sta": {"zp": 0x85, "zpx": 0x95, "abs": 0x8D, "abx": 0x9D, "aby": 0x99, "izx": 0x81, "izy": 0x91},
+    "stx": {"zp": 0x86, "zpy": 0x96, "abs": 0x8E},
+    "sty": {"zp": 0x84, "zpx": 0x94, "abs": 0x8C},
+    "and": {"imm": 0x29, "zp": 0x25, "zpx": 0x35, "abs": 0x2D, "abx": 0x3D, "aby": 0x39, "izx": 0x21, "izy": 0x31},
+    "ora": {"imm": 0x09, "zp": 0x05, "zpx": 0x15, "abs": 0x0D, "abx": 0x1D, "aby": 0x19, "izx": 0x01, "izy": 0x11},
+    "eor": {"imm": 0x49, "zp": 0x45, "zpx": 0x55, "abs": 0x4D, "abx": 0x5D, "aby": 0x59, "izx": 0x41, "izy": 0x51},
+    "adc": {"imm": 0x69, "zp": 0x65, "zpx": 0x75, "abs": 0x6D, "abx": 0x7D, "aby": 0x79, "izx": 0x61, "izy": 0x71},
+    "sbc": {"imm": 0xE9, "zp": 0xE5, "zpx": 0xF5, "abs": 0xED, "abx": 0xFD, "aby": 0xF9, "izx": 0xE1, "izy": 0xF1},
+    "cmp": {"imm": 0xC9, "zp": 0xC5, "zpx": 0xD5, "abs": 0xCD, "abx": 0xDD, "aby": 0xD9, "izx": 0xC1, "izy": 0xD1},
+    "bit": {"zp": 0x24, "abs": 0x2C},
+    "cpx": {"imm": 0xE0, "zp": 0xE4, "abs": 0xEC},
+    "cpy": {"imm": 0xC0, "zp": 0xC4, "abs": 0xCC},
+    "inc": {"zp": 0xE6, "zpx": 0xF6, "abs": 0xEE, "abx": 0xFE},
+    "dec": {"zp": 0xC6, "zpx": 0xD6, "abs": 0xCE, "abx": 0xDE},
+    "asl": {"acc": 0x0A, "zp": 0x06, "zpx": 0x16, "abs": 0x0E, "abx": 0x1E},
+    "lsr": {"acc": 0x4A, "zp": 0x46, "zpx": 0x56, "abs": 0x4E, "abx": 0x5E},
+    "rol": {"acc": 0x2A, "zp": 0x26, "zpx": 0x36, "abs": 0x2E, "abx": 0x3E},
+    "ror": {"acc": 0x6A, "zp": 0x66, "zpx": 0x76, "abs": 0x6E, "abx": 0x7E},
+}
+OPS = {
+    "tax": 0xAA, "tay": 0xA8, "txa": 0x8A, "tya": 0x98, "tsx": 0xBA, "txs": 0x9A,
+    "pha": 0x48, "pla": 0x68, "php": 0x08, "plp": 0x28,
+    "inx": 0xE8, "iny": 0xC8, "dex": 0xCA, "dey": 0x88,
+    "jmp": 0x4C, "jsr": 0x20, "rts": 0x60, "rti": 0x40,
+    "bcc": 0x90, "bcs": 0xB0, "beq": 0xF0, "bne": 0xD0, "bmi": 0x30, "bpl": 0x10,
+    "bvc": 0x50, "bvs": 0x70, "clc": 0x18, "sec": 0x38, "cli": 0x58, "sei": 0x78,
+    "clv": 0xB8, "cld": 0xD8, "sed": 0xF8, "nop": 0xEA,
+}
+OPS.update({op: modes["imm"] for op, modes in GRID.items() if "imm" in modes})
+OPS.update({op: modes["abs"] for op, modes in GRID.items() if "abs" in modes and "imm" not in modes})
+ZP_OPS = {"lda", "ldx", "ldy", "sta", "stx", "sty", "and", "ora", "eor", "bit",
+          "adc", "sbc", "cmp", "cpx", "cpy", "inc", "dec", "asl", "lsr", "rol", "ror"}
+ACC_OPS = {"asl", "lsr", "rol", "ror"}
+BRANCHES = {"bcc", "bcs", "beq", "bne", "bmi", "bpl", "bvc", "bvs"}
+
+
+def tokenize_line(line):
+    line = line.split(";")[0].strip()
+    if not line:
+        return None
+    label = None
+    m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.*)$", line)
+    if m:
+        label, line = m.group(1), m.group(2).strip()
+    return label, line
+
+
+def parse(path, base=None):
+    base = base or os.path.dirname(os.path.abspath(path))
+    lines = []
+    with open(path) as f:
+        for raw in f:
+            t = tokenize_line(raw)
+            if t is None:
+                continue
+            label, text = t
+            if text.lower().startswith(".include"):
+                inc = re.search(r'"([^"]+)"', text).group(1)
+                lines.extend(parse(os.path.join(base, inc), base))
+                continue
+            lines.append((label, text, path))
+    return lines
+
+
+def operand_size(mode):
+    return {"impl": 0, "acc": 0, "imm": 1, "zp": 1, "zpx": 1, "zpy": 1,
+            "abs": 2, "abx": 2, "aby": 2, "ind": 2, "izx": 1, "izy": 1, "rel": 1}[mode]
+
+
+def classify(op, arg):
+    if arg is None:
+        if op in ACC_OPS:
+            return "acc"
+        return "impl"
+    arg = arg.strip()
+    if op in BRANCHES:
+        return "rel"
+    if op in ACC_OPS and arg.lower() == "a":
+        return "acc"
+    if arg.startswith("#"):
+        return "imm"
+    if arg.startswith("("):
+        if arg.endswith(",x)"):
+            return "izx"
+        if arg.endswith("),y"):
+            return "izy"
+        return "ind"
+    if arg.endswith(",x"):
+        return "abx"
+    if arg.endswith(",y"):
+        return "aby"
+    return "abs"
+
+
+LAST_LABELS = {}
+
+
+def assemble(path):
+    lines = parse(path)
+    labels = {}
+    pc = 0
+    parsed = []
+    for label, text, _ in lines:
+        if label:
+            labels[label] = pc
+        if not text:
+            parsed.append((label, None, None, pc))
+            continue
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$", text)
+        if m:
+            parsed.append((label, ("const", m.group(1), m.group(2)), None, pc))
+            continue
+        parts = text.split(None, 1)
+        op = parts[0].lower()
+        arg = parts[1] if len(parts) > 1 else None
+        if op == ".org":
+            pc = int(arg.replace("$", "0x"), 16) if arg.startswith("$") else int(arg)
+            parsed.append((label, ("org", pc), None, pc))
+            continue
+        if op == ".byte":
+            vals = [v.strip() for v in arg.split(",")]
+            parsed.append((label, ("byte", vals), None, pc))
+            pc += len(vals)
+            continue
+        if op == ".word":
+            vals = [v.strip() for v in arg.split(",")]
+            parsed.append((label, ("word", vals), None, pc))
+            pc += 2 * len(vals)
+            continue
+        if op == ".text":
+            s = re.search(r'"([^"]*)"', arg).group(1)
+            parsed.append((label, ("text", s), None, pc))
+            pc += len(s)
+            continue
+        if op not in OPS:
+            raise SyntaxError("unknown op %r" % op)
+        mode = classify(op, arg)
+        parsed.append((label, (op, arg, mode), None, pc))
+        pc += 1 + operand_size(mode)
+
+    def value(tok):
+        tok = tok.strip()
+        if tok.startswith("'") and tok.endswith("'"):
+            return ord(tok[1:-1])
+        if tok.startswith("~"):
+            return ~value(tok[1:]) & 0xFFFFFFFF
+        if "&" in tok:
+            a, b = tok.split("&", 1)
+            return value(a) & value(b)
+        if "+" in tok:
+            a, b = tok.split("+", 1)
+            return value(a) + value(b)
+        if tok.startswith("<"):
+            return value(tok[1:]) & 0xFF
+        if tok.startswith(">"):
+            return (value(tok[1:]) >> 8) & 0xFF
+        if tok.startswith("$"):
+            return int(tok[1:], 16)
+        if re.match(r"^-?\d+$", tok):
+            return int(tok)
+        return labels[tok]
+
+    out = bytearray()
+    base = None
+    for label, item, _, addr in parsed:
+        if item is None:
+            continue
+        kind = item[0]
+        if kind == "const":
+            labels[item[1]] = value(item[2])
+            continue
+        if kind == "org":
+            if base is None:
+                base = item[1]
+            if len(out) > item[1] - base:
+                raise SyntaxError(".org $%04X: code already reaches $%04X (overlap)"
+                                  % (item[1], base + len(out)))
+            if len(out) < item[1] - (base or 0):
+                out.extend(b"\x00" * (item[1] - (base or 0) - len(out)))
+            continue
+        if len(out) < addr - base:
+            out.extend(b"\x00" * (addr - base - len(out)))
+        if kind == "byte":
+            for v in item[1]:
+                out.append(value(v) & 0xFF)
+        elif kind == "word":
+            for v in item[1]:
+                w = value(v)
+                out += bytes([w & 0xFF, (w >> 8) & 0xFF])
+        elif kind == "text":
+            out += item[1].encode("ascii")
+        else:
+            op, arg, mode = item
+            if op == "jmp" and mode == "ind":
+                out.append(0x6C)
+            elif op in GRID:
+                out.append(GRID[op][mode])
+            else:
+                out.append(OPS[op])
+            if mode in ("impl", "acc"):
+                pass
+            elif mode == "imm":
+                out.append(value(arg[1:]) & 0xFF)
+            elif mode in ("zp", "zpx", "zpy", "izx", "izy"):
+                if mode == "izx":
+                    inner = arg[1:arg.index(")")]
+                elif mode == "izy":
+                    inner = arg[1:arg.index(")")]
+                else:
+                    inner = arg[:-2] if arg.endswith(",x") or arg.endswith(",y") else arg
+                out.append(value(inner) & 0xFF)
+            elif mode == "rel":
+                if arg.strip().startswith("*"):
+                    off = value(arg.strip()[1:]) - 1
+                else:
+                    off = value(arg) - (addr + 2)
+                if not -128 <= off <= 127:
+                    raise SyntaxError("branch out of range at $%04X (%s %s)" % (addr, op, arg))
+                out.append(off & 0xFF)
+            else:
+                a2 = arg[1:arg.index(")")] if mode == "ind" else arg
+                if a2.endswith(",x") or a2.endswith(",y"):
+                    a2 = a2[:-2]
+                w = value(a2)
+                out += bytes([w & 0xFF, (w >> 8) & 0xFF])
+    if base is not None and len(out) < 8192:
+        out.extend(b"\x00" * (8192 - len(out)))
+    LAST_LABELS.clear()
+    LAST_LABELS.update({k: v for k, v in labels.items()
+                        if any(k == lb for lb, _, _, _ in parsed)})
+    return bytes(out)
+
+
+def main():
+    ap_args = sys.argv[1:]
+    inp = ap_args[0]
+    outp = ap_args[ap_args.index("-o") + 1]
+    data = assemble(inp)
+    with open(outp, "wb") as f:
+        f.write(data)
+    if "--labels" in ap_args:
+        with open(ap_args[ap_args.index("--labels") + 1], "w") as f:
+            for name, addr in sorted(LAST_LABELS.items(), key=lambda kv: kv[1]):
+                f.write("%04X %s\n" % (addr, name))
+    print("%s -> %s (%d bytes)" % (inp, outp, len(data)))
+
+
+if __name__ == "__main__":
+    main()

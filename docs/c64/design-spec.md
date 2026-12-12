@@ -1,14 +1,14 @@
 # Commodore 64 Synthetic ROM — Design Specification v0.1
 
 **Project:** Commodore 64 Synthetic ROM (Commodore Emulation project)
-**Status:** Draft spec, 2026-12-11. Spec before code, per house conventions.
+**Status:** v0.2, 2026-12-11. Spec before code. (House context referenced below: the 2026-11-28 ROM/disk-image policy, and the Mac SE synthetic ROM / trs80gp golden-trace precedents this project follows.)
 **Confidence marks:** [C] confirmed (documented/verified), [S] settled from source/oracle, [TBD] open item.
 
 ---
 
 ## 1. Purpose and goal
 
-A **clean-room synthetic ROM for the Commodore 64**: a from-scratch 6502 reimplementation of the C64 system ROMs (BASIC V2 region + KERNAL + character generator) that is a **full behavioural clone at the machine's interfaces**, so that real, unmodified commercial software — games, demos, disk and tape software, and FreeGEOS — runs against it, with **no Commodore or Microsoft code copied**.
+A **clean-room synthetic ROM for the Commodore 64**: a from-scratch 6502 reimplementation of the C64 system ROMs (BASIC V2 region + KERNAL + character generator) that is a **full behavioural clone at the machine's interfaces**, so that real, unmodified commercial software — games, demos, disk and tape software — runs against it, with **no Commodore or Microsoft code copied**.
 
 Decisions fixed at spec time (2026-12-11):
 
@@ -23,7 +23,7 @@ Decisions fixed at spec time (2026-12-11):
 
 - The house ROM/disk-image policy (2026-11-28) permits in-repo ROM images for development, but a **publishable, fully-clean synthetic ROM removes all provenance questions permanently** — the same motivation as the Mac SE synthetic ROM and SYNTON projects.
 - The C64 itself is "done to death" as an emulation target (2026-12-05), so the *from-scratch* effort here is spent on the **system software**, not yet another C64 emulator — hence VICE as the rig (D3). The fresh, publishable artifact is the ROM.
-- The GEOS interest is served by D1: a true behavioural clone boots FreeGEOS (Apache 2.0, github.com/bluewaysw/pcgeos) without qualification.
+- GEOS note: C64 GEOS is proprietary and cannot be a publishable target; a GEOS 2.0 disk image may be used **privately as an oracle test only**. (pcgeos on GitHub is the x86 PC/GEOS, not C64 GEOS.) Note GEOS replaces much of the KERNAL with its own turbo once booted, so it is a weaker KERNAL-contract test than a stock-KERNAL program. Publishable headline targets are preserved commercial disk/tape software.
 
 ### 1.2 Legal posture
 
@@ -55,25 +55,31 @@ Total image: 20K, delivered as three `.bin` files plus a combined build for burn
 
 These are the interfaces software actually touches; they are the **fixed contract** and pin the acceptance tests.
 
-### 3.1 KERNAL jump table ($FF80–$FFF3) [C — from the PRG]
+### 3.1 KERNAL jump table ($FF81–$FFF3) [C — from the PRG]
 
-All 28 documented entries at their canonical addresses, identical ABIs: argument conventions, register results, carry/error conventions, STATUS/ST kernel variable semantics. Notables: SETLFS/SETNAM/SETMSG/OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/CHRIN/GETIN (I/O), LOAD/SAVE/VERIFY, READST, PLOT/SCNKEY, SCREEN (returns $0400, 40×25), SETTIM/RCGTIM/UDTIM (CIA TOD), STOP (RUN/STOP check), IOBASE ($DD00), NMI/IRQ entry vectors.
+All 39 documented entries at their canonical addresses, identical ABIs: argument conventions, register results, carry/error conventions, STATUS/ST kernel variable semantics. Notables: SETLFS/SETNAM/SETMSG/OPEN/CLOSE/CHKIN/CHKOUT/CLRCHN/CHRIN/GETIN (I/O), LOAD/SAVE/VERIFY, READST, PLOT/SCNKEY, SCREEN (returns X=40, Y=25), SETTIM/RDTIM/UDTIM (the IRQ-driven jiffy clock at $A0–$A2 — the KERNAL does not use the CIA TOD), STOP (RUN/STOP check), IOBASE (returns $DC00, CIA1). NMI/IRQ are **not** jump-table entries; they are the hardware vectors at $FFFA–$FFFF.
 
 - Address-for-address identical; code behind them is ours. **[C]**
+- **$FF80 is the KERNAL version byte**, which some software reads; choose and pin a value. [TBD value, M1]
 - Beyond the table: the **undocumented-but-load-bearing conventions** real software uses — RESTOR/CBINV vector indirection, the indirect vectors at $0314–$0333, CINT cold/warm entries. **[S]**
+
+### 3.1a Pinned internal entry points [S — from the M0 survey]
+
+The jump table alone is not the contract: much real software JSRs/JMPs straight into internal ROM addresses (e.g. the IRQ chain, clear-screen, string/number print helpers), and wedges patch the CHRGET routine copied to $0073. The M0 hit-count survey therefore instruments **every JSR/JMP target in $A000–$FFFF**, not only jump-table hits, and the top-N internal entry points become a second pinned tier with identical ABI.
 
 ### 3.2 Zero-page and system-variable allocation [C]
 
-- BASIC pointers (TXTTAB $2B/2C, VARTAB $2D/2E, ARYTAB $2F/30, STREND $31/32, FRETOP $33/34, MEMSIZ $37/38, CURLIN $39/3A, etc.), KERNAL I/O areas ($90–$A3: status, FA, SA, FNLEN, FNADR, ...), PNTR $C5, keyboard NDX $C0, screen editor line ($0200 buffer), tape buffer $0300, and **$01 = 6510 port DDR/value law** (CASS WRT/MOTOR, CHRIN/CHROUT banking).
-- Every address that software PEEKs, POKEs, or expects is at the canonical location. **[C]** Internal scratch below $80 stays free for our use.
+- BASIC pointers (TXTTAB $2B/2C, VARTAB $2D/2E, ARYTAB $2F/30, STREND $31/32, FRETOP $33/34, MEMSIZ $37/38, CURLIN $39/3A, etc.), KERNAL I/O areas (FNLEN $B7, LA $B8, SA $B9, FA $BA, FNADR $BB/$BC, STATUS $90...), PNTR $D3, NDX $C6 ($C5 = LSTX, $C0 = tape motor interlock), screen editor line ($0200 buffer), tape buffer **$033C**, and **$01 = 6510 port DDR/value law** (CASS WRT/MOTOR, CHRIN/CHROUT banking).
+- The **BASIC vectors at $0300–$030B** (IERROR, IMAIN, ICRNCH, IQPLOP, IGONE, IEVAL) are load-bearing for software that hooks BASIC. **[C]**
+- Every address that software PEEKs, POKEs, or expects is at the canonical location. **[C]** Note: BASIC owns most of $00–$8F and programs poke those addresses; only a few bytes ($02, $FB–$FE) are conventionally free, and those belong to user programs — there is no "free scratch below $80".
 
 ### 3.3 Screen editor and keyboard [C]
 
-Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT mode ($0286), RVS, colour RAM conventions, INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($0285/$0287/$0288 counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. **[TBD]** the boot banner: byte-identical text keeps full clone fidelity but embeds a Commodore trademark; candidate resolutions: (a) ship the identical string (behavioural clone; the ROM already clones everything else), (b) a synthetic variant with a build-time switch. Decide at M2.
+Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. **[TBD]** the boot banner: byte-identical text keeps full clone fidelity but embeds a Commodore trademark; candidate resolutions: (a) ship the identical string (behavioural clone; the ROM already clones everything else), (b) a synthetic variant with a build-time switch. Decide at M2.
 
 ### 3.4 BASIC 2.0 dialect (own implementation) [C on the dialect]
 
-- Identical token set: the 71 keywords ($80 END ... GO), abbreviations (? = PRINT), LIST/token-listing byte format, SYS, USR, POKE/PEEK/WAIT, floating-point format (5-byte CBM float, same exponent bias), integer % variables, RND law (seed conventions incl. RND(0) clock-derived), string descriptors, INPUT/GET/GET#, PRINT Commodore AT/PETSCII conventions, error messages byte-identical (?SYNTAX ERROR, ?UNDEF'D STATEMENT ERROR, with READY./BREAK flow), error-vector hooks, LOAD/SAVE/VERIFY revectoring.
+- Identical token set: the 76 tokens ($80 END ... $CB GO) plus π at $FF, abbreviations (? = PRINT), LIST/token-listing byte format, SYS, USR, POKE/PEEK/WAIT, floating-point format (5-byte CBM float, same exponent bias), integer % variables, RND law (seed conventions incl. RND(0) clock-derived), string descriptors, INPUT/GET/GET#, PRINT PETSCII conventions (BASIC V2 has **no** PRINT AT), error messages byte-identical (?SYNTAX ERROR, ?UNDEF'D STATEMENT ERROR, with READY./BREAK flow), error-vector hooks, LOAD/SAVE/VERIFY revectoring.
 - SYS and USR jump contract preserved. **[C]**
 - Implementation entirely ours: no Microsoft code. The dialect is judged by the acceptance corpus (§6).
 
@@ -91,13 +97,13 @@ OPEN 2,2 + CHKIN/CHKOUT UART-in-CIA2 software serial, buffers, baud table. Low p
 
 ### 3.8 Character generator [C]
 
-4K image: 2K uppercase/graphics set + 2K lowercase set, 8×8 glyphs, bit-9 text-inversion law (hardware, but the *font content* is ours to redraw), 64 PETSCII graphics glyphs at $60–$7F positions must be **visually equivalent** (heart, club, cross, crosshatch, arrows, lines) since screen software draws pictures with them.
+4K image: 2K uppercase/graphics set + 2K lowercase set, 8×8 glyphs. Reverse video is **not** a VIC bit-9 law: each 2K set stores 128 normal plus 128 pre-inverted glyphs, so the redrawn font must include the inverted set. The 64 graphics glyphs span screen codes **$40–$7F** and must be **visually equivalent** (heart, club, cross, crosshatch, arrows, lines) since screen software draws pictures with them.
 
 ### 3.9 Timing (the hard part of "behavioural clone")
 
 Two regimes:
 
-1. **Interface-timing-correct** (required): IEC handshake timing, tape pulse timing, CIA TOD/timer behaviour, UDTIM — anything the *software* can observe through documented channels. **[C]**
+1. **Interface-timing-correct** (required): IEC handshake timing, tape pulse timing, CIA timer behaviour, UDTIM (jiffy clock) — anything the *software* can observe through documented channels. **[C]**
 2. **Raster-cycle-identical** (aspirational, [TBD]): demos that time against exact KERNAL ROM routine cycle counts. Doctrine: **we do not chase cycle-exactness of internal ROM code**; acceptance targets are chosen among software that observes the ROM only through its documented interfaces. If a beloved acceptance target later proves to count cycles within a ROM routine, that routine gets cycle-tuned as a specific, testable fix — not as a blanket mandate (Mac SE ROM stance: cycle-faithful *where proven necessary*).
 
 ---
@@ -106,14 +112,14 @@ Two regimes:
 
 ### 4.1 VICE as oracle (D3)
 
-- VICE runs the synthetic ROM image via its ROM-replacement config (replace basic, kernal, chargen images — supported without patching; a pure drop-in, *simpler than the Mac SE/Mini vMac trap-stub surgery*).
+- VICE runs the synthetic ROM image via its ROM-replacement config (replace basic, kernal, chargen images — supported without patching; a pure drop-in, *simpler than the Mac SE/Mini vMac trap-stub surgery*). **Disable VICE's virtual device traps and use true drive emulation**: the traps patch or recognise stock KERNAL code, so with a custom KERNAL they misbehave or hide bugs. This settles part of TBD #1.
 - **Oracle method:** the real dumped ROM (privately held, per the 2026-11-28 policy) runs the same test program in the same VICE build; comparison is by **observable behaviour** — screen text (PETSCII grid), memory diffs (RAM snapshot after test), IEC bus traces, drive image contents after SAVE — never by internal state or by instruction streams.
-- **Golden trace harness (trs80gp/TRS-80 precedent):** scripted programs run under both ROMs headless, outputs hashed (screen grid, ZP/RAM map, bus log) and diffed; mismatches = bug ledger entries. [TBD exact VICE headless automation: monitor command scripts vs other batch modes — settle at M0.]
+- **Golden trace harness (trs80gp/TRS-80 precedent):** scripted programs run under both ROMs headless, outputs hashed (screen grid, ZP/RAM map, bus log) and diffed; mismatches = bug ledger entries. [S] VICE headless automation: remote-monitor socket harness (`tools/vice_mon.py`, `tools/vice_headless.py`), settled at M0 tooling.
 
 ### 4.2 Provenance discipline
 
 - Source corpus: C64 Programmer's Reference Guide, the PRG's published jump-table/zero-page appendices, period magazine documentation, published behavioural lore (e.g. tape format descriptions), VICE source (GPL — *read for behaviour, write nothing copied*; same one-way reading posture as xtrs/trs80gp in the TRS-80 project).
-- Never committed: dumped ROM bytes, disassembly-derived source text. The oracle ROM stays local-only.
+- Never committed: dumped ROM bytes, disassembly-derived source text. The oracle ROM stays local-only. **Mechanical guard (similarity scan planned, not yet built; the hash hook is active):** a local-only CI step will scan each built image for long matching byte runs against the oracle ROM once the dump is available locally (defensible threshold, recorded in NOTICE), and a pre-commit hook rejects files matching known Commodore ROM hashes — turning "we promise" into "we check". Annotated listings may be consulted to *locate* behaviours only; no instruction is written from them.
 - Build: ROM assembled with **vasm 6502** (or a house Python 6502 assembler if we want the from-scratch purist route — [TBD] vasm default, revisit only if provenance tooling needs it).
 - Implementation mode: **vibe-coded** (per Mac SE ROM doctrine): the AI writes the 6502; the human role is spec, review, and oracle-diff acceptance. Fits the coding-fleet round loop.
 
@@ -129,22 +135,22 @@ Two regimes:
 
 | Phase | Deliverable | Acceptance |
 |-------|-------------|-----------|
-| **M0 — Contract probe** | Tools + survey: run a corpus of 50+ preserved games/demos/FreeGEOS under VICE with real ROM, instrument jump-table entry and ZP-address hit counts → ranked coverage list of what software actually calls | Hit-count report committed; spec TBDs reduced |
+| **M0 — Contract probe** | Tools + survey: run a corpus of 50+ preserved games/demos under VICE with real ROM, instrument **every JSR/JMP target in $A000–$FFFF** plus ZP-address hits → ranked coverage list of what software actually calls (jump table + internal entry points) | Hit-count report committed; spec TBDs reduced |
 | **M1 — KERNAL skeleton** | Cold boot: RAM count, screen init, editor, SCNKEY, IRQ front end, boot banner, READY.-equivalent idle | Synthetic KERNAL boots in VICE to editable screen; keyboard typing works; real ROM not required in slot |
 | **M2 — BASIC dialect** | Tokenizer, parser, evaluator, CBM FP, string/descriptor heap management, all 71 keywords, error strings | PRINT round trip; smoke tests; token-listing round trip (LIST byte-exact); FP torture corpus vs VICE output |
 | **M3 — IEC / disk** | TALK/LISTEN/CIOUT/ACPTR, OPEN/CLOSE/CHKIN/CHKOUT on device 8, LOAD/SAVE/VERIFY, directory | Load a real .PRG from D64 via VICE's 1541 emulation; SAVE and reload byte-identical; directory listing formats identically |
 | **M4 — Tape** | Datasette save/load, header law, motor control | CSAVE→CLOAD round trip in VICE; preserved .TAP programs load |
-| **M5 — Long tail** | RS232, TOD clock, STOP/RESTORE edge cases, undirected vectors, SYS/USR | Corpus green |
-| **M6 — Acceptance campaign** | Full corpus: preserved games (disk + tape), demos chosen for interface-only timing (per §3.9), FreeGEOS boot, our own BASIC torture suite | Each corpus item byte/pixel-compared vs real-ROM run; ≥95% visual-identical, failures triaged |
+| **M5 — Long tail** | RS232, jiffy clock (TI), STOP/RESTORE edge cases, undirected vectors, SYS/USR | Corpus green |
+| **M6 — Acceptance campaign** | Full corpus: preserved games (disk + tape), demos chosen for interface-only timing (per §3.9), our own BASIC torture suite, plus a private GEOS 2.0 boot as an oracle-only check | Each corpus item byte/pixel-compared vs real-ROM run; ≥95% visual-identical, failures triaged |
 | **M7 — Chargen redraw + polish** | Clean-room font passes the visual-equivalence panel (games' PETSCII art renders recognisably) | Screenshot pairs committed |
-| **M8 — Hardware-real (optional)** | 27C256/2364-adapter images, cycle sanity on real silicon | Burn and boot on real 64C [TBD: not a project gate] |
+| **M8 — Hardware-real (optional)** | 27C256/2364-adapter images; for a 64C target the natural burn format is a single 16K 23128 holding BASIC+KERNAL together | Burn and boot on real 64C [TBD: not a project gate] |
 
 ### Acceptance headline targets
 
-1. **FreeGEOS boots from a real D64** (GEOS bypasses BASIC but lives on the KERNAL contract — device I/O, editor, memory conventions: the purest test of the clone surface).
-2. **A preserved commercial game loads and plays** from disk, unmodified.
-3. **A preserved tape-era program** CLOADs and runs.
-4. **BASIC listings from magazines** type in, LIST byte-identically, run identically.
+1. **A preserved commercial game loads and plays** from disk, unmodified (the publishable headline target).
+2. **A preserved tape-era program** CLOADs and runs.
+3. **BASIC listings from magazines** type in, LIST byte-identically, run identically.
+4. **A GEOS 2.0 disk image boots** (privately held, proprietary — oracle test only, not a publishable claim).
 5. All comparisons vs the same software on the real ROM in the same VICE build.
 
 ---
@@ -153,10 +159,10 @@ Two regimes:
 
 | # | Item | Status |
 |---|------|--------|
-| 1 | VICE headless automation law (monitor batch vs ROM-replace config specifics) | TBD, M0 |
-| 2 | Boot banner trademark posture (identical banner vs synthetic variant) | TBD, M1 |
+| 1 | VICE headless automation law | [S] settled with M0 tooling: drive headless `x64` through the remote-monitor socket (`-remotemonitor`) with ROM-replacement flags; harness in `tools/` |
+| 2 | Boot banner trademark posture (identical banner vs synthetic variant) | TBD, M2 (consistent with §3.3) |
 | 3 | $01 port edge cases (CASS WR/MOTOR bit law under all editor states) | [S] to probe M1 |
-| 4 | FP exhaustiveness (RND law, transcendental table behaviour) | TBD, M2 |
+| 4 | FP exhaustiveness (RND law, transcendental table behaviour) | [S] reference layer in tools/ (cbm_float.py, cbm_fp_funcs.py); exact ROM RND recurrence still TBD vs VICE |
 | 5 | Cycle-identical demand: does any chosen acceptance demo count cycles in ROM? | TBD, M0 hit-count + review |
 | 6 | CBM float/integer edge errors (?OVERFLOW, string-GC) message byte-order | [C] from PRG |
 | 7 | JiffyDOS-family speeders — out of scope, possible future fork | noted |
@@ -175,4 +181,4 @@ Two regimes:
 - Vibe-coded implementation, human spec/review/acceptance (Mac SE doctrine) — [C]
 - Publishable end state: MIT-licensed, zero Commodore/Microsoft provenance — [C]
 
-*v0.1, drafted 2026-12-11. Next artifact: M0 contract-probe tooling.*
+*v0.2, revised 2026-12-11 after contract review (39-entry table, pinned internal entry points, ZP/vector corrections, GEOS repositioned, VICE trap guidance). Next artifact: M0 contract-probe tooling.*

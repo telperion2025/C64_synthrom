@@ -1,0 +1,28 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble ROM images with the house assembler
+        run: make build
+      - name: Run test suite
+        run: make test
+
+  vice:
+    # Boot the images in real VICE. Ubuntu's vice package ships no Commodore
+    # ROMs and no 1541 DOS, so the disk cases report SKIP here; run them
+    # locally with SYNTH_DOS1541 pointing at a 1541 ROM from a VICE install.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install VICE and a bare X server
+        run: sudo apt-get update && sudo apt-get install -y vice xvfb x11-utils xdotool
+      - name: VICE acceptance (make vice-test)
+        run: make vice-test
