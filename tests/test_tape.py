@@ -1,45 +1,80 @@
-"""Tests for the tape oracle: CSAVE/CLOAD round trip and header law."""
+"""Tests for the tape model (tools/tape.py): the documented CBM tape format.
+
+The model writes the .TAP files VICE plays to our KERNAL and reads the ones
+VICE records from it, so it is checked here on its own: byte encoding, the
+check bit, block layout, header layout and a .TAP round trip. The VICE cases
+in tools/vice_test.py (case_tape_*) check the ROM against it.
+"""
 
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
-from tape import HEADER_LEN, Tape
+import tape
+from tape import LONG, MEDIUM, SHORT
 
 
-def test_roundtrip():
-    mem = bytearray(65536)
-    for i in range(100):
-        mem[0x1000 + i] = i
-    t = Tape()
-    t.save("PROG", 0x1000, 0x1064, mem)
-    assert t.motor is False
-    mem2 = bytearray(65536)
-    t2 = Tape()
-    t2.stream = t.stream
-    start, end, n = t2.load(mem2)
-    assert start == 0x1000
-    assert end == 0x1064
-    assert n == 100
-    assert bytes(mem2[0x1000:0x1064]) == bytes(mem[0x1000:0x1064])
+def test_byte_pulses():
+    # $01: marker L M, bit 0 = 1 (M S), seven 0 bits (S M), one 1 bit so far
+    # (odd) -> check bit 0 (S M)
+    p = tape.byte_pulses(0x01)
+    assert p[:2] == [LONG, MEDIUM]
+    assert p[2:4] == [MEDIUM, SHORT]
+    assert p[4:18] == [SHORT, MEDIUM] * 7
+    assert p[18:20] == [SHORT, MEDIUM]
+    assert len(p) == 20
 
 
-def test_header_law():
-    mem = bytearray(65536)
-    mem[0xC000] = 0xAA
-    t = Tape()
-    t.save("X", 0xC000, 0xC001, mem)
-    hdr = t.stream[1:1 + HEADER_LEN]
-    assert hdr[0] == 0x01
-    assert hdr[1] == ord("X")
-    assert hdr[17] == 0x00 and hdr[18] == 0xC0
+def test_check_bit_makes_ones_odd():
+    for b in range(256):
+        p = tape.byte_pulses(b)
+        ones = sum(1 for k in range(9) if p[2 + 2 * k] == MEDIUM)
+        assert ones % 2 == 1, "byte $%02X" % b
 
 
-def test_pulse_roundtrip():
-    from tape import decode_pulses, encode_pulses
-    data = bytes(range(256))
-    assert decode_pulses(encode_pulses(data)) == data
+def test_header_layout():
+    h = tape.header(tape.T_PRG_ABS, 0xC000, 0xC123, "GAME")
+    assert len(h) == tape.HEADER_LEN
+    assert h[0] == 3
+    assert h[1:5] == bytes([0x00, 0xC0, 0x23, 0xC1])
+    assert h[5:21] == b"GAME" + b" " * 12
+    assert h[21:] == b" " * (192 - 21)
+
+
+def test_block_both_copies():
+    data = bytes(range(40))
+    blocks = tape.decode_blocks(tape.block_pulses(data, leader=100))
+    assert blocks == [(0x89, data, True), (0x09, data, True)]
+
+
+def test_bad_checksum_seen():
+    p = tape.block_pulses(b"\x10\x20", leader=50)
+    # flip bit 0 of the first data byte in the first copy (both bit pulses);
+    # the check bit is flipped too, so parity still passes: only the
+    # checksum catches it
+    start = 50 + 9 * 20
+    i = start + 2
+    p[i:i + 2] = [MEDIUM, SHORT]
+    j = start + 18
+    p[j:j + 2] = [MEDIUM, SHORT] if p[j] == SHORT else [SHORT, MEDIUM]
+    blocks = tape.decode_blocks(p)
+    assert blocks[0][2] is False and blocks[1][2] is True
+
+
+def test_tap_roundtrip():
+    data = bytes((i * 7 + 3) & 0xFF for i in range(500))
+    pulses = tape.program_pulses("PROG", 0x0801, data)
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "t.tap")
+        tape.write_tap(path, pulses)
+        back = tape.read_tap(path)
+    files = tape.files_on_tape(back)
+    assert len(files) == 1
+    hdr, body = files[0]
+    assert hdr[0] == tape.T_PRG and hdr[1:5] == bytes([0x01, 0x08, 0xF5, 0x09])
+    assert body == data
 
 
 def main():

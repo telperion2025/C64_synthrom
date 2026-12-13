@@ -1,87 +1,178 @@
-"""Datasette (tape) oracle: header law, pulse families, CSAVE/CLOAD round trip.
+"""Datasette model: the documented CBM tape format as pulses, and .TAP files.
 
-Tape format per PRG: 192-byte header block (sync + name + start/end addrs),
-short/long pulse families, motor + write lines via $01. Oracle for
-src/kernal/tape.asm.
+Written from public format descriptions (the C64 Programmer's Reference
+Guide's tape buffer / header layout, and the community TAP format notes).
+It is the oracle side of src/kernal/tape.asm: VICE plays the .TAP files this
+writes to our KERNAL, and this reads back the .TAP files VICE records.
+
+Pulses (one full square-wave cycle each, length in CPU cycles):
+  S short ~384, M medium ~528, L long ~688   (TAP byte = cycles / 8)
+Byte:   new-data marker L M, then 8 data bits LSB first, then a check bit
+        that makes the count of 1s in the 9 bits odd.
+        bit 0 = S M, bit 1 = M S.
+End of data marker: L S (where the next byte's L M would be).
+Block:  leader of S pulses; countdown $89..$81 (first copy) or $09..$01
+        (repeat copy); the data bytes; one checksum byte (XOR of the data);
+        end of data marker. Every block is written twice.
+Header block (192 bytes, the tape buffer at $033C):
+  0 type (1 relocatable program, 3 program at its own address, 4 data file
+  header, 2 data file block, 5 end-of-tape), 1-2 start, 3-4 end (exclusive),
+  5-20 file name padded with spaces, rest spaces.
 """
 
-SHORT = 0
-LONG = 1
-
+SHORT, MEDIUM, LONG = 384, 528, 688
 HEADER_LEN = 192
 TAPE_BUFFER = 0x033C
-MOTOR_BIT = 0x20
-WRITE_BIT = 0x08
+
+T_PRG, T_DATA, T_SEQ_HDR, T_PRG_ABS, T_EOT = 1, 2, 4, 3, 5
 
 
-class Tape:
-    def __init__(self):
-        self.stream = bytearray()
-        self.motor = False
+def byte_pulses(b):
+    p = [LONG, MEDIUM]
+    ones = 0
+    for i in range(8):
+        if (b >> i) & 1:
+            p += [MEDIUM, SHORT]
+            ones += 1
+        else:
+            p += [SHORT, MEDIUM]
+    if ones % 2 == 0:                       # check bit: odd count of 1s
+        p += [MEDIUM, SHORT]
+    else:
+        p += [SHORT, MEDIUM]
+    return p
 
-    def _byte(self, b):
-        self.stream.append(b)
 
-    def save(self, name, start, end, mem):
-        self.motor = True
-        header = bytearray(HEADER_LEN)
-        nb = name.encode("ascii")[:16]
-        header[0] = 0x01
-        header[1:1 + len(nb)] = nb
-        header[17] = start & 0xFF
-        header[18] = start >> 8
-        header[19] = end & 0xFF
-        header[20] = end >> 8
-        self._byte(0x89)
-        for b in header:
-            self._byte(b)
-        data = bytes(mem[start:end])
-        self._byte(0x89)
+def block_pulses(data, leader, repeat_leader=79, trailer=78):
+    """Both copies of one block, leader first."""
+    out = []
+    for copy, lead in ((0x80, leader), (0x00, repeat_leader)):
+        out += [SHORT] * lead
+        for n in range(9, 0, -1):
+            out += byte_pulses(copy | n)
+        chk = 0
         for b in data:
-            self._byte(b)
-        self.motor = False
-        return bytes(self.stream)
-
-    def load(self, mem):
-        raw = self.stream
-        pos = 0
-        while pos < len(raw) and raw[pos] != 0x89:
-            pos += 1
-        pos += 1
-        header = raw[pos:pos + HEADER_LEN]
-        pos += HEADER_LEN
-        if len(header) < HEADER_LEN:
-            raise ValueError("short header")
-        start = header[17] | (header[18] << 8)
-        end = header[19] | (header[20] << 8)
-        while pos < len(raw) and raw[pos] != 0x89:
-            pos += 1
-        pos += 1
-        data = raw[pos:]
-        for i, b in enumerate(data):
-            if start + i < len(mem):
-                mem[start + i] = _decode(b)
-        return start, end, len(data)
+            out += byte_pulses(b)
+            chk ^= b
+        out += byte_pulses(chk)
+        out += [LONG, SHORT]
+    out += [SHORT] * trailer
+    return out
 
 
-def _decode(b):
-    return b
+def header(kind, start, end, name):
+    h = bytearray(b" " * HEADER_LEN)
+    h[0] = kind
+    h[1], h[2], h[3], h[4] = start & 0xFF, start >> 8, end & 0xFF, end >> 8
+    nb = name.encode("ascii") if isinstance(name, str) else bytes(name)
+    h[5:5 + len(nb[:16])] = nb[:16]
+    return bytes(h)
 
 
-def encode_pulses(data):
-    pulses = []
-    for b in data:
-        for i in range(8):
-            pulses.append(LONG if (b >> i) & 1 else SHORT)
+def program_pulses(name, start, data, kind=T_PRG):
+    """A whole program file: header block, then the data block."""
+    return (block_pulses(header(kind, start, start + len(data), name), leader=0x6A00) +
+            block_pulses(bytes(data), leader=0x1500))
+
+
+def write_tap(path, pulses):
+    """TAP version 1: one byte per pulse (cycles / 8); 0 + 24-bit for long."""
+    body = bytearray()
+    for c in pulses:
+        v = (c + 4) // 8
+        if 0 < v < 256:
+            body.append(v)
+        else:
+            body += bytes([0, c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF])
+    with open(path, "wb") as f:
+        f.write(b"C64-TAPE-RAW" + bytes([1, 0, 0, 0]) + len(body).to_bytes(4, "little") + body)
+
+
+def read_tap(path):
+    raw = open(path, "rb").read()
+    assert raw[:12] in (b"C64-TAPE-RAW", b"C16-TAPE-RAW"), "not a TAP file"
+    ver = raw[12]
+    n = int.from_bytes(raw[16:20], "little")
+    body = raw[20:20 + n]
+    pulses, i = [], 0
+    while i < len(body):
+        v = body[i]
+        if v:
+            pulses.append(v * 8)
+            i += 1
+        elif ver == 0:
+            pulses.append(256 * 8)
+            i += 1
+        else:
+            pulses.append(int.from_bytes(body[i + 1:i + 4], "little"))
+            i += 4
     return pulses
 
 
-def decode_pulses(pulses):
-    out = bytearray()
-    for i in range(0, len(pulses) - 7, 8):
-        b = 0
-        for j in range(8):
-            if pulses[i + j] == LONG:
-                b |= 1 << j
-        out.append(b)
-    return bytes(out)
+def classify(c):
+    if c < (SHORT + MEDIUM) // 2:
+        return "S"
+    if c < (MEDIUM + LONG) // 2:
+        return "M"
+    if c < 1200:
+        return "L"
+    return "-"                              # silence / gap
+
+
+def decode_blocks(pulses):
+    """Every block copy found: list of (countdown first byte, data bytes
+    without the checksum, checksum ok)."""
+    s = "".join(classify(c) for c in pulses)
+    blocks = []
+    i = 0
+    while True:
+        i = s.find("SSSSSSSSLM", i)
+        if i < 0:
+            return blocks
+        i += 8
+        got = []
+        while s.startswith("LM", i):
+            bits = s[i + 2:i + 20]
+            if len(bits) < 18:
+                break
+            b, ones, ok = 0, 0, True
+            for k in range(9):
+                pair = bits[2 * k:2 * k + 2]
+                if pair == "MS":
+                    if k < 8:
+                        b |= 1 << k
+                    ones += 1
+                elif pair != "SM":
+                    ok = False
+            if not ok or ones % 2 == 0:
+                break
+            got.append(b)
+            i += 20
+        ended = s.startswith("LS", i)
+        if len(got) >= 10 and ended and got[0] in (0x89, 0x09):
+            cd = got[:9]
+            if cd == [got[0] - k for k in range(9)]:
+                data, chk = got[9:-1], got[-1]
+                x = 0
+                for b in data:
+                    x ^= b
+                blocks.append((got[0], bytes(data), x == chk))
+        i += 2
+
+
+def files_on_tape(pulses):
+    """[(header bytes, data bytes or None)] from first copies (repeat copy
+    when the first is bad)."""
+    blocks = decode_blocks(pulses)
+    out, k = [], 0
+    while k < len(blocks):
+        cd, data, ok = blocks[k]
+        if cd == 0x09 and k and blocks[k - 1][0] == 0x89 and blocks[k - 1][2]:
+            k += 1
+            continue
+        if len(data) == HEADER_LEN and data[0] in (T_PRG, T_PRG_ABS, T_SEQ_HDR, T_EOT):
+            out.append([data, None])
+        elif out and out[-1][1] is None:
+            out[-1][1] = data
+        k += 1
+    return [tuple(f) for f in out]

@@ -1,198 +1,830 @@
-; Clean-room datasette layer (M4). Motor/write lines via $01, tape buffer $033C.
-; Mirrors tools/tape.py (logical byte stream; pulse timing is the VIA/CIA layer).
+; Clean-room datasette driver (M4). Written from the documented tape format
+; (format notes in tools/tape.py; tape buffer and $01 port lines per the PRG).
+;
+;   $01 bit 3  write line (out)     bit 4  sense (in, 0 = a button is down)
+;   $01 bit 5  motor (out, 0 = on)  read line -> CIA 1 FLAG (ICR bit 4)
+;
+; A pulse is one full square-wave cycle: short ~384, medium ~528, long ~688
+; cycles. Byte = L M, 8 bits LSB first (0 = S M, 1 = M S), then a check bit
+; that makes the count of 1s odd. End of data = L S. A block is a leader of
+; shorts, countdown $89..$81 (first copy) or $09..$01 (repeat copy), the
+; data, an XOR checksum, the end-of-data marker; every block goes twice.
+;
+; Interrupts are off during tape I/O. CIA 1 timer B times the pulses; timer
+; A (the jiffy timer) keeps running and the ticks it makes are counted and
+; given to the jiffy clock afterwards. The screen is blanked so the VIC does
+; not steal cycles in the middle of a measurement.
 
 TAPE_BUF = $033C
-MOTOR_BIT = $20
-WRITE_BIT = $08
-READ_BIT  = $10
-SHORT = 0
-LONG  = 1
+TAPE_END = $03FC        ; TAPE_BUF + 192
+T_RUN    = $AC          ; $AC/$AD running data pointer
+T_BEG    = $B0          ; $B0/$B1 block start
+T_END    = $9E          ; $9E/$9F block end (exclusive)
+T_BYTE   = $BF          ; byte being shifted in or out
+T_CHK    = $9B          ; checksum
+T_CD     = $9C          ; countdown: which copy to read / next to write
+T_CNT    = $A5          ; bit or pulse counter
+T_ONES   = $A4          ; count of 1 bits (check bit)
+T_LEAD   = $A3          ; leader length, low
+T_LEADH  = $A6          ; leader length, high
+T_TICK   = $96          ; jiffy ticks seen while interrupts were off
+T_TICKH  = $BE
+T_MODE   = $92          ; 0 store, 1 compare (VERIFY)
+T_ERR    = $97          ; errors in the copy just read (ST bits; bit 0 = verify mismatch)
+T_XTRA   = $02A3        ; bytes read beyond the block end
+T_LOCK   = $C0          ; motor interlock: set by a tape operation until the buttons are let go
 
+; elapsed-cycle thresholds between short/medium and medium/long, as the
+; timer B count after a restart from $FFFF (count >= C means shorter)
+C_SM_LO  = $48          ; $10000 - 440
+C_SM_HI  = $FE
+C_ML_LO  = $A8          ; $10000 - 600
+C_ML_HI  = $FD
+
+; --- port lines ----------------------------------------------------------
 tape_motor_on:
     lda $01
-    ora #MOTOR_BIT
+    and #$DF
     sta $01
     rts
 
 tape_motor_off:
     lda $01
-    and #<~MOTOR_BIT & $FF
+    ora #$20
     sta $01
     rts
 
-tape_write_on:
+; IRQ: the motor runs while a datasette button is down (so REWIND and
+; FAST FORWARD work at READY), but not again after a tape operation
+; until the buttons have been let go
+tape_irq_motor:
     lda $01
-    ora #WRITE_BIT
-    sta $01
-    rts
-
-tape_write_off:
-    lda $01
-    and #<~WRITE_BIT & $FF
-    sta $01
-    rts
-
-tape_save_header:
-    jsr tape_motor_on
-    jsr tape_write_on
-    lda #$89
-    sta TAPE_BUF
-    ldy #1
-tsh_loop:
-    cpy #192
-    bcs tsh_done
+    and #$10
+    beq tim_down
     lda #0
-    sta TAPE_BUF,y
-    iny
-    bne tsh_loop
-tsh_done:
-    lda TAPE_BUF+17
-    sta TAPE_BUF+17
-    jsr tape_write_off
+    sta T_LOCK
+    jmp tape_motor_off
+tim_down:
+    lda T_LOCK
+    bne tim_done
+    jmp tape_motor_on
+tim_done:
+    rts
+
+; --- begin / end of a tape operation --------------------------------------
+t_begin:
+    sei
+    lda #0
+    sta T_TICK
+    sta T_TICKH
+    lda $D011               ; blank the screen
+    and #$EF
+    sta $D011
+    lda #$7F                ; no CIA 1 interrupts; the flags still latch
+    sta $DC0D
+    lda #$FF
+    sta $DC06
+    sta $DC07
+    lda #$11                ; timer B: force load, continuous, start
+    sta $DC0F
+    lda $DC0D
+    jmp tape_motor_on
+
+t_end:
     jsr tape_motor_off
-    rts
-
-tape_write_byte:
-    sta $02
-    ldx #8
-twb_loop:
-    lda $02
-    and #1
-    beq twb_short
-    jsr tape_pulse_long
-    jmp twb_next
-twb_short:
-    jsr tape_pulse_short
-twb_next:
-    lsr $02
-    dex
-    bne twb_loop
-    rts
-
-tape_pulse_short:
+    lda #1
+    sta T_LOCK
     lda $01
-    eor #WRITE_BIT
+    and #$F7                ; write line low
     sta $01
-    ldx #48
-    dex
-    bne *-1
-    lda $01
-    eor #WRITE_BIT
-    sta $01
+    lda #$08                ; stop timer B
+    sta $DC0F
+    lda $DC0D
+    lda #$81                ; timer A interrupt back on
+    sta $DC0D
+    lda $D011
+    ora #$10
+    sta $D011
+te_tick:                    ; the jiffies that went by
+    lda T_TICK
+    ora T_TICKH
+    beq te_done
+    jsr do_udtim
+    lda T_TICK
+    bne te_dec
+    dec T_TICKH
+te_dec:
+    dec T_TICK
+    jmp te_tick
+te_done:
+    cli
     rts
 
-tape_pulse_long:
-    lda $01
-    eor #WRITE_BIT
-    sta $01
-    ldx #96
-    dex
-    bne *-1
-    lda $01
-    eor #WRITE_BIT
-    sta $01
+; C set if the STOP key (alone) is down
+t_stopkey:
+    lda #$7F
+    sta $DC00
+    lda $DC01
+    cmp #$7F
+    clc
+    bne tsk_no
+    sec
+tsk_no:
     rts
 
-tape_read_byte:
-    lda #0
-    sta $02
-    ldx #8
-trb_loop:
-    jsr tape_read_pulse
-    lsr a
-    ror $02
-    dex
-    bne trb_loop
-    lda $02
-    rts
-
+; --- one pulse in: A = 0 short, 1 medium, 2 long, 3 no edge for 65 ms -----
 tape_read_pulse:
-    lda #LONG
-    sta $02
-    lda #0
-    sta $03
 trp_wait:
-    lda $01
-    and #READ_BIT
+    lda $DC0D
     beq trp_wait
-    ldx #0
-trp_measure:
-    inx
-    bne trp_measure
-trp_wait2:
-    lda $01
-    and #READ_BIT
-    bne trp_wait2
-    lda $02
+    lsr a                   ; timer A: a jiffy went by
+    bcc trp_nt
+    inc T_TICK
+    bne trp_nt
+    inc T_TICKH
+trp_nt:
+    lsr a                   ; timer B ran out: a gap
+    bcs trp_gap
+    and #$04                ; FLAG: an edge from the read line
+    beq trp_wait
+    ldx #$08                ; freeze timer B, read it, restart it
+    stx $DC0F
+    ldx $DC07
+    lda $DC06
+    ldy #$11
+    sty $DC0F
+    tay
+    cmp #C_SM_LO
+    txa
+    sbc #C_SM_HI
+    bcs trp_s
+    tya
+    cmp #C_ML_LO
+    txa
+    sbc #C_ML_HI
+    bcs trp_m
+    lda #2
     rts
+trp_s:
+    lda #0
+    rts
+trp_m:
+    lda #1
+    rts
+trp_gap:
+    lda #3
+    rts
+
+; --- one pulse out: X = 0 short, 1 medium, 2 long -------------------------
+; timer B runs continuously; its latch holds the half period of the pulse
+; being written, and each underflow toggles the write line
+t_half_lo:
+    .byte 191, 7, 87        ; half periods - 1: 191, 263, 343
+t_half_hi:
+    .byte 0, 1, 1
+
+t_put:
+    lda t_half_lo,x
+    sta $DC06
+    lda t_half_hi,x
+    sta $DC07
+    jsr t_half
+t_half:
+    lda $DC0D
+    lsr a
+    bcc th_nt
+    inc T_TICK
+    bne th_nt
+    inc T_TICKH
+th_nt:
+    lsr a
+    bcc t_half
+    lda $01
+    eor #$08
+    sta $01
+    rts
+
+; --- one byte out (A): marker, 8 bits, check bit ---------------------------
+tape_write_byte:
+    sta T_BYTE
+    ldx #2
+    jsr t_put
+    ldx #1
+    jsr t_put
+    lda #8
+    sta T_CNT
+    lda #1
+    sta T_ONES
+twb_bit:
+    lsr T_BYTE
+    lda #0
+    rol a
+    jsr t_wbit
+    dec T_CNT
+    bne twb_bit
+    lda T_ONES              ; 1 when the count of 1s so far is even
+    and #1
+t_wbit:
+    beq twbit_0
+    inc T_ONES
+    ldx #1
+    jsr t_put
+    ldx #0
+    jmp t_put
+twbit_0:
+    ldx #0
+    jsr t_put
+    ldx #1
+    jmp t_put
+
+; T_LEAD/T_LEADH short pulses
+t_wlead:
+    ldx #0
+    jsr t_put
+    lda T_LEAD
+    bne twl_dec
+    dec T_LEADH
+twl_dec:
+    dec T_LEAD
+    lda T_LEAD
+    ora T_LEADH
+    bne t_wlead
+    rts
+
+; --- one block out, both copies: T_BEG..T_END, first leader T_LEAD --------
+; C set if STOP was pressed
+t_wblock:
+    lda #$89
+    sta T_CD
+twk_copy:
+    jsr t_wlead
+twk_cd:
+    lda T_CD
+    jsr tape_write_byte
+    dec T_CD
+    lda T_CD
+    and #$0F
+    bne twk_cd
+    lda #0
+    sta T_CHK
+    lda T_BEG
+    sta T_RUN
+    lda T_BEG+1
+    sta T_RUN+1
+twk_data:
+    lda T_RUN
+    cmp T_END
+    lda T_RUN+1
+    sbc T_END+1
+    bcs twk_sum
+    jsr t_stopkey
+    bcs twk_stop
+    ldy #0
+    lda (T_RUN),y
+    eor T_CHK
+    sta T_CHK
+    lda (T_RUN),y
+    jsr tape_write_byte
+    inc T_RUN
+    bne twk_data
+    inc T_RUN+1
+    jmp twk_data
+twk_sum:
+    lda T_CHK
+    jsr tape_write_byte
+    ldx #2                  ; end of data: L S
+    jsr t_put
+    ldx #0
+    jsr t_put
+    lda #0
+    sta T_LEADH
+    lda T_CD                ; $80 after the first copy, $00 after the repeat
+    beq twk_trail
+    lda #$09
+    sta T_CD
+    lda #79
+    sta T_LEAD
+    jmp twk_copy
+twk_trail:
+    lda #78
+    sta T_LEAD
+    jsr t_wlead
+    clc
+twk_stop:
+    rts
+
+; --- one byte in, after its L pulse --------------------------------------
+; C clear: A = byte. C set: A = $FF end-of-data marker, $FE bad pulses
+t_rbyte:
+    jsr tape_read_pulse
+    cmp #1
+    beq trb_data
+    cmp #0
+    bne trb_bad
+    lda #$FF
+    sec
+    rts
+trb_data:
+    lda #9
+    sta T_CNT
+    lda #0
+    sta T_ONES
+trb_bit:                    ; a pair: S M = 0, M S = 1
+    jsr tape_read_pulse
+    asl a
+    asl a
+    pha
+    jsr tape_read_pulse
+    tsx
+    ora $0101,x             ; first * 4 + second
+    tay
+    pla
+    cpy #1
+    beq trb_0
+    cpy #4
+    bne trb_bad
+    inc T_ONES
+    sec
+    .byte $24               ; BIT zp: skip the CLC
+trb_0:
+    clc
+    dec T_CNT
+    beq trb_check           ; the 9th is the check bit: not stored
+    ror T_BYTE
+    jmp trb_bit
+trb_check:
+    lda T_ONES
+    lsr a
+    bcc trb_bad             ; even count of 1s
+    lda T_BYTE
+    clc
+    rts
+trb_bad:
+    lda #$FE
+    sec
+    rts
+
+; --- one block copy in --------------------------------------------------
+; Into T_BEG..T_END (T_MODE 0) or compared with it (T_MODE 1).
+; T_CD: $89 = only a first copy, $09 = only a repeat copy.
+; C set: STOP. Else T_ERR = 0 or ST bits: $04 short block, $08 long block,
+; $10 bad pulses, $20 checksum; bit 0 = VERIFY found a difference.
+t_rblock:
+trk_sync:
+    lda #0
+    sta T_CNT               ; short pulses in a row
+trk_s:
+    jsr t_stopkey
+    bcs trk_ret
+    jsr tape_read_pulse
+    cmp #0
+    bne trk_ns
+    inc T_CNT
+    bne trk_s
+    dec T_CNT
+    bne trk_s
+trk_ns:
+    cmp #2                  ; a long pulse after a leader: a byte starts
+    bne trk_sync
+    lda T_CNT
+    cmp #16
+    bcc trk_sync
+    jsr t_rbyte
+    bcs trk_sync
+    cmp T_CD                ; the copy we want?
+    bne trk_sync
+    sta T_CHK               ; countdown byte expected next, + 1
+trk_cd:
+    jsr tape_read_pulse
+    cmp #2
+    bne trk_sync
+    jsr t_rbyte
+    bcs trk_sync
+    clc
+    adc #1
+    cmp T_CHK
+    bne trk_sync
+    dec T_CHK
+    lda T_CHK
+    and #$0F
+    cmp #1
+    bne trk_cd
+    lda #0
+    sta T_CHK
+    sta T_ERR
+    sta T_XTRA
+    lda T_BEG
+    sta T_RUN
+    lda T_BEG+1
+    sta T_RUN+1
+trk_data:
+    jsr tape_read_pulse
+    cmp #2
+    bne trk_bad
+    jsr t_rbyte
+    bcc trk_byte
+    cmp #$FF
+    beq trk_eod
+trk_bad:
+    lda T_ERR
+    ora #$10
+    sta T_ERR
+    clc
+trk_ret:
+    rts
+trk_byte:
+    eor T_CHK
+    sta T_CHK
+    lda T_RUN
+    cmp T_END
+    lda T_RUN+1
+    sbc T_END+1
+    bcs trk_over
+    ldy #0
+    lda T_BYTE
+    ldx T_MODE
+    bne trk_cmp
+    sta (T_RUN),y
+    jmp trk_adv
+trk_cmp:
+    cmp (T_RUN),y
+    beq trk_adv
+    lda T_ERR
+    ora #$01
+    sta T_ERR
+trk_adv:
+    inc T_RUN
+    bne trk_data
+    inc T_RUN+1
+    jmp trk_data
+trk_over:
+    inc T_XTRA
+    bne trk_data
+    dec T_XTRA
+    jmp trk_data
+trk_eod:                    ; data + checksum XOR to zero
+    lda T_CHK
+    beq trk_sum_ok
+    lda T_ERR
+    ora #$20
+    sta T_ERR
+trk_sum_ok:
+    lda T_XTRA              ; exactly one byte past the end: the checksum
+    cmp #1
+    beq trk_len_ok
+    lda #$04
+    bcc trk_len
+    lda #$08
+trk_len:
+    ora T_ERR
+    sta T_ERR
+trk_len_ok:
+    clc
+    rts
+
+; read a block, first copy, else its repeat. C set: STOP. T_ERR as above.
+t_rboth:
+    lda #$89
+    sta T_CD
+    jsr t_rblock
+    bcs trb2_ret
+    lda T_ERR
+    and #$3C
+    beq trb2_ret
+    lda #$09
+    sta T_CD
+    jsr t_rblock
+trb2_ret:
+    rts
+
+; --- messages (only when MSGFLG bit 7 is set: direct mode) ---------------
+t_msgs:
+m_play = 0
+    .byte $0D
+    .text "PRESS PLAY ON TAPE"
+    .byte 0
+m_rec = 20
+    .byte $0D
+    .text "PRESS RECORD & PLAY ON TAPE"
+    .byte 0
+m_ok = 49
+    .byte $0D
+    .text "OK"
+    .byte 0
+m_search = 53
+    .byte $0D
+    .text "SEARCHING "
+    .byte 0
+m_for = 65
+    .text "FOR "
+    .byte 0
+m_found = 70
+    .byte $0D
+    .text "FOUND "
+    .byte 0
+m_load = 78
+    .byte $0D
+    .text "LOADING"
+    .byte 0
+m_verify = 87
+    .byte $0D
+    .text "VERIFYING"
+    .byte 0
+m_save = 98
+    .byte $0D
+    .text "SAVING "
+    .byte 0
+
+t_msg:                      ; X = offset in t_msgs
+    bit MSGFLG
+    bpl tmsg_done
+tmsg_loop:
+    lda t_msgs,x
+    beq tmsg_done
+    txa
+    pha
+    lda t_msgs,x
+    jsr scr_chrout
+    pla
+    tax
+    inx
+    bne tmsg_loop
+tmsg_done:
+    rts
+
+t_name:                     ; the file name from SETNAM
+    bit MSGFLG
+    bpl tname_done
+    ldy #0
+tname_loop:
+    cpy FNLEN
+    beq tname_done
+    tya
+    pha
+    lda (FNADR),y
+    jsr scr_chrout
+    pla
+    tay
+    iny
+    bne tname_loop
+tname_done:
+    rts
+
+t_hname:                    ; the 16-character name in the tape buffer
+    bit MSGFLG
+    bpl thn_done
+    ldy #0
+thn_loop:
+    tya
+    pha
+    lda TAPE_BUF+5,y
+    jsr scr_chrout
+    pla
+    tay
+    iny
+    cpy #16
+    bne thn_loop
+thn_done:
+    rts
+
+; wait for a datasette button; X = prompt. C set if STOP was pressed.
+t_button:
+    lda $01
+    and #$10
+    beq tbt_ok
+    jsr t_msg
+tbt_wait:
+    jsr $FFE1               ; STOP (vectored): Z set when pressed
+    beq tbt_stop
+    lda $01
+    and #$10
+    bne tbt_wait
+    ldx #m_ok
+    jsr t_msg
+tbt_ok:
+    clc
+    rts
+tbt_stop:
+    sec
+    rts
+
+; Z set when the header name starts with the FNLEN characters of SETNAM
+t_match:
+    ldy #0
+tm_loop:
+    cpy FNLEN
+    beq tm_yes
+    lda (FNADR),y
+    cmp TAPE_BUF+5,y
+    bne tm_no
+    iny
+    bne tm_loop
+tm_yes:
+    lda #0
+tm_no:
+    rts
+
+; --- LOAD / VERIFY from tape (do_load with FA = 1) --------------------------
+tape_load:
+    ldx #m_play
+    jsr t_button
+    bcc tl_go
+    jmp t_break
+tl_go:
+    ldx #m_search
+    jsr t_msg
+    lda FNLEN
+    beq tl_any
+    ldx #m_for
+    jsr t_msg
+    jsr t_name
+tl_any:
+    jsr t_begin
+tl_find:                    ; next header into the tape buffer
+    lda #<TAPE_BUF
+    sta T_BEG
+    lda #>TAPE_BUF
+    sta T_BEG+1
+    lda #<TAPE_END
+    sta T_END
+    lda #>TAPE_END
+    sta T_END+1
+    lda #0
+    sta T_MODE
+    jsr t_rboth
+    bcc tl_hdr
+    jmp tl_stop
+tl_hdr:
+    lda T_ERR
+    bne tl_find
+    lda TAPE_BUF
+    cmp #5
+    bne tl_not_eot
+    jmp tl_eot
+tl_not_eot:
+    cmp #1
+    beq tl_prg
+    cmp #3
+    bne tl_find             ; data file headers: not for LOAD
+tl_prg:
+    ldx #m_found
+    jsr t_msg
+    jsr t_hname
+    jsr t_match
+    bne tl_find
+    lda TAPE_BUF+1          ; where it goes
+    sta T_BEG
+    lda TAPE_BUF+2
+    sta T_BEG+1
+    lda TAPE_BUF
+    cmp #3                  ; type 3: always at its own address
+    beq tl_abs
+    lda SA
+    bne tl_abs
+    lda MEMUSS
+    sta T_BEG
+    lda MEMUSS+1
+    sta T_BEG+1
+tl_abs:
+    lda TAPE_BUF+3          ; end = start + (header end - header start)
+    sec
+    sbc TAPE_BUF+1
+    tax
+    lda TAPE_BUF+4
+    sbc TAPE_BUF+2
+    tay
+    txa
+    clc
+    adc T_BEG
+    sta T_END
+    tya
+    adc T_BEG+1
+    sta T_END+1
+    ldx #m_load
+    lda VERCK
+    sta T_MODE
+    beq tl_msg
+    ldx #m_verify
+tl_msg:
+    jsr t_msg
+    jsr t_rboth
+    bcs tl_stop
+    lda T_ERR
+    and #$3C
+    beq tl_clean
+    ora #$10                ; both copies bad
+    .byte $2C               ; BIT abs: skip the next two bytes
+tl_clean:
+    lda #0
+    tax
+    lda T_ERR
+    lsr a                   ; verify difference -> C
+    txa
+    bcc tl_st
+    ora #$10
+tl_st:
+    ora STATUS
+    sta STATUS
+    jsr t_end
+    ldx T_END
+    ldy T_END+1
+    stx EAL
+    sty EAL+1
+    clc
+    rts
+tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
+    jsr t_end
+    jmp err_not_present
+tl_stop:
+    jsr t_end
+t_break:
+    lda #0                  ; error 0: stopped by the STOP key
+    sec
+    rts
+
+; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
+; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape
+; header follows when SA bit 1 is set
+t_mkhdr:                    ; A = type
+    sta TAPE_BUF
+    lda STAL
+    sta TAPE_BUF+1
+    lda STAL+1
+    sta TAPE_BUF+2
+    lda EAL
+    sta TAPE_BUF+3
+    lda EAL+1
+    sta TAPE_BUF+4
+    ldy #0
+tmh_loop:
+    lda #$20
+    cpy FNLEN
+    bcs tmh_put
+    lda (FNADR),y
+tmh_put:
+    sta TAPE_BUF+5,y
+    iny
+    cpy #187
+    bne tmh_loop
+    rts
+
+t_whdr:
+    lda #<TAPE_BUF
+    sta T_BEG
+    lda #>TAPE_BUF
+    sta T_BEG+1
+    lda #<TAPE_END
+    sta T_END
+    lda #>TAPE_END
+    sta T_END+1
+    lda #$00
+    sta T_LEAD
+    lda #$6A
+    sta T_LEADH
+    jmp t_wblock
 
 tape_save:
-    jsr tape_motor_on
-    jsr tape_write_on
-    lda #$89
-    jsr tape_write_byte
-    ldy #0
-tsv_hdr:
-    lda TAPE_BUF,y
-    jsr tape_write_byte
-    iny
-    cpy #192
-    bne tsv_hdr
-    lda #$89
-    jsr tape_write_byte
-    ldy #0
-tsv_data:
-    lda ($FB),y
-    jsr tape_write_byte
-    inc $FB
-    bne tsv_data
-    inc $FC
-    lda $FC
-    cmp $6E
-    bne tsv_data
-    jsr tape_write_off
-    jsr tape_motor_off
+    ldx #m_rec
+    jsr t_button
+    bcc ts_go
+    jmp t_break
+ts_go:
+    ldx #m_save
+    jsr t_msg
+    jsr t_name
+    lda SA
+    and #1
+    asl a
+    ora #1
+    jsr t_mkhdr
+    jsr t_begin
+    jsr t_whdr
+    bcs ts_stop
+    lda STAL
+    sta T_BEG
+    lda STAL+1
+    sta T_BEG+1
+    lda EAL
+    sta T_END
+    lda EAL+1
+    sta T_END+1
+    lda #$00
+    sta T_LEAD
+    lda #$15
+    sta T_LEADH
+    jsr t_wblock
+    bcs ts_stop
+    lda SA
+    and #2
+    beq ts_done
+    lda #5
+    jsr t_mkhdr
+    jsr t_whdr
+    bcs ts_stop
+ts_done:
+    jsr t_end
+    clc
     rts
-
-tape_load:
-    jsr tape_motor_on
-    ldy #0
-tld_hdr:
-    jsr tape_read_byte
-    sta TAPE_BUF,y
-    iny
-    cpy #192
-    bne tld_hdr
-    lda TAPE_BUF+17
-    sta $FB
-    lda TAPE_BUF+18
-    sta $FC
-tld_data:
-    jsr tape_read_byte
-    ldy #0
-    sta ($FB),y
-    inc $FB
-    bne tld_data
-    inc $FC
-    lda $FC
-    cmp $6E
-    bne tld_data
-    jsr tape_motor_off
-    rts
-
-tape_load_header:
-    jsr tape_motor_on
-    ldy #0
-tlh_loop:
-    cpy #192
-    bcs tlh_done
-    lda TAPE_BUF,y
-    iny
-    bne tlh_loop
-tlh_done:
-    jsr tape_motor_off
-    lda TAPE_BUF+17
-    sta $FB
-    lda TAPE_BUF+18
-    sta $FC
-    rts
+ts_stop:
+    jsr t_end
+    jmp t_break

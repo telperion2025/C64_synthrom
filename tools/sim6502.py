@@ -40,9 +40,24 @@ class CPU:
         self.pc = 0
         self.c = self.z = self.n = self.v = 0
         self.halted = False
+        self.steps = 0
+
+    # A minimal VIC-II raster counter so code that waits on $D011/$D012
+    # (the KERNAL's PAL/NTSC check) terminates: PAL, 312 lines, about 20
+    # instructions a line. Everything else is plain RAM.
+    RASTER_LINES = 312
+    STEPS_PER_LINE = 20
+
+    def raster(self):
+        return (self.steps // self.STEPS_PER_LINE) % self.RASTER_LINES
 
     def rd(self, a):
-        return self.mem[a & 0xFFFF]
+        a &= 0xFFFF
+        if a == 0xD012:
+            return self.raster() & 0xFF
+        if a == 0xD011:
+            return (self.mem[a] & 0x7F) | ((self.raster() >> 8) << 7)
+        return self.mem[a]
 
     def wr(self, a, v):
         self.mem[a & 0xFFFF] = v & 0xFF
@@ -327,6 +342,7 @@ class CPU:
     def run(self, max_steps):
         for _ in range(max_steps):
             self.step()
+            self.steps += 1
 
 
 def boot(kernal_path, basic_path, max_steps=200000):
