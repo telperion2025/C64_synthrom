@@ -75,6 +75,46 @@ def program_pulses(name, start, data, kind=T_PRG):
             block_pulses(bytes(data), leader=0x1500))
 
 
+def data_file_pulses(name, data, eot=False):
+    """A data file as OPEN 1,1,1 writes it: a type-4 header, then 192-byte
+    blocks of type 2 + 191 data bytes; a 0 byte follows the last data byte
+    (in a block of its own when the data fills the last one exactly)."""
+    p = block_pulses(header(T_SEQ_HDR, 0, 0, name), leader=0x6A00)
+    body = bytes(data) + b"\x00"
+    for i in range(0, len(body), 191):
+        chunk = body[i:i + 191]
+        p += block_pulses(bytes([T_DATA]) + chunk + b" " * (191 - len(chunk)), leader=0x1500)
+    if eot:
+        p += block_pulses(header(T_EOT, 0, 0, ""), leader=0x6A00)
+    return p
+
+
+def data_file_bytes(blocks):
+    """The data of a file from its type-2 blocks, up to the 0 terminator."""
+    out = bytearray()
+    for b in blocks:
+        assert b[0] == T_DATA and len(b) == HEADER_LEN, "not a data block"
+        body = b[1:]
+        if 0 in body:
+            return bytes(out + body[:body.index(0)])
+        out += body
+    raise ValueError("no terminator")
+
+
+def worn(pulses, speed=1.0, flutter=0.0, period=2000, jitter=0, seed=1):
+    """A tape as preservation copies come: played at another speed (each
+    pulse scaled by 1/speed), with flutter (a slow +-fraction wave over
+    period pulses) and random jitter (+-cycles on each pulse)."""
+    import math
+    import random
+    rng = random.Random(seed)
+    out = []
+    for i, c in enumerate(pulses):
+        k = (1 + flutter * math.sin(2 * math.pi * i / period)) / speed
+        out.append(max(8, int(round(c * k + rng.uniform(-jitter, jitter)))))
+    return out
+
+
 def write_tap(path, pulses):
     """TAP version 1: one byte per pulse (cycles / 8); 0 + 24-bit for long."""
     body = bytearray()

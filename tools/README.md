@@ -15,17 +15,25 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   Tape cases (`case_tape_*`) attach .TAP images written by `tools/tape.py`
   (the documented pulse format) with tape traps off (`+virtualdev1`), press
   the datasette keys with the monitor's `tapectrl`, and decode what VICE
-  records on SAVE. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
+  records on SAVE. `case_basic_save_load` types SAVE/LOAD/VERIFY into BASIC and
+  presses the datasette keys at the prompt (pressed earlier, the motor
+  interlock would run the tape on while the line is typed). `case_tape_worn`
+  plays a tape fast and slow with flutter and jitter (`tape.worn`).
+  `SYNTH_ORACLE_ROMS=<dir with the stock ROMs>` lets `case_tape_stock_recorded`
+  have the stock ROM record a program and a data file in a second VICE for
+  ours to read; without it that case prints SKIP. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
   connected to a TCP socket the harness listens on (the far end of the line).
   `SYNTH_STOCK_ROMS=<VICE data/C64>` runs the cases on the stock ROMs instead,
   to check that a case asks only for real behaviour (local oracle, never
-  committed). All tape cases pass there; RS-232 too, apart from two noted
+  committed). All tape cases pass there except `case_tape_worn`
+  (the stock ROM loads 0.88x..1.06x speed; that case asks for 0.85x..1.15x); RS-232 too, apart from two noted
   stock quirks (OPEN returns carry set; the first received byte arrives one
   bit early).
 - `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
 - `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
 - `petscii.py` — screen-RAM → text grid + hashing helpers.
-- `tape.py` — the CBM tape format as pulses: .TAP writer/reader and block decoder.
+- `tape.py` — the CBM tape format as pulses: .TAP writer/reader, block decoder,
+  data files, and `worn()` for speed drift, flutter and jitter.
 - `contract_probe.py` — **M0**: breakpoints/watches on the KERNAL jump table and zero-page
   ranges across a corpus, producing a ranked coverage report.
 - `golden_trace.py` — runs one program under oracle ROMs vs synthetic ROMs, hashes

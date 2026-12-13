@@ -15,31 +15,10 @@
 ; given to the jiffy clock afterwards. The screen is blanked so the VIC does
 ; not steal cycles in the middle of a measurement.
 
-TAPE_BUF = $033C
-TAPE_END = $03FC        ; TAPE_BUF + 192
-T_RUN    = $AC          ; $AC/$AD running data pointer
-T_BEG    = $B0          ; $B0/$B1 block start
-T_END    = $9E          ; $9E/$9F block end (exclusive)
-T_BYTE   = $BF          ; byte being shifted in or out
-T_CHK    = $9B          ; checksum
-T_CD     = $9C          ; countdown: which copy to read / next to write
-T_CNT    = $A5          ; bit or pulse counter
-T_ONES   = $A4          ; count of 1 bits (check bit)
-T_LEAD   = $A3          ; leader length, low
-T_LEADH  = $A6          ; leader length, high
-T_TICK   = $96          ; jiffy ticks seen while interrupts were off
-T_TICKH  = $BE
-T_MODE   = $92          ; 0 store, 1 compare (VERIFY)
-T_ERR    = $97          ; errors in the copy just read (ST bits; bit 0 = verify mismatch)
-T_XTRA   = $02A3        ; bytes read beyond the block end
-T_LOCK   = $C0          ; motor interlock: set by a tape operation until the buttons are let go
 
-; elapsed-cycle thresholds between short/medium and medium/long, as the
-; timer B count after a restart from $FFFF (count >= C means shorter)
-C_SM_LO  = $48          ; $10000 - 440
-C_SM_HI  = $FE
-C_ML_LO  = $A8          ; $10000 - 600
-C_ML_HI  = $FD
+; Speed tracking: the short/medium and medium/long thresholds are 1.1875
+; and 1.5625 times the leader's pulse length (the nominal lengths are in
+; the ratio 1 : 1.375 : 1.79), so a tape that plays fast or slow loads.
 
 ; --- port lines ----------------------------------------------------------
 tape_motor_on:
@@ -87,6 +66,14 @@ t_begin:
     sta $DC07
     lda #$11                ; timer B: force load, continuous, start
     sta $DC0F
+    lda #<440               ; nominal thresholds until a leader is seen
+    sta T_SM
+    lda #>440
+    sta T_SM+1
+    lda #<600
+    sta T_ML
+    lda #>600
+    sta T_ML+1
     lda $DC0D
     jmp tape_motor_on
 
@@ -153,16 +140,22 @@ trp_nt:
     lda $DC06
     ldy #$11
     sty $DC0F
-    tay
-    cmp #C_SM_LO
+    eor #$FF                ; cycles since the restart = $FFFF - count
+    sta T_EL
     txa
-    sbc #C_SM_HI
-    bcs trp_s
-    tya
-    cmp #C_ML_LO
-    txa
-    sbc #C_ML_HI
-    bcs trp_m
+    eor #$FF
+    sta T_EL+1
+t_class:                    ; A = class of the pulse in T_EL
+    lda T_EL
+    cmp T_SM
+    lda T_EL+1
+    sbc T_SM+1
+    bcc trp_s
+    lda T_EL
+    cmp T_ML
+    lda T_EL+1
+    sbc T_ML+1
+    bcc trp_m
     lda #2
     rts
 trp_s:
@@ -372,38 +365,102 @@ trb_bad:
 t_rblock:
 trk_sync:
     lda #0
-    sta T_CNT               ; short pulses in a row
+    sta T_CNT               ; leader pulses in a row
 trk_s:
     jsr t_stopkey
-    bcs trk_ret
+    bcc trk_rd
+    rts                     ; STOP: carry set
+trk_rd:
     jsr tape_read_pulse
-    cmp #0
-    bne trk_ns
-    inc T_CNT
-    bne trk_s
+    cmp #3
+    beq trk_sync
+    lda T_CNT
+    beq trk_first
+    lda T_AVG+1             ; a leader pulse is within 1/4 of the average
+    lsr a
+    sta T_TMP+1
+    lda T_AVG
+    ror a
+    lsr T_TMP+1
+    ror a
+    sta T_TMP
+    clc                     ; pulse + 1/4 < average: too short
+    lda T_EL
+    adc T_TMP
+    tax
+    lda T_EL+1
+    adc T_TMP+1
+    cpx T_AVG
+    sbc T_AVG+1
+    bcc trk_jump
+    sec                     ; pulse - 1/4 >= average: too long
+    lda T_EL
+    sbc T_TMP
+    tax
+    lda T_EL+1
+    sbc T_TMP+1
+    bcc trk_avg
+    cpx T_AVG
+    sbc T_AVG+1
+    bcs trk_jump
+trk_avg:                    ; average += (pulse - average) / 8
+    lda T_EL
+    sec
+    sbc T_AVG
+    sta T_TMP
+    lda T_EL+1
+    sbc T_AVG+1
+    ldx #3
+trk_sh:
+    cmp #$80
+    ror a
+    ror T_TMP
+    dex
+    bne trk_sh
+    tax
+    lda T_TMP
+    clc
+    adc T_AVG
+    sta T_AVG
+    txa
+    adc T_AVG+1
+    sta T_AVG+1
+trk_more:
+    inc T_CNT               ; (stays at 255)
+    bne trk_next
     dec T_CNT
-    bne trk_s
-trk_ns:
-    cmp #2                  ; a long pulse after a leader: a byte starts
-    bne trk_sync
+trk_next:
+    jmp trk_s
+trk_first:                  ; the first pulse: the average starts here
+    lda T_EL
+    sta T_AVG
+    lda T_EL+1
+    sta T_AVG+1
+    jmp trk_more
+trk_rs:
+    jmp trk_sync
+trk_jump:                   ; the leader ends: a long pulse starts a byte
     lda T_CNT
     cmp #16
-    bcc trk_sync
+    bcc trk_rs
+    jsr t_calib
+    cmp #2
+    bne trk_rs
     jsr t_rbyte
-    bcs trk_sync
+    bcs trk_rs
     cmp T_CD                ; the copy we want?
-    bne trk_sync
+    bne trk_rs
     sta T_CHK               ; countdown byte expected next, + 1
 trk_cd:
     jsr tape_read_pulse
     cmp #2
-    bne trk_sync
+    bne trk_rs
     jsr t_rbyte
-    bcs trk_sync
+    bcs trk_rs
     clc
     adc #1
     cmp T_CHK
-    bne trk_sync
+    bne trk_rs
     dec T_CHK
     lda T_CHK
     and #$0F
@@ -499,38 +556,29 @@ trb2_ret:
 
 ; --- messages (only when MSGFLG bit 7 is set: direct mode) ---------------
 t_msgs:
-m_play = 0
     .byte $0D
     .text "PRESS PLAY ON TAPE"
     .byte 0
-m_rec = 20
     .byte $0D
     .text "PRESS RECORD & PLAY ON TAPE"
     .byte 0
-m_ok = 49
     .byte $0D
     .text "OK"
     .byte 0
-m_search = 53
     .byte $0D
     .text "SEARCHING "
     .byte 0
-m_for = 65
     .text "FOR "
     .byte 0
-m_found = 70
     .byte $0D
     .text "FOUND "
     .byte 0
-m_load = 78
     .byte $0D
     .text "LOADING"
     .byte 0
-m_verify = 87
     .byte $0D
     .text "VERIFYING"
     .byte 0
-m_save = 98
     .byte $0D
     .text "SAVING "
     .byte 0
@@ -625,22 +673,67 @@ tm_no:
     rts
 
 ; --- LOAD / VERIFY from tape (do_load with FA = 1) --------------------------
-tape_load:
+; --- header search ----------------------------------------------------
+; Prompts for PLAY, then reads headers until one of the wanted kind
+; (T_WANT: 0 program, 4 data file) whose name starts with the SETNAM name.
+; Leaves the tape running (t_begin done). Returns C clear, A = header type
+; (5: the end-of-tape header came first); or C set, A = 0: STOP.
+t_search:
     ldx #m_play
     jsr t_button
-    bcc tl_go
-    jmp t_break
-tl_go:
+    bcc tsr_go
+    lda #0
+    rts
+tsr_go:
     ldx #m_search
     jsr t_msg
     lda FNLEN
-    beq tl_any
+    beq tsr_any
     ldx #m_for
     jsr t_msg
     jsr t_name
-tl_any:
+tsr_any:
     jsr t_begin
-tl_find:                    ; next header into the tape buffer
+tsr_find:
+    jsr t_bufptr
+    lda #0
+    sta T_MODE
+    jsr t_rboth
+    bcs tsr_stop
+    lda T_ERR
+    bne tsr_find
+    lda TAPE_BUF
+    cmp #5
+    beq tsr_found            ; end of tape
+    ldx T_WANT
+    bne tsr_data
+    cmp #1
+    beq tsr_cand
+    cmp #3
+    bne tsr_find
+    beq tsr_cand
+tsr_data:
+    cmp #4
+    bne tsr_find
+tsr_cand:
+    ldx #m_found
+    jsr t_msg
+    jsr t_hname
+    jsr t_pause             ; every FOUND pauses, the stock ROM's too
+    bcs tsr_stop
+    jsr t_match
+    bne tsr_find
+    lda TAPE_BUF
+tsr_found:
+    clc
+    rts
+tsr_stop:
+    jsr t_end
+    lda #0
+    sec
+    rts
+
+t_bufptr:                   ; T_BEG..T_END = the tape buffer
     lda #<TAPE_BUF
     sta T_BEG
     lda #>TAPE_BUF
@@ -649,29 +742,20 @@ tl_find:                    ; next header into the tape buffer
     sta T_END
     lda #>TAPE_END
     sta T_END+1
+    rts
+
+; --- LOAD / VERIFY from tape (do_load with FA = 1) --------------------------
+tape_load:
     lda #0
-    sta T_MODE
-    jsr t_rboth
+    sta T_WANT
+    jsr t_search
     bcc tl_hdr
-    jmp tl_stop
+    rts
 tl_hdr:
-    lda T_ERR
-    bne tl_find
-    lda TAPE_BUF
     cmp #5
-    bne tl_not_eot
+    bne tl_prg
     jmp tl_eot
-tl_not_eot:
-    cmp #1
-    beq tl_prg
-    cmp #3
-    bne tl_find             ; data file headers: not for LOAD
 tl_prg:
-    ldx #m_found
-    jsr t_msg
-    jsr t_hname
-    jsr t_match
-    bne tl_find
     lda TAPE_BUF+1          ; where it goes
     sta T_BEG
     lda TAPE_BUF+2
@@ -768,19 +852,15 @@ tmh_put:
     bne tmh_loop
     rts
 
-t_whdr:
-    lda #<TAPE_BUF
-    sta T_BEG
-    lda #>TAPE_BUF
-    sta T_BEG+1
-    lda #<TAPE_END
-    sta T_END
-    lda #>TAPE_END
-    sta T_END+1
-    lda #$00
-    sta T_LEAD
+t_whdr:                     ; the tape buffer as a block after a header leader
     lda #$6A
+    .byte $2C               ; BIT abs: skip the next two bytes
+t_wbuf:                     ; the tape buffer as a block after a data leader
+    lda #$15
     sta T_LEADH
+    lda #0
+    sta T_LEAD
+    jsr t_bufptr
     jmp t_wblock
 
 tape_save:
@@ -828,3 +908,4 @@ ts_done:
 ts_stop:
     jsr t_end
     jmp t_break
+

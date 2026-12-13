@@ -77,6 +77,26 @@ def test_tap_roundtrip():
     assert body == data
 
 
+def test_data_file_blocks():
+    data = bytes(range(1, 192)) * 2         # exactly two full blocks
+    blocks = tape.decode_blocks(tape.data_file_pulses("LOG", data, eot=True))
+    firsts = [d for cd, d, ok in blocks if cd == 0x89]
+    assert firsts[0][0] == tape.T_SEQ_HDR and firsts[0][5:8] == b"LOG"
+    assert [b[0] for b in firsts[1:4]] == [2, 2, 2]
+    assert firsts[3][1] == 0                # the terminator in a block of its own
+    assert firsts[4][0] == tape.T_EOT
+    assert tape.data_file_bytes(firsts[1:4]) == data
+
+
+def test_worn_tape():
+    p = tape.block_pulses(b"WORN", leader=200)
+    assert tape.worn(p) == p
+    slow = tape.worn(p, speed=0.9, flutter=0.03, jitter=24)
+    assert len(slow) == len(p)
+    assert all(abs(w - c / 0.9) <= c / 0.9 * 0.03 + 25 for w, c in zip(slow, p))
+    assert slow == tape.worn(p, speed=0.9, flutter=0.03, jitter=24)   # seeded
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
