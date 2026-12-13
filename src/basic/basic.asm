@@ -1226,14 +1226,7 @@ do_run:
     sta PTRH
 run_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $06
-    iny
-    lda ($FB),y
-    sta $07
-    lda $06
-    ora $07
+    jsr rd_link
     bne oor1
     jmp run_done
 oor1:
@@ -1601,14 +1594,7 @@ find_line:
     sta PTRH
 fl_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $06
-    iny
-    lda ($FB),y
-    sta $07
-    lda $06
-    ora $07
+    jsr rd_link
     beq fl_done
     ldy #2
     lda ($FB),y
@@ -1628,7 +1614,8 @@ fl_done:
     rts
 
 ; Rebuild every line link from the line contents (BASIC V2 relinks after
-; each edit). Inserting a line in the middle moved the later lines but left
+; each edit and after LOAD). Links are the next line's address, as in saved
+; programs; a link whose high byte is 0 ends the program. Inserting a line in the middle moved the later lines but left
 ; their links pointing at the old offsets, so LIST and RUN looped.
 relink:
     lda $2B
@@ -1636,11 +1623,9 @@ relink:
     lda $2C
     sta $FC
 lk_line:
-    ldy #0
+    ldy #1                  ; a link with high byte 0 ends the program
     lda ($FB),y
-    iny
-    ora ($FB),y
-    beq lk_done             ; 0,0: end of program
+    beq lk_done
     ldy #4
 lk_scan:
     lda ($FB),y
@@ -1652,23 +1637,16 @@ lk_end:
     tya
     clc
     adc $FB
-    sta $0E
+    ldy #0
+    sta ($FB),y             ; link = address of the next line
+    pha
     lda $FC
     adc #0
-    sta $0F                 ; $0E/$0F = next line
-    sec
-    lda $0E
-    sbc $2B
-    ldy #0
-    sta ($FB),y             ; link = offset of the next line from TXTTAB
-    lda $0F
-    sbc $2C
     iny
     sta ($FB),y
-    lda $0E
-    sta $FB
-    lda $0F
     sta $FC
+    pla
+    sta $FB
     jmp lk_line
 lk_done:
     rts
@@ -1704,14 +1682,7 @@ insert_line:
     sta $0B
 il_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $08
-    iny
-    lda ($FB),y
-    sta $09
-    lda $08
-    ora $09
+    jsr rd_link
     bne oor8
     jmp il_insert
 oor8:
@@ -1864,18 +1835,10 @@ il_up_done:
     adc #0
     sta $2E
     jsr off_to_abs
-    lda PTRL
-    clc
-    adc $04
-    sta $12
-    lda PTRH
-    adc #0
-    sta $13
-    ldy #0
-    lda $12
+    ldy #0                  ; links: any value with a high byte other
+    lda #1                  ; than 0 until relink puts the real ones
     sta ($FB),y
     iny
-    lda $13
     sta ($FB),y
     lda LNLO
     iny
@@ -1906,10 +1869,9 @@ il_term:
     adc $07
     sta $FC
     ldy #0
-    lda PTRL
+    lda #1
     sta ($FB),y
     iny
-    lda PTRH
     sta ($FB),y
 il_done:
     rts
@@ -1920,14 +1882,7 @@ do_list:
     sta PTRH
 dl_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $06
-    iny
-    lda ($FB),y
-    sta $07
-    lda $06
-    ora $07
+    jsr rd_link
     beq dl_done
     ldy #2
     lda ($FB),y
@@ -2430,6 +2385,25 @@ pr_loop:
     inx
     bne pr_loop
 pr_done:
+    rts
+
+; the link of the line at ($FB): Z set at the end of the program (high
+; byte 0), else $06/$07 = the next line as an offset from TXTTAB
+rd_link:
+    ldy #1
+    lda ($FB),y
+    beq rl_end
+    sta $07
+    dey
+    lda ($FB),y
+    sec
+    sbc $2B
+    sta $06
+    lda $07
+    sbc $2C
+    sta $07
+    lda #1
+rl_end:
     rts
 
 strout:

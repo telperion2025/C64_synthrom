@@ -21,7 +21,10 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   plays a tape fast and slow with flutter and jitter (`tape.worn`).
   `SYNTH_ORACLE_ROMS=<dir with the stock ROMs>` lets `case_tape_stock_recorded`
   have the stock ROM record a program and a data file in a second VICE for
-  ours to read; without it that case prints SKIP. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
+  ours to read, and `case_basic_saved_loads_on_stock` the other way round;
+  without it those cases print SKIP. `case_tape_wild_drax` fetches a
+  published tape image into `build/wild/` (pinned by SHA-256, never
+  committed; SKIP without network) and loads and runs it. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
   connected to a TCP socket the harness listens on (the far end of the line).
   `SYNTH_STOCK_ROMS=<VICE data/C64>` runs the cases on the stock ROMs instead,
   to check that a case asks only for real behaviour (local oracle, never

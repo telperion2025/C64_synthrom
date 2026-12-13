@@ -391,7 +391,9 @@ def start_stub(v, body):
     src = os.path.join(BUILD, "stub-%d.asm" % v.port)
     out = os.path.join(BUILD, "stub-%d.bin" % v.port)
     with open(src, "w") as f:
-        f.write(".org $C000\n" + body + "\n    lda #$AA\n    sta $C100\nstub_done:\n"
+        # cli: the monitor may have stopped the machine inside an interrupt
+        # handler, and g keeps that I flag; SYS from BASIC starts with it clear
+        f.write(".org $C000\n    cli\n" + body + "\n    lda #$AA\n    sta $C100\nstub_done:\n"
                 "    jmp stub_done\n")
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "asm6502.py"), src, "-o", out],
                    check=True, stdout=subprocess.DEVNULL)
@@ -994,6 +996,88 @@ def case_tape_stock_recorded(v):
     tape_read_back(v, data)
 
 
+# Tape images from the wild, fetched at test time into build/wild (never
+# committed) and pinned by SHA-256; without network the case prints SKIP.
+# DRAX CAUGHT: PSID64 (Roland Hermans) wrapping "Caught in the Middle" by
+# Drax, in standard KERNAL format, from an open ESP8266 datasette project.
+WILD_DRAX = ("draxcaught.tap",
+             "https://raw.githubusercontent.com/jamarju/esp8266-c64-tape-emulator/"
+             "ce65a561fd73f656431c8f2d9b6ea12d703bca3c/firmware/data/draxcaught.tap",
+             "d5ff0ca480ba2bd4088fa027ffd50669eb169fcbbee6f12f99950e89311fc4af")
+
+
+def fetch_wild(entry):
+    import hashlib
+    import urllib.request
+    name, url, sha = entry
+    d = os.path.join(BUILD, "wild")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name)
+    if not os.path.exists(path):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data = r.read()
+        except Exception as e:
+            raise Skip("cannot fetch %s: %s" % (name, e))
+        with open(path, "wb") as f:
+            f.write(data)
+    data = open(path, "rb").read()
+    if hashlib.sha256(data).hexdigest() != sha:
+        os.unlink(path)
+        raise AssertionError("%s: SHA-256 differs from the pinned one" % name)
+    return path
+
+
+def case_tape_wild_drax(v):
+    """A tape image from the wild: as published, LOAD typed into BASIC loads
+    it; worn (0.9x speed, 3% flutter, +-24 cycles jitter) it loads
+    byte-exact too; and SYS 2059 (run here from the monitor: our BASIC has no
+    SYS yet) starts the PSID64 player, whose screen shows the tune's title."""
+    import tape
+    path = fetch_wild(WILD_DRAX)
+    pulses = tape.read_tap(path)
+    blocks = tape.decode_blocks(pulses)
+    hdr, prg = blocks[0][1], blocks[2][1]
+    start = hdr[1] | hdr[2] << 8
+    v.cmd("tapectrl 0")
+    v.cmd('attach "%s" 1' % path, quiet_s=1.0)
+    s = _basic(v, "LOAD", press=1)
+    assert _find(s, "FOUND DRAX CAUGHT") >= 0 and _find(s, "ERROR") < 0, "\n".join(s)
+    assert v.mem(start, start + len(prg) - 1) == prg, "program differs"
+    end = v.mem(0x2D, 0x2E)
+    assert end[0] | end[1] << 8 == start + len(prg), "VARTAB $%02X%02X" % (end[1], end[0])
+    v.poke(start, [0, 0])
+    tape_reload(v, tape_file("vice-wild-worn.tap", tape.worn(pulses, speed=0.9, flutter=0.03,
+                                                                   jitter=24)))
+    res = tape_load(v, "DRAX", sa=1)
+    assert not _carry(res) and not res[4] & 0xBF, "worn: " + _regs(res)
+    assert v.mem(start, start + len(prg) - 1) == prg, "worn: program differs"
+    v.cmd("g 080b")
+    v.resume(4.0)
+    s = v.screen()
+    assert _find(s, "AUGHT IN THE") >= 0 and _find(s, "$1000-$2412") >= 0, "\n".join(s)
+
+
+def case_basic_saved_loads_on_stock(v):
+    """A program SAVEd from our BASIC carries stock-style line links: in a
+    second VICE the stock ROMs LOAD it, LIST it and RUN it."""
+    if not ORACLE:
+        raise Skip("no stock ROMs to load with (set SYNTH_ORACLE_ROMS)")
+    v.type_keys("10 PRINT \"HELLO\"\r20 PRINT 2+3\r", run_s=1.0)
+    _basic(v, 'SAVE"PROG"', press=4)
+    v.cmd("tapectrl 0")
+    flush_tape(v)
+    rec = os.path.join(BUILD, "vice-rec.tap")
+    with Vice(extra_args=tape_args(rec), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+              basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+        s.cmd("tapectrl 0")
+        _basic(s, 'LOAD"PROG"', press=1)
+        out = _basic(s, "LIST", 10)
+        assert _find(out, '10 PRINT "HELLO"') >= 0 and _find(out, "20 PRINT 2+3") >= 0, "\n".join(out)
+        out = _basic(s, "RUN", 10)
+        assert out[1].strip() == "HELLO" and out[2].strip() == "5", "\n".join(out)
+
+
 def _basic(v, line, timeout_s=180, press=None):
     """Type a direct-mode line and run until READY. shows below it; returns
     the screen from the typed line on. press is the tape button to press
@@ -1567,6 +1651,8 @@ TAPE_CASES = [
     (case_tape_save_then_load, tape_rec_args),
     (case_basic_save_load, tape_rec_args),
     (case_tape_stock_recorded, tape_play_args),
+    (case_basic_saved_loads_on_stock, tape_rec_args),
+    (case_tape_wild_drax, tape_play_args),
 ]
 
 RS232_CASES = [
