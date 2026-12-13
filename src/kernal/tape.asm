@@ -403,22 +403,21 @@ trk_rd:
     cpx T_AVG
     sbc T_AVG+1
     bcs trk_jump
-trk_avg:                    ; average += (pulse - average) / 8
-    lda T_EL
+trk_avg:                    ; average += (pulse - average) / 8; within 1/4,
+    lda T_EL                ; the difference fits a signed byte
     sec
     sbc T_AVG
-    sta T_TMP
-    lda T_EL+1
-    sbc T_AVG+1
-    ldx #3
-trk_sh:
     cmp #$80
     ror a
-    ror T_TMP
+    cmp #$80
+    ror a
+    cmp #$80
+    ror a
+    ldx #0
+    cmp #$80
+    bcc trk_ap
     dex
-    bne trk_sh
-    tax
-    lda T_TMP
+trk_ap:
     clc
     adc T_AVG
     sta T_AVG
