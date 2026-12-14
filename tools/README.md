@@ -25,7 +25,10 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   without it those cases print SKIP. `case_tape_wild_drax` fetches a
   published tape image into `build/wild/` (pinned by SHA-256, never
   committed; SKIP without network) and loads and runs it. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
-  connected to a TCP socket the harness listens on (the far end of the line).
+  connected to a TCP socket the harness listens on (the far end of the line);
+  the x-line cases take CTS or DSR away with `-rsuserctsinv` / `-rsuserdsrinv`
+  and give CTS back with the monitor's `resourceset`. RUN/STOP + RESTORE is
+  Escape + Page Up on VICE's keyboard.
   `SYNTH_STOCK_ROMS=<VICE data/C64>` runs the cases on the stock ROMs instead,
   to check that a case asks only for real behaviour (local oracle, never
   committed). All tape cases pass there except `case_tape_worn`

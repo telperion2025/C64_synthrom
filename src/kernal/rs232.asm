@@ -12,10 +12,13 @@
 ;                  bits 3-0 baud (1-10 = 50 75 110 134.5 150 300 600 1200
 ;                  1800 2400; 0 = user rate from $0295/$0296)
 ;   command $0294: bits 7-5 parity (xx0 none, 001 odd, 011 even, 101 mark,
-;                  111 space); bit 0 handshake (3-line only here)
+;                  111 space); bit 0 handshake: 0 3-line, 1 x-line. With
+;                  x-line, OPEN notes a missing DSR (status bit 6), and the
+;                  transmitter starts only with DSR and CTS present (else
+;                  status bit 6 or 4; the bytes wait in the buffer)
 ; Status $0297 (READST on device 2 returns it and clears it): bit 0 parity
 ; error, 1 framing error, 2 receive buffer overrun, 3 receive buffer empty,
-; 7 break. Buffers: 256 bytes each, receive at ($F7), transmit at ($F9),
+; 4 CTS missing, 6 DSR missing, 7 break. Buffers: 256 bytes each, receive at ($F7), transmit at ($F9),
 ; taken from the top of memory by OPEN and given back by CLOSE.
 
 M51CTR = $0293
@@ -181,6 +184,41 @@ rso_have_buf:
     sta $DD0F
     lda #$10
     jsr rs_enable
+    lda M51CDR              ; x-line: is the other end there (DSR)?
+    lsr a
+    bcc rso_open_ok
+    lda RS_PORT_B
+    bmi rso_open_ok
+    lda #$40
+    jsr rs_status
+rso_open_ok:
+    clc
+    rts
+
+; status bits in A on
+rs_status:
+    ora RSSTAT
+    sta RSSTAT
+    rts
+
+; x-line: C set (and status bit 6 or 4) unless DSR and CTS are both present
+rs_lines:
+    lda M51CDR
+    lsr a
+    bcc rsl_ok
+    lda RS_PORT_B
+    bmi rsl_dsr
+    lda #$40
+    bne rsl_no
+rsl_dsr:
+    and #$40
+    bne rsl_ok
+    lda #$10
+rsl_no:
+    jsr rs_status
+    sec
+    rts
+rsl_ok:
     clc
     rts
 
@@ -237,6 +275,8 @@ rso_full:
     inc RODBE
     lda ENABL
     lsr a
+    bcs rso_running
+    jsr rs_lines            ; x-line: the byte waits until DSR and CTS are on
     bcs rso_running
     ldx BAUDOF
     stx $DD04
@@ -496,7 +536,8 @@ rrx_listen:
     sta $DD0D
     rts
 
-; default NMI handler ($0318): RS-232 sources; anything else just returns
+; default NMI handler ($0318): RS-232 sources; anything else is the RESTORE
+; key (nmi_restore, kernal.asm)
 nmi_handler:
     pha
     txa
@@ -505,7 +546,9 @@ nmi_handler:
     pha
     lda $DD0D               ; reading acknowledges CIA 2
     and ENABL
-    beq nmi_done
+    bne nmi_rs
+    jmp nmi_restore         ; not RS-232: the RESTORE key
+nmi_rs:
     pha
     lsr a
     bcc nmi_no_tx

@@ -45,8 +45,8 @@ no_cart:
     jsr do_scinit
     cli                 ; I/O, RAM and vectors are set up: let the jiffy IRQ run
     jmp ($A000)
-cart_sig:
-    .text "CBM80"
+cart_sig:                   ; "CBM80" as cartridges carry it: the letters
+    .byte $C3,$C2,$CD,$38,$30   ; with bit 7 set (PETSCII), then "80"
 
 .include "rs232.asm"
 
@@ -865,8 +865,6 @@ warm_start:
     jsr do_clr
     jmp ($A002)
 
-brk_handler:
-    jmp irq_exit
 
 kbd_chrin:
     ldy #0
@@ -920,7 +918,39 @@ plot_set:
 
 .org $FE43
 nmi_entry:
+    sei
     jmp ($0318)
+
+; RESTORE (an NMI that is not RS-232): an autostart cartridge gets it through
+; ($8002); otherwise, with RUN/STOP held, the machine warm starts: vectors,
+; I/O and screen set up again, then BASIC's warm start ($A002), which keeps
+; the program and variables. RESTORE alone does nothing.
+nmi_restore:
+    ldy #0
+nr_cart:
+    lda $8004,y
+    cmp cart_sig,y
+    bne nr_nocart
+    iny
+    cpy #5
+    bne nr_cart
+    jmp ($8002)
+nr_nocart:
+    lda #$7F                ; RUN/STOP: column 7, row 7, and nothing else
+    sta $DC00
+    lda $DC01
+    cmp #$7F
+    beq brk_handler
+    jmp irq_exit
+; BRK (and RUN/STOP + RESTORE): warm start
+brk_handler:
+    jsr do_restor
+    jsr do_ioinit
+    jsr do_scinit
+    lda #0                  ; the STOP keypress is not input
+    sta NDX
+    cli
+    jmp ($A002)
 
 ; default IRQ handler at the standard chained address
 ; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the
