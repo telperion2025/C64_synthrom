@@ -26,13 +26,16 @@ udt_stop:
     sta $DC00
     lda $DC01
     sta $91
-    lda $A0
-    cmp #$4F
+    lda $A0                 ; 24 hours is $4F1A00 jiffies: the clock
+    cmp #$4F                ; goes back to 0 when it passes that
     bcc udt_done
     bne udt_zero
     lda $A1
     cmp #$1A
     bcc udt_done
+    bne udt_zero
+    lda $A2
+    beq udt_done
 udt_zero:
     lda #0
     sta $A2

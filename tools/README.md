@@ -28,7 +28,10 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   connected to a TCP socket the harness listens on (the far end of the line);
   the x-line cases take CTS or DSR away with `-rsuserctsinv` / `-rsuserdsrinv`
   and give CTS back with the monitor's `resourceset`. RUN/STOP + RESTORE is
-  Escape + Page Up on VICE's keyboard.
+  Escape + Page Up on VICE's keyboard. The M5 BASIC cases (`case_basic_break_in`,
+  `_poke_peek`, `_sys_registers`, `_usr`, `_wait`, `_ti_string`) type direct-mode
+  lines and pass on ours and on the stock ROMs; they compare printed numbers
+  without the sign column stock puts before them.
   `SYNTH_STOCK_ROMS=<VICE data/C64>` runs the cases on the stock ROMs instead,
   to check that a case asks only for real behaviour (local oracle, never
   committed). All tape cases pass there except `case_tape_worn`
