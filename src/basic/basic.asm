@@ -1,6 +1,7 @@
 ; Clean-room BASIC (M2 increment): banner, READY., line input, tokenizer,
 ; program store, LIST. Own dialect; token-compatible with BASIC V2.
 
+.zp on              ; zero-page operands use zero-page addressing
 LNLO   = $14
 LNHI   = $15
 LEN    = $02
@@ -35,6 +36,7 @@ ERR_ILDEV = 96
 ERR_LOAD = 118
 ERR_VERIFY = 123
 ERR_ILLQ = 130     ; ILLEGAL QUANTITY
+ERR_OVER = 148     ; OVERFLOW
 M5A0 = $4B         ; scratch for SYS/POKE/WAIT/USR/TI$: 24-bit accumulator
 M5A1 = $4C
 M5A2 = $4D
@@ -1422,22 +1424,12 @@ for_bad:
     jmp run_syntax
 
 for_frame_push:
-    lda $67
+    ldx #7                  ; $67 first, $60 last
+ffp_loop:
+    lda $60,x
     pha
-    lda $66
-    pha
-    lda $65
-    pha
-    lda $64
-    pha
-    lda $63
-    pha
-    lda $62
-    pha
-    lda $61
-    pha
-    lda $60
-    pha
+    dex
+    bpl ffp_loop
     jmp run_next
 
 run_next_cmd:
@@ -1505,22 +1497,12 @@ next_done:
 .org $AB1E
     jmp strout
 for_frame_push_loop:
-    lda $67
+    ldx #7
+ffpl_loop:
+    lda $60,x
     pha
-    lda $66
-    pha
-    lda $65
-    pha
-    lda $64
-    pha
-    lda $63
-    pha
-    lda $62
-    pha
-    lda $61
-    pha
-    lda $60
-    pha
+    dex
+    bpl ffpl_loop
     jmp run_walk
 
 run_gosub:
@@ -1982,6 +1964,7 @@ pk_done:
     rts
 
 .include "fp.asm"
+.include "fp_io.asm"
 
 kwtab:
     .byte $80
@@ -2247,6 +2230,8 @@ err_msgs:
     .byte 0
     .text "ILLEGAL QUANTITY "     ; stock prints two spaces before ERROR
     .byte 0
+    .text "OVERFLOW"
+    .byte 0
 err_word:
     .text " ERROR"
     .byte 0
@@ -2441,6 +2426,12 @@ basic_warm:
 ; cold start: the USR vector ($0310 JMP, address at $0311/$0312) points at
 ; ?ILLEGAL QUANTITY until a program sets it
 basic_cold2:
+    ldx #23                 ; CHRGET into zero page
+bc2_chrget:
+    lda chrget_rom,x
+    sta $73,x
+    dex
+    bpl bc2_chrget
     lda #$4C
     sta $0310
     lda #<usr_default
@@ -2986,3 +2977,5 @@ print_ax:
 ; published BASIC entry point for the above
 .org $BDCD
     jmp print_ax
+
+.include "fp_fin.asm"

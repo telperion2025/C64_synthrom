@@ -115,6 +115,32 @@ def assemble(path):
     labels = {}
     pc = 0
     parsed = []
+    consts = {}
+    zp_on = False
+
+    def early(tok):
+        """Value of an operand from literals and constants defined so far;
+        None when it names a label (not known in this pass)."""
+        tok = tok.strip()
+        try:
+            if tok.startswith("<"):
+                v = early(tok[1:])
+                return None if v is None else v & 0xFF
+            if tok.startswith(">"):
+                v = early(tok[1:])
+                return None if v is None else (v >> 8) & 0xFF
+            if "+" in tok:
+                a, b = tok.split("+", 1)
+                va, vb = early(a), early(b)
+                return None if va is None or vb is None else va + vb
+            if tok.startswith("$"):
+                return int(tok[1:], 16)
+            if re.match(r"^\d+$", tok):
+                return int(tok)
+            return consts.get(tok)
+        except ValueError:
+            return None
+
     for label, text, _ in lines:
         if label:
             labels[label] = pc
@@ -124,6 +150,15 @@ def assemble(path):
         m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$", text)
         if m:
             parsed.append((label, ("const", m.group(1), m.group(2)), None, pc))
+            v = early(m.group(2))
+            if v is not None:
+                consts[m.group(1)] = v
+            continue
+        if text.lower().startswith(".zp"):
+            # .zp on: operands below $100 known at this point (literals,
+            # constants) use zero-page addressing; "$0000"-style four-digit
+            # literals stay absolute. .zp off: always absolute (the default).
+            zp_on = text.split()[1].lower() == "on"
             continue
         parts = text.split(None, 1)
         op = parts[0].lower()
@@ -150,6 +185,19 @@ def assemble(path):
         if op not in OPS:
             raise SyntaxError("unknown op %r" % op)
         mode = classify(op, arg)
+        if zp_on and op in GRID and mode in ("abs", "abx", "aby"):
+            base_arg = arg.strip()
+            if base_arg.endswith(",x") or base_arg.endswith(",y"):
+                base_arg = base_arg[:-2].strip()
+            v = early(base_arg)
+            four = re.match(r"^\$[0-9A-Fa-f]{4}$", base_arg)
+            zmode = {"abs": "zp", "abx": "zpx", "aby": "zpy"}[mode]
+            if v is not None and v < 0x100 and not four and zmode in GRID[op]:
+                mode = zmode
+        if op in GRID and mode not in GRID[op]:
+            # an indexed form that exists only for zero page (sty $nn,x;
+            # stx $nn,y): use it; the operand must then be below $100
+            mode = {"abx": "zpx", "aby": "zpy", "abs": "zp"}.get(mode, mode)
         parsed.append((label, (op, arg, mode), None, pc))
         pc += 1 + operand_size(mode)
 

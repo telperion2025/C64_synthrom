@@ -114,9 +114,10 @@ def test_basic_entry():
 
 
 def test_fp_package_labels():
-    with open(os.path.join(ROOT, "src/basic/fp.asm")) as f:
-        src = f.read()
-    for label in ["fac_norm", "fac_add", "fac_sub", "fac_mul", "fac_div", "fac_cmp", "fac_neg"]:
+    src = "".join(open(os.path.join(ROOT, "src/basic", f)).read()
+                  for f in ("fp.asm", "fp_io.asm", "fp_fin.asm"))
+    for label in ["fp_norm", "fp_add", "fp_submem", "fp_mul", "fp_div", "fp_cmpmem", "fp_neg",
+                  "fp_ldfac", "fp_stfac", "fp_int", "fp_fout", "fp_fin", "chrget_rom"]:
         assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
 
 
