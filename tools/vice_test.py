@@ -1556,6 +1556,95 @@ def case_brk_warm_start(v):
     assert _rows(v) == [(1, "READY.")], "screen after BRK: %r" % _rows(v)
 
 
+def _out(v, line):
+    """Run a direct-mode line; the non-blank rows it printed, stripped
+    (stock prints a sign column before a number, this dialect does not)."""
+    s = _basic(v, line, 30)
+    return [ln.strip() for ln in s[1:] if ln.strip() and ln.strip() != "READY."]
+
+
+ILLQ = "?ILLEGAL QUANTITY  ERROR"       # two spaces, as stock prints it
+
+
+def case_basic_break_in(v):
+    """RUN/STOP stops a running program between lines: a blank line, BREAK
+    IN <line>, READY.; the program is still there."""
+    v.type_keys('10 PRINT "A"\r20 GOTO 10\rRUN\r', run_s=1.0)
+    v.resume(1.0)
+    v.press_keys(["Escape"])
+    v.resume(1.0)
+    s = [ln.strip() for ln in v.screen()]
+    at = max(i for i, ln in enumerate(s) if ln.startswith("BREAK IN "))
+    assert s[at] in ("BREAK IN 10", "BREAK IN 20"), "\n".join(s)
+    assert s[at - 1] == "" and s[at - 2] == "A" and s[at + 1] == "READY.", "\n".join(s)
+    assert _out(v, "LIST") == ['10 PRINT "A"', "20 GOTO 10"]
+
+
+def case_basic_poke_peek(v):
+    """POKE writes a byte, PEEK reads one; a value over 255 is an illegal
+    quantity."""
+    assert _out(v, "POKE 49152,123") == []
+    assert v.mem(0xC000, 0xC000)[0] == 123
+    v.poke(0xC001, [0xA5])
+    assert _out(v, "PRINT PEEK(49153)") == ["165"]
+    assert _out(v, "PRINT PEEK(49152)+1") == ["124"]
+    assert _out(v, "POKE 49152,256") == [ILLQ]
+
+
+def case_basic_sys_registers(v):
+    """SYS loads A, X, Y and P from 780-783 and stores them back there
+    when the routine returns."""
+    v.poke(0xC000, [0xE8, 0xC8, 0x18, 0x69, 0x10, 0x38, 0x60])   # inx iny clc adc #$10 sec rts
+    for line in ("POKE 780,1", "POKE 781,2", "POKE 782,3", "POKE 783,0", "SYS 49152"):
+        assert _out(v, line) == [], line
+    assert list(v.mem(0x030C, 0x030F)) == [0x11, 3, 4, 0x31], v.mem(0x030C, 0x030F).hex()
+    assert _out(v, "PRINT PEEK(781)") == ["3"]
+
+
+def case_basic_usr(v):
+    """USR(x) is ?ILLEGAL QUANTITY until 785/786 point at a routine; the
+    routine gets x in the floating accumulator ($61-$66) and leaves the
+    result there."""
+    assert _out(v, "PRINT USR(3)") == [ILLQ]
+    v.poke(0xC010, [0xE6, 0x61, 0x60])                           # inc $61 (x2); rts
+    assert _out(v, "POKE 785,16") == [] and _out(v, "POKE 786,192") == []
+    assert _out(v, "PRINT USR(21)") == ["42"]
+    assert _out(v, "PRINT USR(-5)+1") == ["-9"]
+
+
+def case_basic_wait(v):
+    """WAIT address,mask,xor holds until (PEEK EOR xor) AND mask is not 0."""
+    v.poke(0xC100, [2])
+    v.type_keys("WAIT 49408,6,2\r", run_s=1.0)
+    v.resume(1.0)
+    s = [ln.strip() for ln in v.screen()]
+    assert "READY." not in s[s.index("WAIT 49408,6,2"):], "WAIT did not wait:\n" + "\n".join(s)
+    v.poke(0xC100, [4])
+    v.resume(1.0)
+    s = [ln.strip() for ln in v.screen()]
+    assert "READY." in s[s.index("WAIT 49408,6,2"):], "WAIT did not end:\n" + "\n".join(s)
+
+
+def _jiffies(v):
+    a = v.mem(0xA0, 0xA2)
+    return a[0] << 16 | a[1] << 8 | a[2]
+
+
+def case_basic_ti_string(v):
+    """TI$ reads the jiffy clock as hhmmss and sets it from a 6-character
+    string; another length is an illegal quantity. Like stock only the
+    length is checked, so 24:00:00 wraps to 0."""
+    assert _out(v, 'TI$="123456"') == []
+    set_at = (12 * 3600 + 34 * 60 + 56) * 60
+    assert 0 <= _jiffies(v) - set_at < 3600, hex(_jiffies(v))
+    out = _out(v, "PRINT TI$")
+    assert len(out) == 1 and len(out[0]) == 6 and out[0].startswith("123"), out
+    assert _out(v, 'A$=TI$') == [] and _out(v, "PRINT LEN(A$)") == ["6"]
+    assert _out(v, 'TI$="12345"') == [ILLQ]
+    assert _out(v, 'TI$="240000"') == []
+    assert _jiffies(v) < 3600, hex(_jiffies(v))
+
+
 def case_restore_cartridge(v):
     """With an autostart cartridge signature (CBM80 at $8004) RESTORE goes
     through the cartridge's NMI vector $8002."""
@@ -1743,6 +1832,12 @@ CASES = [
     case_brk_warm_start,
     case_restore_cartridge,
     case_reset_cartridge,
+    case_basic_break_in,
+    case_basic_poke_peek,
+    case_basic_sys_registers,
+    case_basic_usr,
+    case_basic_wait,
+    case_basic_ti_string,
 ] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory

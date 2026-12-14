@@ -34,12 +34,20 @@ ERR_NAME = 78
 ERR_ILDEV = 96
 ERR_LOAD = 118
 ERR_VERIFY = 123
+ERR_ILLQ = 130     ; ILLEGAL QUANTITY
+M5A0 = $4B         ; scratch for SYS/POKE/WAIT/USR/TI$: 24-bit accumulator
+M5A1 = $4C
+M5A2 = $4D
+M5T0 = $4E         ; 24-bit temporary
+M5T1 = $4F
+M5T2 = $57
+M5D  = $59         ; divisor / count
 LSVTOK = $5D        ; LOAD / SAVE / VERIFY token while its arguments are parsed
 LSVDEV = $5E
 LSVSA  = $5F
 
 .org $A000
-    .word basic_cold
+    .word basic_cold2
     .word basic_warm
     .text "CBMBASIC"
 
@@ -448,6 +456,8 @@ dp_cr:
 ; C set when a string expression starts at TOKBUF,x: a quote, or a
 ; one-letter variable name with the $ suffix
 is_str_start:
+    jsr ti_at
+    bcs iss_yes
     lda TOKBUF,x
     cmp #$22
     beq iss_yes
@@ -490,6 +500,9 @@ st_lit_end:
     sty STRLEN
     rts
 st_var:
+    jsr ti_term             ; TI$
+    bcs st_var_done
+    lda TOKBUF,x
     jsr is_alpha
     bcc st_type
     jsr parse_var
@@ -758,6 +771,10 @@ factor:
     lda TOKBUF,x
     cmp #$C3                ; LEN(
     beq f_len
+    cmp #$B4                ; PEEK, USR and the other functions
+    bcs f_fn
+    cmp #$B7
+    beq f_fn
     cmp #$22
     beq f_type              ; a string where a number belongs
     cmp #$28
@@ -774,6 +791,8 @@ factor:
     jmp parse_var
 f_num:
     jmp parse_num
+f_fn:
+    jmp fn_more
 f_type:
     ldx #ERR_TYPE
     jmp basic_error
@@ -1038,6 +1057,8 @@ pi_done:
     rts
 
 do_let:
+    jsr ti_let              ; TI$ = "hhmmss"
+    bcs let_done
     cpx OUTIDX
     bcs let_bad
     jsr parse_varname
@@ -1226,6 +1247,7 @@ do_run:
     sta PTRL
     sta PTRH
 run_walk:
+    jsr run_stopchk         ; RUN/STOP: BREAK IN <line>
     jsr off_to_abs
     jsr rd_link
     bne oor1
@@ -1290,14 +1312,7 @@ run_print:
     jsr do_print
     jmp run_next
 run_bare:
-    lda TOKBUF
-    cmp #$41
-    bcc run_next
-    cmp #$5B
-    bcs run_next
-    ldx #0
-    jsr do_let
-    jmp run_next
+    jmp run_more
 run_goto:
     ldx #1
     jsr parse_goto_lineno
@@ -2230,6 +2245,8 @@ err_msgs:
     .byte 0
     .text "VERIFY"
     .byte 0
+    .text "ILLEGAL QUANTITY "     ; stock prints two spaces before ERROR
+    .byte 0
 err_word:
     .text " ERROR"
     .byte 0
@@ -2244,7 +2261,11 @@ ml_more:                    ; more direct-mode statements
     bcs ml_more_no
     jmp do_lsv
 ml_more_no:
+    jsr m5_stmt             ; SYS, POKE, WAIT
+    bcs ml_more_done
     jmp ml_bare
+ml_more_done:
+    rts
 
 ; LOAD / SAVE / VERIFY ["name"[,device[,secondary]]] (direct mode).
 ; Device 1 (tape) when none is given; the KERNAL prints its own prompts
@@ -2414,6 +2435,534 @@ basic_warm:
     lda #$0D
     jsr $FFD2
     jmp main_loop
+
+; ---- M5 long tail: RUN/STOP break, SYS, POKE, PEEK, WAIT, USR, TI$ ----
+
+; cold start: the USR vector ($0310 JMP, address at $0311/$0312) points at
+; ?ILLEGAL QUANTITY until a program sets it
+basic_cold2:
+    lda #$4C
+    sta $0310
+    lda #<usr_default
+    sta $0311
+    lda #>usr_default
+    sta $0312
+    jmp basic_cold
+usr_default:
+    ldx #ERR_ILLQ
+    jmp basic_error
+
+; between program lines: RUN/STOP pressed -> BREAK IN <line>, READY.
+run_stopchk:
+    jsr $FFE1
+    beq rsc_break
+    rts
+rsc_break:
+    lda #$0D
+    jsr $FFD2
+    ldx #ERR_BREAK
+rsc_msg:
+    lda err_msgs,x
+    beq rsc_done
+    jsr $FFD2
+    inx
+    bne rsc_msg
+rsc_done:
+    jmp be_err_done
+
+; program-mode statements not handled by run_dispatch
+run_more:
+    lda TOKBUF
+    jsr m5_stmt
+    bcs rm_next
+    lda TOKBUF
+    cmp #$41
+    bcc rm_next
+    cmp #$5B
+    bcs rm_next
+    ldx #0
+    jsr do_let
+rm_next:
+    jmp run_next
+
+; A = statement token. SYS, POKE and WAIT run and return C set; any
+; other token returns C clear.
+m5_stmt:
+    cmp #$9E
+    beq m5_sys
+    cmp #$97
+    beq m5_poke
+    cmp #$92
+    beq m5_wait
+    clc
+    rts
+m5_sys:
+    jsr do_sys
+    sec
+    rts
+m5_poke:
+    jsr do_poke
+    sec
+    rts
+m5_wait:
+    jsr do_wait
+    sec
+    rts
+
+; expression at X -> M5A0/M5A1 (an address)
+m5_addr:
+    jsr expr
+    lda $14
+    sta M5A0
+    lda $15
+    sta M5A1
+    rts
+; a comma must come next
+m5_comma:
+    jsr lsv_comma
+    bcc m5_syn
+    rts
+m5_syn:
+    jmp run_syntax
+; expression at X -> A; ?ILLEGAL QUANTITY unless 0-255
+m5_byte:
+    jsr expr
+    lda $15
+    bne m5_illq
+    lda $14
+    rts
+m5_illq:
+    ldx #ERR_ILLQ
+    jmp basic_error
+
+; SYS address: A, X, Y and P come from $030C-$030F and go back there
+do_sys:
+    ldx #1
+    jsr m5_addr
+    lda #>sys_pre           ; the routine's RTS lands on sys_back
+    pha
+    lda #<sys_pre
+    pha
+    ldy $030E               ; Y, X, then P under A
+    ldx $030D
+    lda $030F
+    pha
+    lda $030C
+    plp
+    jmp (M5A0)
+sys_pre:
+    .byte $EA
+sys_back:
+    php
+    sty $030E
+    stx $030D
+    sta $030C
+    pla
+    sta $030F
+    rts
+
+; POKE address, value
+do_poke:
+    ldx #1
+    jsr m5_addr
+    jsr m5_comma
+    lda M5A0
+    pha
+    lda M5A1
+    pha
+    jsr m5_byte
+    tay
+    pla
+    sta M5A1
+    pla
+    sta M5A0
+    tya
+    ldy #0
+    sta (M5A0),y
+    rts
+
+; WAIT address, mask [, xor]: until ((PEEK(address) EOR xor) AND mask) <> 0
+do_wait:
+    ldx #1
+    jsr m5_addr
+    jsr m5_comma
+    lda M5A0
+    pha
+    lda M5A1
+    pha
+    jsr m5_byte
+    pha
+    lda #0
+    sta M5T0
+    jsr lsv_comma
+    bcc dw_go
+    jsr m5_byte
+    sta M5T0
+dw_go:
+    pla
+    sta M5D
+    pla
+    sta M5A1
+    pla
+    sta M5A0
+    ldy #0
+dw_loop:
+    lda (M5A0),y
+    eor M5T0
+    and M5D
+    beq dw_loop
+    rts
+
+; functions with token >= $B4 (X at the token): PEEK and USR
+fn_more:
+    cmp #$C2
+    beq fn_peek
+    cmp #$B7
+    beq fn_usr
+    jmp run_syntax
+; ( expression ) -> $14/$15
+fn_arg:
+    inx
+    lda TOKBUF,x
+    cmp #$28
+    bne fa_syn
+    inx
+    jsr expr
+    cpx OUTIDX
+    bcs fa_syn
+    lda TOKBUF,x
+    cmp #$29
+    bne fa_syn
+    inx
+    rts
+fa_syn:
+    jmp run_syntax
+fn_peek:
+    jsr fn_arg
+    ldy #0
+    lda ($14),y
+    sta $14
+    sty $15
+    rts
+; USR(x): x goes to the routine at ($0311) in the floating accumulator, the
+; result comes back there. $60-$67 hold FOR's working values; keep them.
+fn_usr:
+    jsr fn_arg
+    txa
+    pha
+    ldy #$60
+fu_save:
+    lda $0000,y
+    pha
+    iny
+    cpy #$68
+    bne fu_save
+    jsr int_to_fac
+    jsr $0310
+    jsr fac_to_int
+    ldy #$67
+fu_rest:
+    pla
+    sta $0000,y
+    dey
+    cpy #$5F
+    bne fu_rest
+    pla
+    tax
+    rts
+
+; signed $14/$15 -> FAC: $61 exponent (0 = zero), $62-$65 mantissa with
+; bit 7 of $62 set, $66 sign (bit 7 = negative), $70 rounding byte
+int_to_fac:
+    lda #0
+    sta $64
+    sta $65
+    sta $66
+    sta $70
+    lda $15
+    bpl itf_pos
+    lda #$FF
+    sta $66
+    sec
+    lda #0
+    sbc $14
+    sta $14
+    lda #0
+    sbc $15
+    sta $15
+itf_pos:
+    lda $15
+    sta $62
+    lda $14
+    sta $63
+    ora $62
+    bne itf_nz
+    sta $61
+    rts
+itf_nz:
+    lda #$90
+    sta $61
+itf_norm:
+    lda $62
+    bmi itf_done
+    asl $63
+    rol $62
+    dec $61
+    bne itf_norm
+itf_done:
+    rts
+
+; FAC -> signed $14/$15, fraction dropped; ?ILLEGAL QUANTITY outside
+; -32768..32767
+fac_to_int:
+    lda #0
+    sta $14
+    sta $15
+    lda $61
+    cmp #$81
+    bcc fti_done            ; zero, or below 1
+    cmp #$91
+    bcs fti_big
+    lda $62
+    sta $15
+    lda $63
+    sta $14
+    lda $61
+fti_shift:
+    cmp #$90
+    beq fti_sign
+    lsr $15
+    ror $14
+    clc
+    adc #1
+    bne fti_shift
+fti_sign:
+    lda $66
+    bpl fti_pos
+    lda $15                 ; -32768 is the largest negative magnitude
+    cmp #$80
+    bcc fti_neg
+    bne fti_big
+    lda $14
+    bne fti_big
+fti_neg:
+    sec
+    lda #0
+    sbc $14
+    sta $14
+    lda #0
+    sbc $15
+    sta $15
+fti_done:
+    rts
+fti_pos:
+    lda $15
+    bmi fti_big
+    rts
+fti_big:
+    jmp m5_illq
+
+; C set when TI$ is at TOKBUF,x (X unchanged)
+ti_at:
+    txa
+    clc
+    adc #2
+    cmp OUTIDX
+    bcs ta_no
+    lda TOKBUF,x
+    cmp #$54
+    bne ta_no
+    lda TOKBUF+1,x
+    cmp #$49
+    bne ta_no
+    lda TOKBUF+2,x
+    cmp #$24
+    bne ta_no
+    sec
+    rts
+ta_no:
+    clc
+    rts
+
+; TI$ as a string operand: the jiffy clock as "hhmmss" in a new heap
+; string (STRPTR/STRLEN); C set. C clear when TI$ is not at X.
+ti_term:
+    jsr ti_at
+    bcc tt_no
+    inx
+    inx
+    inx
+    txa
+    pha
+    jsr $FFDE               ; RDTIM: A low, X middle, Y high
+    sta M5A0
+    stx M5A1
+    sty M5A2
+    lda #6
+    sta STRLEN
+    jsr str_alloc
+    lda #60
+    jsr div24               ; seconds
+    lda #60
+    jsr div24
+    ldy #4
+    jsr put2                ; ss
+    lda #60
+    jsr div24
+    ldy #2
+    jsr put2                ; mm
+    lda M5A0
+    ldy #0
+    jsr put2                ; hh
+    pla
+    tax
+    sec
+tt_no:
+    rts
+
+; A (0-99) -> two digits at (STRPTR),y
+put2:
+    ldx #$2F
+p2_tens:
+    inx
+    sec
+    sbc #10
+    bcs p2_tens
+    adc #$3A                ; the units digit, as a character
+    pha
+    txa
+    sta (STRPTR),y
+    iny
+    pla
+    sta (STRPTR),y
+    rts
+
+; M5A0..M5A2 / A -> quotient in M5A0..M5A2, remainder in A (divisor < 128)
+div24:
+    sta M5D
+    lda #0
+    ldy #24
+d24_loop:
+    asl M5A0
+    rol M5A1
+    rol M5A2
+    rol a
+    cmp M5D
+    bcc d24_next
+    sbc M5D
+    inc M5A0
+d24_next:
+    dey
+    bne d24_loop
+    rts
+
+; M5A0..M5A2 = M5A0..M5A2 * A + M5T0 (24 bits)
+mul_add:
+    sta M5D
+    lda M5A0
+    sta M5T1
+    lda M5A1
+    sta M5T2
+    lda M5A2
+    pha
+    lda M5T0
+    sta M5A0
+    lda #0
+    sta M5A1
+    sta M5A2
+    pla
+    sta M5T0                ; M5T1/M5T2/M5T0 = the multiplicand
+ma_loop:
+    lsr M5D
+    bcc ma_skip
+    clc
+    lda M5A0
+    adc M5T1
+    sta M5A0
+    lda M5A1
+    adc M5T2
+    sta M5A1
+    lda M5A2
+    adc M5T0
+    sta M5A2
+ma_skip:
+    asl M5T1
+    rol M5T2
+    rol M5T0
+    lda M5D
+    bne ma_loop
+    rts
+
+; TI$ = "hhmmss": C set when the statement at X is one (and it is done)
+ti_let:
+    jsr ti_at
+    bcc tl_no
+    lda TOKBUF+3,x
+    cmp #$B2
+    beq tl_yes
+tl_no:
+    clc
+    rts
+tl_yes:
+    inx
+    inx
+    inx
+    inx
+    jsr is_str_start
+    bcs tl_str
+    ldx #ERR_TYPE
+    jmp basic_error
+tl_str:
+    jsr str_expr
+    lda STRLEN
+    cmp #6
+    bne tl_illq
+    lda #0
+    sta M5A0
+    sta M5A1
+    sta M5A2
+    ldy #0
+    jsr tl_pair             ; hours
+    ldy #2
+    jsr tl_pair             ; minutes
+    ldy #4
+    jsr tl_pair             ; seconds
+    lda #0
+    sta M5T0
+    lda #60
+    jsr mul_add             ; jiffies
+    lda M5A0
+    ldx M5A1
+    ldy M5A2
+    jsr $FFDB               ; SETTIM
+    sec
+    rts
+tl_illq:
+    jmp m5_illq
+
+; two digits at (STRPTR),y: acc = acc * 60 + value. As in stock, only the
+; length is checked: a digit is its character minus "0", and the clock
+; wraps hours past 23 itself
+tl_pair:
+    jsr tl_digit
+    sta M5T0
+    asl a
+    asl a
+    adc M5T0
+    asl a                   ; tens * 10
+    sta M5T0
+    iny
+    jsr tl_digit
+    clc
+    adc M5T0
+    sta M5T0
+    lda #60
+    jmp mul_add
+tl_digit:
+    lda (STRPTR),y
+    sec
+    sbc #$30
+    rts
 
 strout:
     sta $22
