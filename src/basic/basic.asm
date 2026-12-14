@@ -67,7 +67,6 @@ banner_done:
     sta $33
     lda #$A0
     sta $34
-basic_warm:
 main_loop:
     ldx #$FF                ; top level: the stack holds nothing we need
     txs
@@ -207,6 +206,8 @@ read_line:
     ldy #0
 rl_loop:
     jsr $FFE4
+    beq rl_loop
+    cmp #$03                ; RUN/STOP is not part of the line
     beq rl_loop
     cmp #$0D
     beq rl_done
@@ -2405,6 +2406,14 @@ rd_link:
     lda #1
 rl_end:
     rts
+
+; warm start ($A002: RUN/STOP + RESTORE, BRK): the program and variables
+; stay; output back to the screen, READY. on the line below the top
+basic_warm:
+    jsr $FFCC
+    lda #$0D
+    jsr $FFD2
+    jmp main_loop
 
 strout:
     sta $22

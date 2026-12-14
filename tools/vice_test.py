@@ -1328,6 +1328,57 @@ def _rs_receive_case(baud):
     return case
 
 
+def _rs_xline_send(v, cmd, text):
+    code, data = rs_open(BAUD_CODE[1200], cmd)
+    body = (code + "    lda $0297\n    sta $C101\n    ldx #2\n    jsr $FFC9\n")
+    for ch in text:
+        body += "    lda #$%02X\n    jsr $FFD2\n" % ord(ch)
+    body += ("    jsr $FFCC\n    ldx #120\nxl_w1:\n    ldy #0\nxl_w2:\n    dey\n    bne xl_w2\n"
+             "    dex\n    bne xl_w1\n    lda $0297\n    sta $C102\n    lda $029D\n    sta $C103\n"
+             "    lda $029E\n    sta $C104\n    jmp rs_end\n" + data + "rs_end:")
+    r = run_stub(v, body, timeout_s=30)
+    v.resume(0.5)
+    return r
+
+
+def case_rs232_xline_cts(v):
+    """x-line handshake (command bit 0) with CTS off (VICE -rsuserctsinv):
+    the bytes wait in the buffer and status bit 4 says why; once CTS is on,
+    the next CHROUT sends them all. 3-line ignores CTS."""
+    r = _rs_xline_send(v, 0x01, "AB")
+    assert MODEM.received() == b"", "sent without CTS: %r" % MODEM.received()
+    assert r[1] & 0x10, "status $%02X, want bit 4 (CTS missing)" % r[1]
+    assert (r[3] - r[2]) & 0xFF == 2, "transmit buffer %d..%d, want 2 bytes waiting" % (r[2], r[3])
+    v.cmd('resourceset "RsUserCTSInv" "0"')
+    run_stub(v, "    ldx #2\n    jsr $FFC9\n    lda #$43\n    jsr $FFD2\n    jsr $FFCC\n")
+    deadline = time.time() + 20
+    while time.time() < deadline and len(MODEM.received()) < 3:
+        v.resume(0.5)
+    assert MODEM.received() == b"ABC", "after CTS on: %r" % MODEM.received()
+    v.cmd('resourceset "RsUserCTSInv" "1"')
+    run_stub(v, "    lda #2\n    jsr $FFC3\n")
+    _rs_xline_send(v, 0x00, "D")
+    deadline = time.time() + 20
+    while time.time() < deadline and len(MODEM.received()) < 4:
+        v.resume(0.5)
+    assert MODEM.received() == b"ABCD", "3-line without CTS: %r" % MODEM.received()
+
+
+def case_rs232_xline_dsr(v):
+    """x-line with DSR off (VICE -rsuserdsrinv): OPEN sets status bit 6 and
+    nothing is sent; RTS and DTR are on, as outputs (port B bits 1, 2)."""
+    r = _rs_xline_send(v, 0x01, "AB")
+    assert r[0] & 0x40, "status after OPEN $%02X, want bit 6 (DSR missing)" % r[0]
+    assert MODEM.received() == b"", "sent without DSR: %r" % MODEM.received()
+    ddr, port = v.mem(0xDD03, 0xDD03)[0], v.mem(0xDD01, 0xDD01)[0]
+    assert ddr & 0x06 == 0x06 and port & 0x06 == 0x06, "port B $%02X, DDR $%02X" % (port, ddr)
+
+
+def rs232_line_args(flag):
+    base = rs232_args(1200)
+    return lambda: base() + [flag]
+
+
 def case_rs232_empty_status(v):
     """GETIN with nothing received: A = 0 and status bit 3 (buffer empty);
     READST on device 2 returns that status and clears it."""
@@ -1463,6 +1514,70 @@ def case_keyboard_matrix(v):
     assert i >= 0, "shifted quote not typed:\n" + "\n".join(s)
     j = _find(s, "RUN")
     assert j > i and s[j + 1].strip() == "OK", "\n".join(s)
+
+
+def _rows(v):
+    return [(i, ln.strip()) for i, ln in enumerate(v.screen()) if ln.strip()]
+
+
+def case_stop_restore_warm_start(v):
+    """RESTORE alone changes nothing; RUN/STOP + RESTORE (VICE keys Escape,
+    Page Up) warm starts: vectors, VIC and screen set up again, READY. on
+    row 1; the program and its variables stay; it also breaks a RUN."""
+    v.type_keys("10 PRINT 1\r20 GOTO 20\rA=5\r", run_s=1.0)
+    irq = v.mem(0x0314, 0x0315)
+    v.poke(0xD020, [2])
+    v.poke(0x0314, [0x81, 0xEA])    # IRQ through the exit only (published $EA81)
+    v.press_keys(["Prior"])
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 2, "RESTORE alone reset the border"
+    assert v.mem(0x0314, 0x0315) == bytes([0x81, 0xEA]), "RESTORE alone reset $0314"
+    v.press_keys(["Escape+Prior"])
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 14, "border not reset"
+    assert v.mem(0x0314, 0x0315) == irq, "$0314 is %s" % v.mem(0x0314, 0x0315).hex()
+    assert _rows(v) == [(1, "READY.")], "screen after warm start: %r" % _rows(v)
+    v.type_keys("PRINT A\r", run_s=1.0)
+    r = _rows(v)
+    assert [t for _, t in r[1:3]] == ["PRINT A", "5"], "variables lost: %r" % r
+    v.type_keys("RUN\r", run_s=1.0)
+    v.press_keys(["Escape+Prior"])
+    assert _rows(v) == [(1, "READY.")], "RUN not broken: %r" % _rows(v)
+    v.type_keys("LIST\r", run_s=1.0)
+    r = [t for _, t in _rows(v)]
+    assert r[2:4] == ["10 PRINT 1", "20 GOTO 20"], "program lost: %r" % r
+
+
+def case_brk_warm_start(v):
+    """BRK warm starts like RUN/STOP + RESTORE."""
+    v.poke(0xD020, [2])
+    start_stub(v, "    .byte $00, $EA\n")          # BRK, NOP
+    v.resume(1.0)
+    assert v.mem(0xC100, 0xC100)[0] != 0xAA, "BRK returned into the program"
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 14, "border not reset"
+    assert _rows(v) == [(1, "READY.")], "screen after BRK: %r" % _rows(v)
+
+
+def case_restore_cartridge(v):
+    """With an autostart cartridge signature (CBM80 at $8004) RESTORE goes
+    through the cartridge's NMI vector $8002."""
+    stub = [0xEE, 0xF0, 0xC1, 0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40]  # inc $C1F0, restore, RTI
+    v.poke(0xC200, stub)
+    v.poke(0xC1F0, [0])
+    v.poke(0x8002, [0x00, 0xC2, 0xC3, 0xC2, 0xCD, 0x38, 0x30])  # $C200, "CBM80"
+    v.press_keys(["Prior"])
+    v.poke(0x8004, [0])
+    assert v.mem(0xC1F0, 0xC1F0)[0] == 1, "cartridge NMI vector not used"
+
+
+def case_reset_cartridge(v):
+    """RESET with CBM80 at $8004 ($C3 $C2 $CD $38 $30, as cartridges carry
+    it) jumps through $8000 before any setup."""
+    v.poke(0xC200, [0xEE, 0xF0, 0xC1, 0x4C, 0x03, 0xC2])     # inc $C1F0; jmp *
+    v.poke(0xC1F0, [0])
+    v.poke(0x8000, [0x00, 0xC2, 0x00, 0xC2, 0xC3, 0xC2, 0xCD, 0x38, 0x30])
+    v.cmd("reset 0", quiet_s=1.0)
+    v.resume(1.0)
+    v.poke(0x8004, [0])
+    assert v.mem(0xC1F0, 0xC1F0)[0] == 1, "cartridge start vector not used"
 
 
 def font_args():
@@ -1624,6 +1739,10 @@ CASES = [
     case_screen_is_40_columns,
     case_keyboard_matrix,
     case_keyboard_cbm_ctrl_keys,
+    case_stop_restore_warm_start,
+    case_brk_warm_start,
+    case_restore_cartridge,
+    case_reset_cartridge,
 ] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory
@@ -1664,6 +1783,8 @@ RS232_CASES = [
     (_rs_send_case(2400), rs232_args(2400)),
     (_rs_receive_case(300), rs232_args(300)),
     (_rs_receive_case(1200), rs232_args(1200)),
+    (case_rs232_xline_cts, rs232_line_args("-rsuserctsinv")),
+    (case_rs232_xline_dsr, rs232_line_args("-rsuserdsrinv")),
 ]
 
 
