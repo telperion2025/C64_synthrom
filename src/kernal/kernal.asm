@@ -20,7 +20,7 @@ MODE   = $0291      ; bit 7 set: SHIFT+C= may not switch the character set
 LSTSHF = $028E      ; SHFLAG on the previous scan
 CTL_LAST = 15       ; last index in ctl_codes
 XMAX   = $0289      ; keyboard buffer size
-STATUS = $90
+.include "defs.asm"
 
 .org $E000
 
@@ -65,6 +65,8 @@ scr_home:                   ; cursor to row 0, column 0
 .org $E716
 scr_out:                    ; screen editor: output the character in A
     jmp scr_chrout
+
+.include "tape_file.asm"
 
 .org $EA31
 irq_main:

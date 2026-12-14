@@ -14,37 +14,7 @@
 ;   the listener acknowledges the byte by pulling DATA low within 1 ms.
 ; Commands go under ATN; devices answer ATN by pulling DATA within 1 ms.
 
-IEC_PORT     = $DD00
-IEC_ATN      = $08
-IEC_CLK_OUT  = $10
-IEC_DATA_OUT = $20
-IEC_CLK_IN   = $40
-IEC_DATA_IN  = $80
 
-SA     = $B9
-FA     = $BA
-FNADR  = $BB
-FNLEN  = $B7
-LFN    = $B8
-STATUS = $90
-MSGFLG = $9D
-VERCK  = $93        ; 0 = LOAD, 1 = VERIFY
-C3PO   = $94        ; bit 7: a byte is buffered in BSOUR for CIOUT
-BSOUR  = $95        ; CIOUT's buffered byte
-LDTND  = $98        ; number of open files
-DFLTN  = $99        ; current input device (0 = keyboard)
-DFLTO  = $9A        ; current output device (3 = screen)
-IECBYT = $A4        ; byte being shifted in or out
-IECCNT = $A5        ; bit counter
-IECEOI = $A3        ; bit 7: EOI seen in the current ACPTR
-IECTMP = $A6        ; line-settle scratch (tape buffer index, idle during IEC)
-EAL    = $AE        ; $AE/$AF load/save pointer
-STAL   = $C1        ; $C1/$C2 save start
-MEMUSS = $C3        ; $C3/$C4 LOAD address from X/Y
-TIMEOUT = $0285
-LAT    = $0259      ; logical file numbers
-FAT    = $0263      ; their device numbers
-SAT    = $026D      ; their secondary addresses (| $60)
 
 ; --- line primitives ---------------------------------------------------
 ; assert (pull low) or release one output line, keeping the other bits
@@ -457,6 +427,13 @@ do_open:
     bne open_not_rs232
     jmp rs232_open
 open_not_rs232:
+    cmp #1
+    bne open_not_tape
+    jsr tape_open
+    bcc open_ok
+    dec LDTND               ; no file: give the table entry back
+    rts
+open_not_tape:
     cmp #4
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
     lda SA
@@ -499,6 +476,11 @@ do_close:
     jsr rs232_close
     jmp close_slot
 close_not_rs232:
+    cmp #1
+    bne close_not_tape
+    jsr tape_close
+    jmp close_slot
+close_not_tape:
     cmp #4
     bcc close_slot
     lda SA
@@ -548,7 +530,11 @@ chkin_found:
     beq chkin_set           ; screen
     cmp #2
     beq chkin_set           ; RS-232 (3-line: nothing to ask the modem)
-    bcc chkin_bad           ; tape data files: not yet
+    bcs chkin_iec
+    bit T_FILE              ; tape: a file open for reading
+    bmi chkin_set
+    jmp err_not_input
+chkin_iec:
     lda #0
     sta STATUS
     lda FA
@@ -587,7 +573,13 @@ chkout_found:
     beq chkout_set
     cmp #2
     beq chkout_set          ; RS-232
-    bcc chkout_bad
+    bcs chkout_iec
+    lda T_FILE              ; tape: a file open for writing
+    beq chkout_bad
+    bmi chkout_bad
+    lda FA
+    bne chkout_set
+chkout_iec:
     lda #0
     sta STATUS
     lda FA
@@ -644,6 +636,10 @@ chrin_dev:
     bne chrin_not_rs232
     jmp rs232_in            ; never waits: 0 and status bit 3 when empty
 chrin_not_rs232:
+    cmp #1
+    bne chrin_not_tape
+    jmp tape_chrin
+chrin_not_tape:
     cmp #4
     bcc chrin_none
     lda STATUS
@@ -671,8 +667,10 @@ do_chrout:
     pla
     jmp scr_chrout
 chrout_dev:
+    cmp #1
+    beq chrout_ok           ; tape
     cmp #2
-    beq chrout_ok
+    beq chrout_ok           ; RS-232
     cmp #4
     bcc chrout_drop
 chrout_ok:
@@ -685,8 +683,13 @@ chrout_ok:
     lda DATA
     ldx DFLTO
     cpx #2
-    bne chrout_iec
+    bne chrout_not_rs232
     jsr rs232_out
+    jmp chrout_done
+chrout_not_rs232:
+    cpx #1
+    bne chrout_iec
+    jsr tape_chrout
     jmp chrout_done
 chrout_iec:
     jsr iec_ciout

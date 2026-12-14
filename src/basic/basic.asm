@@ -27,6 +27,16 @@ RETLO  = $26        ; push_res/pop_res keep the caller's return address here
 RETHI  = $27
 ERR_DIV0 = 7        ; offsets into err_msgs
 ERR_TYPE = 24
+ERR_BREAK = 38
+ERR_NFOUND = 44
+ERR_NDEV = 59
+ERR_NAME = 78
+ERR_ILDEV = 96
+ERR_LOAD = 118
+ERR_VERIFY = 123
+LSVTOK = $5D        ; LOAD / SAVE / VERIFY token while its arguments are parsed
+LSVDEV = $5E
+LSVSA  = $5F
 
 .org $A000
     .word basic_cold
@@ -63,6 +73,7 @@ main_loop:
     txs
     stx $3A                 ; CURLIN high byte $FF: direct mode
     jsr print_ready
+ml_line:                    ; after a program line: no READY., as stock
     jsr read_line
     tya
     beq main_loop
@@ -96,7 +107,7 @@ ml_lnsp_done:
     jsr insert_line
     jsr relink
     jsr do_clr_vars
-    jmp main_loop
+    jmp ml_line
 ml_cmd:
     jsr tokenize_line
     jsr squeeze_spaces
@@ -122,8 +133,10 @@ ml_check_run:
     jmp do_run
 ml_n3:
     cmp #$85
-    bne ml_bare
+    bne ml_n4
     jmp do_input
+ml_n4:
+    jmp ml_more
 ml_bare:
     lda TOKBUF
     cmp #$41
@@ -189,16 +202,6 @@ be_end:
     jsr $FFD2
     jmp main_loop
 
-print_ready:
-    ldx #0
-pr_loop:
-    lda ready,x
-    beq pr_done
-    jsr $FFD2
-    inx
-    bne pr_loop
-pr_done:
-    rts
 
 read_line:
     ldy #0
@@ -1223,14 +1226,7 @@ do_run:
     sta PTRH
 run_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $06
-    iny
-    lda ($FB),y
-    sta $07
-    lda $06
-    ora $07
+    jsr rd_link
     bne oor1
     jmp run_done
 oor1:
@@ -1598,14 +1594,7 @@ find_line:
     sta PTRH
 fl_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $06
-    iny
-    lda ($FB),y
-    sta $07
-    lda $06
-    ora $07
+    jsr rd_link
     beq fl_done
     ldy #2
     lda ($FB),y
@@ -1625,7 +1614,8 @@ fl_done:
     rts
 
 ; Rebuild every line link from the line contents (BASIC V2 relinks after
-; each edit). Inserting a line in the middle moved the later lines but left
+; each edit and after LOAD). Links are the next line's address, as in saved
+; programs; a link whose high byte is 0 ends the program. Inserting a line in the middle moved the later lines but left
 ; their links pointing at the old offsets, so LIST and RUN looped.
 relink:
     lda $2B
@@ -1633,11 +1623,9 @@ relink:
     lda $2C
     sta $FC
 lk_line:
-    ldy #0
+    ldy #1                  ; a link with high byte 0 ends the program
     lda ($FB),y
-    iny
-    ora ($FB),y
-    beq lk_done             ; 0,0: end of program
+    beq lk_done
     ldy #4
 lk_scan:
     lda ($FB),y
@@ -1649,23 +1637,16 @@ lk_end:
     tya
     clc
     adc $FB
-    sta $0E
+    ldy #0
+    sta ($FB),y             ; link = address of the next line
+    pha
     lda $FC
     adc #0
-    sta $0F                 ; $0E/$0F = next line
-    sec
-    lda $0E
-    sbc $2B
-    ldy #0
-    sta ($FB),y             ; link = offset of the next line from TXTTAB
-    lda $0F
-    sbc $2C
     iny
     sta ($FB),y
-    lda $0E
-    sta $FB
-    lda $0F
     sta $FC
+    pla
+    sta $FB
     jmp lk_line
 lk_done:
     rts
@@ -1701,14 +1682,7 @@ insert_line:
     sta $0B
 il_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $08
-    iny
-    lda ($FB),y
-    sta $09
-    lda $08
-    ora $09
+    jsr rd_link
     bne oor8
     jmp il_insert
 oor8:
@@ -1861,18 +1835,10 @@ il_up_done:
     adc #0
     sta $2E
     jsr off_to_abs
-    lda PTRL
-    clc
-    adc $04
-    sta $12
-    lda PTRH
-    adc #0
-    sta $13
-    ldy #0
-    lda $12
+    ldy #0                  ; links: any value with a high byte other
+    lda #1                  ; than 0 until relink puts the real ones
     sta ($FB),y
     iny
-    lda $13
     sta ($FB),y
     lda LNLO
     iny
@@ -1903,10 +1869,9 @@ il_term:
     adc $07
     sta $FC
     ldy #0
-    lda PTRL
+    lda #1
     sta ($FB),y
     iny
-    lda PTRH
     sta ($FB),y
 il_done:
     rts
@@ -1917,14 +1882,7 @@ do_list:
     sta PTRH
 dl_walk:
     jsr off_to_abs
-    ldy #0
-    lda ($FB),y
-    sta $06
-    iny
-    lda ($FB),y
-    sta $07
-    lda $06
-    ora $07
+    jsr rd_link
     beq dl_done
     ldy #2
     lda ($FB),y
@@ -2257,12 +2215,196 @@ err_msgs:
     .byte 0
     .text "TYPE MISMATCH"
     .byte 0
+    .text "BREAK"
+    .byte 0
+    .text "FILE NOT FOUND"
+    .byte 0
+    .text "DEVICE NOT PRESENT"
+    .byte 0
+    .text "MISSING FILE NAME"
+    .byte 0
+    .text "ILLEGAL DEVICE NUMBER"
+    .byte 0
+    .text "LOAD"
+    .byte 0
+    .text "VERIFY"
+    .byte 0
 err_word:
     .text " ERROR"
     .byte 0
 err_in:
     .text " IN "
     .byte 0
+
+ml_more:                    ; more direct-mode statements
+    cmp #$93                ; LOAD, SAVE, VERIFY
+    bcc ml_more_no
+    cmp #$96
+    bcs ml_more_no
+    jmp do_lsv
+ml_more_no:
+    jmp ml_bare
+
+; LOAD / SAVE / VERIFY ["name"[,device[,secondary]]] (direct mode).
+; Device 1 (tape) when none is given; the KERNAL prints its own prompts
+; (SEARCHING, FOUND, LOADING ...) because MSGFLG is set for direct mode.
+do_lsv:
+    sta LSVTOK
+    lda #1
+    sta LSVDEV
+    lda #0
+    sta LSVSA
+    sta STRLEN
+    ldx #1
+    cpx OUTIDX
+    bcs lsv_args
+    jsr is_str_start
+    bcc lsv_dev
+    jsr str_expr
+lsv_dev:
+    jsr lsv_comma
+    bcc lsv_args
+    jsr expr
+    lda $14
+    sta LSVDEV
+    jsr lsv_comma
+    bcc lsv_args
+    jsr expr
+    lda $14
+    sta LSVSA
+lsv_args:
+    cpx OUTIDX
+    bcs lsv_go
+    jmp run_syntax
+lsv_go:
+    lda #$80                ; direct mode: KERNAL messages on
+    jsr $FF90
+    lda STRLEN
+    ldx STRPTR
+    ldy STRPTR+1
+    jsr $FFBD
+    lda #0
+    ldx LSVDEV
+    ldy LSVSA
+    jsr $FFBA
+    lda LSVTOK
+    cmp #$94
+    beq lsv_save
+    sec
+    sbc #$93                ; 0 LOAD, 2 VERIFY -> 0 / 1
+    lsr a
+    pha
+    ldx $2B
+    ldy $2C
+    jsr $FFD5
+    bcs lsv_kerr
+    stx $C1                 ; end of what came in
+    sty $C2
+    jsr $FFB7
+    and #$BF
+    beq lsv_ok
+    pla
+    bne lsv_verr
+    ldx #ERR_LOAD
+    jmp basic_error
+lsv_verr:
+    ldx #ERR_VERIFY
+    jmp basic_error
+lsv_ok:
+    pla
+    bne lsv_verified
+    lda $C1                 ; LOAD: the program ends where the data did
+    sta $2D
+    lda $C2
+    sta $2E
+    jsr relink
+    jmp do_clr_vars
+lsv_verified:
+    lda #<lsv_oktext
+    ldy #>lsv_oktext
+    jmp strout
+lsv_save:
+    jmp lsv_do_save
+lsv_kerr:
+    tax
+    pla
+    txa
+lsv_err:                    ; A = KERNAL error number
+    ldx #ERR_BREAK
+    cmp #0
+    beq lsv_e
+    ldx #ERR_NFOUND
+    cmp #4
+    beq lsv_e
+    ldx #ERR_NDEV
+    cmp #5
+    beq lsv_e
+    ldx #ERR_NAME
+    cmp #8
+    beq lsv_e
+    ldx #ERR_ILDEV
+lsv_e:
+    jmp basic_error
+lsv_do_save:
+    ldx $2D
+    ldy $2E
+    lda #$2B
+    jsr $FFD8
+    bcs lsv_err
+    rts
+; C set (and X past it) when a comma is next
+lsv_comma:
+    cpx OUTIDX
+    bcs lsv_nc
+    lda TOKBUF,x
+    cmp #$2C
+    bne lsv_nc
+    inx
+    sec
+    rts
+lsv_nc:
+    clc
+    rts
+
+lsv_oktext:
+    .byte $0D
+    .text "OK"
+    .byte $0D,0
+
+print_ready:
+    lda $D3                 ; start READY. on a fresh line: after LOADING or
+    beq pr_col0             ; SAVING the cursor is still on the message line
+    lda #$0D
+    jsr $FFD2
+pr_col0:
+    ldx #0
+pr_loop:
+    lda ready,x
+    beq pr_done
+    jsr $FFD2
+    inx
+    bne pr_loop
+pr_done:
+    rts
+
+; the link of the line at ($FB): Z set at the end of the program (high
+; byte 0), else $06/$07 = the next line as an offset from TXTTAB
+rd_link:
+    ldy #1
+    lda ($FB),y
+    beq rl_end
+    sta $07
+    dey
+    lda ($FB),y
+    sec
+    sbc $2B
+    sta $06
+    lda $07
+    sbc $2C
+    sta $07
+    lda #1
+rl_end:
+    rts
 
 strout:
     sta $22

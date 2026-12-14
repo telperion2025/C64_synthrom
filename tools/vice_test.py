@@ -31,6 +31,9 @@ FONT_SRC = os.path.join(ROOT, "src", "chargen", "font.txt")
 # SYNTH_STOCK_ROMS=<dir with VICE's kernal-901227-03.bin, basic-901226-01.bin>
 # runs the cases on the stock ROMs instead: a check that a case asks only
 # for documented behaviour. A local oracle; those images are never committed.
+# SYNTH_ORACLE_ROMS=<same dir> lets case_tape_stock_recorded have the stock
+# ROM record a tape (in a second VICE) for ours to read; skipped without it.
+ORACLE = os.environ.get("SYNTH_ORACLE_ROMS")
 STOCK = os.environ.get("SYNTH_STOCK_ROMS")
 if STOCK:
     KERNAL = os.path.join(STOCK, "kernal-901227-03.bin")
@@ -62,7 +65,9 @@ def screen_code_to_ascii(b):
 class Vice:
     """One headless x64sc session driven over the remote monitor."""
 
-    def __init__(self, extra_args=(), boot_s=4.0):
+    def __init__(self, extra_args=(), boot_s=4.0, kernal=None, basic=None):
+        self.kernal = kernal or KERNAL
+        self.basic = basic or BASIC
         self.port = free_port()
         self.extra_args = list(extra_args)
         self.boot_s = boot_s
@@ -93,7 +98,7 @@ class Vice:
                 raise RuntimeError("Xvfb did not start on %s" % self.display)
             time.sleep(0.1)
         cmd = ["x64sc", "-default", "-config", "/dev/null",
-               "-kernal", KERNAL, "-basic", BASIC, "-chargen", CHARGEN,
+               "-kernal", self.kernal, "-basic", self.basic, "-chargen", CHARGEN,
                "-sounddev", "dummy", "-warp",
                "-remotemonitor", "-remotemonitoraddress",
                "ip4://127.0.0.1:%d" % self.port] + self.extra_args
@@ -386,7 +391,9 @@ def start_stub(v, body):
     src = os.path.join(BUILD, "stub-%d.asm" % v.port)
     out = os.path.join(BUILD, "stub-%d.bin" % v.port)
     with open(src, "w") as f:
-        f.write(".org $C000\n" + body + "\n    lda #$AA\n    sta $C100\nstub_done:\n"
+        # cli: the monitor may have stopped the machine inside an interrupt
+        # handler, and g keeps that I flag; SYS from BASIC starts with it clear
+        f.write(".org $C000\n    cli\n" + body + "\n    lda #$AA\n    sta $C100\nstub_done:\n"
                 "    jmp stub_done\n")
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "asm6502.py"), src, "-o", out],
                    check=True, stdout=subprocess.DEVNULL)
@@ -631,6 +638,33 @@ def case_tape_end_of_tape(v):
     assert _carry(res) and res[0] == 5, "want carry set, A=5; got " + _regs(res)
 
 
+def worn_tap(speed, flutter=0.0, jitter=0, name="vice-worn.tap"):
+    """TESTFILE as a worn preservation copy would play it."""
+    import tape
+    p = tape.block_pulses(tape.header(tape.T_PRG_ABS, 0x3000, 0x3000 + len(TESTFILE),
+                                      "TESTFILE"), leader=0x1A00)
+    p += tape.block_pulses(TESTFILE, leader=0x1500)
+    p = tape.worn(p, speed=speed, flutter=flutter, jitter=jitter)
+    return tape_file(name, p)
+
+
+def case_tape_worn(v):
+    """Preserved tapes are not exact: TESTFILE loads when played up to 15%
+    slow or fast, with 3% flutter and +-24 cycles of jitter on every pulse
+    (the thresholds follow each block's leader). Measured in VICE: ours
+    loads 0.70x..1.30x like this; the stock ROM 0.88x..1.06x."""
+    for speed in (0.85, 0.92, 1.08, 1.15):
+        v.poke(0x3000, list(bytes(32)))
+        tape_reload(v, worn_tap(speed, flutter=0.03, jitter=24))
+        try:
+            res = tape_load(v, "TESTFILE", sa=1)
+        except AssertionError as e:
+            raise AssertionError("speed %.2f: %s" % (speed, e))
+        assert not _carry(res) and not res[4] & 0xBF, "speed %.2f: %s" % (speed, _regs(res))
+        got = v.mem(0x3000, 0x3000 + len(TESTFILE) - 1)
+        assert got == TESTFILE, "speed %.2f: payload differs" % speed
+
+
 def case_tape_prompts(v):
     """Direct-mode messages (MSGFLG bit 7): with no key down LOAD asks for
     PLAY and waits; after PLAY it says OK, SEARCHING FOR <name>, FOUND for
@@ -648,6 +682,234 @@ def case_tape_prompts(v):
     for text in ("OK", "SEARCHING FOR SECOND", "FOUND TESTFILE", "FOUND SECOND", "LOADING"):
         assert _find(s, text) >= 0, "no %r on screen:\n%s" % (text, "\n".join(s))
     assert v.mem(0x2000, 0x2000 + len(SECOND) - 1) == SECOND, "payload differs"
+
+
+# data files: OPEN 1,1,sa,"DATA" / CHROUT or GETIN / CLOSE
+FILE_DATA = bytes((i * 11 + 1) % 255 + 1 for i in range(382))   # no 0 bytes; 2 full blocks
+
+TAPE_OPEN = """
+    lda #1
+    ldx #1
+    ldy #{sa}
+    jsr $FFBA
+    lda #{nlen}
+    ldx #<fname
+    ldy #>fname
+    jsr $FFBD
+    jsr $FFC0
+    php
+    pla
+    sta $C10D
+    sta $C10C
+"""
+
+
+def tape_write_stub(n, sa):
+    """OPEN, CHKOUT, CHROUT n bytes from $C400, CLRCHN, CLOSE."""
+    return (TAPE_OPEN.format(sa=sa, nlen=4) +
+            "    ldx #1\n    jsr $FFC9\n    lda #0\n    sta $FB\n    sta $FC\n"
+            "tw_loop:\n    lda $FB\n    clc\n    adc #$00\n    sta $FD\n    lda $FC\n    adc #$C4\n"
+            "    sta $FE\n    ldy #0\n    lda ($FD),y\n    jsr $FFD2\n"
+            "    inc $FB\n    bne tw_hi\n    inc $FC\ntw_hi:\n"
+            "    lda $FB\n    cmp #$%02X\n    bne tw_loop\n    lda $FC\n    cmp #$%02X\n    bne tw_loop\n"
+            "    jsr $FFCC\n    lda #1\n    jsr $FFC3\n    lda $90\n    sta $C101\n"
+            "    jmp tw_end\nfname:\n    .text \"DATA\"\ntw_end:" % (n & 0xFF, n >> 8))
+
+
+def tape_read_stub(limit=600):
+    """OPEN, CHKIN, GETIN into $C400.. until ST is not 0; ST of each byte at
+    $5000..; count at $C102/$C103."""
+    return (TAPE_OPEN.format(sa=0, nlen=4) +
+            "    lda $C10D\n    lsr a\n    bcs tr_end\n"
+            "    ldx #1\n    jsr $FFC6\n    lda #0\n    sta $FB\n    sta $FC\n"
+            "tr_loop:\n    jsr $FFE4\n    pha\n    lda $FB\n    sta $FD\n    lda $FC\n    clc\n    adc #$C4\n"
+            "    sta $FE\n    ldy #0\n    pla\n    sta ($FD),y\n    lda $FE\n    clc\n    adc #$8C\n    sta $FE\n"
+            "    lda $90\n    sta ($FD),y\n"
+            "    inc $FB\n    bne tr_hi\n    inc $FC\ntr_hi:\n"
+            "    lda $90\n    bne tr_done\n    lda $FC\n    cmp #$%02X\n    bne tr_loop\n"
+            "tr_done:\n    jsr $FFCC\n    lda #1\n    jsr $FFC3\n"
+            "    lda $FB\n    sta $C102\n    lda $FC\n    sta $C103\n"
+            "tr_end:\n    jmp tr_out\nfname:\n    .text \"DATA\"\ntr_out:" % ((limit >> 8) + 1))
+
+
+def tape_read_back(v, want):
+    res = run_stub(v, tape_read_stub(), timeout_s=240)
+    assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN for reading failed: A=$%02X" % res[0]
+    n = res[1] | res[2] << 8
+    got = v.mem(0xC400, 0xC400 + n - 1)
+    st = v.mem(0x5000, 0x5000 + n - 1)
+    assert got == want, "read %d bytes, want %d; first difference at %s" % (
+        n, len(want), next((i for i in range(min(n, len(want))) if got[i] != want[i]), "end"))
+    assert st[-1] == 0x40 and not any(st[:-1]), "ST per byte: last $%02X, others %s" % (
+        st[-1], sorted(set(st[:-1])))
+
+
+def case_tape_file_read(v):
+    """A data file after a program on the tape (tools/tape.py, two full
+    blocks so the terminator has a block of its own): OPEN 1,1,0 finds it,
+    GETIN returns every byte, ST bit 6 comes with the last one."""
+    import tape
+    p = tape.block_pulses(tape.header(tape.T_PRG, 0x2000, 0x2000 + len(SECOND), "PROG"), leader=0x6A00)
+    p += tape.block_pulses(SECOND, leader=0x1500)
+    p += tape.data_file_pulses("DATA", FILE_DATA, eot=True)
+    tape_reload(v, tape_file("vice-data.tap", p))
+    tape_read_back(v, FILE_DATA)
+
+
+def case_tape_file_write(v):
+    """OPEN 1,1,2 + CHROUT 300 bytes + CLOSE: VICE records a type-4 header
+    named DATA, type-2 blocks with the bytes and the 0 terminator, then an
+    end-of-tape header; then our ROM reads the file back."""
+    import tape
+    data = FILE_DATA[:300]
+    poke_block(v, 0xC400, data)
+    v.cmd("tapectrl 4")
+    res = run_stub(v, tape_write_stub(len(data), sa=2), timeout_s=240)
+    v.cmd("tapectrl 0")
+    assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN for writing failed: A=$%02X" % res[0]
+    flush_tape(v)
+    path = os.path.join(BUILD, "vice-rec.tap")
+    blocks = tape.decode_blocks(tape.read_tap(path))
+    assert all(ok for _, _, ok in blocks), "bad checksum on tape"
+    firsts = [d for cd, d, ok in blocks if cd == 0x89]
+    assert [cd for cd, _, _ in blocks] == [0x89, 0x09] * len(firsts), "copies %r" % blocks
+    assert firsts[0][0] == 4 and firsts[0][5:21] == b"DATA" + b" " * 12, "header %s" % firsts[0][:21].hex()
+    assert firsts[-1][0] == 5, "no end-of-tape header"
+    assert tape.data_file_bytes(firsts[1:-1]) == data, "data blocks differ"
+    tape_reload(v, path)
+    tape_read_back(v, data)
+
+
+def _stopwatch(v):
+    import re
+    m = re.search(r"Stopwatch:\s*(\d+)", v.cmd("sw").replace(",", ""))
+    assert m, "no stopwatch reading"
+    return int(m.group(1))
+
+
+def case_tape_found_pause(v):
+    """In direct mode (MSGFLG bit 7) the motor stops after FOUND until the
+    C= key or a timeout of about 10 s, then LOADING (stock: 11.7 s from FOUND
+    to LOADING on screen, of which 9.9 s is the pause).
+    Timed in emulated cycles at real speed, polling the screen."""
+    v.poke(0x009D, [0x80])
+    v.cmd("warp off")
+    v.cmd("tapectrl 1")
+    start_stub(v, load_stub("TESTFILE", sa=1, dev=1))
+    v.cmd("sw reset")
+    found = None
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        v.resume(0.05)
+        s = v.screen()
+        if found is None and _find(s, "FOUND TESTFILE") >= 0:
+            found = _stopwatch(v)
+            motor = v.mem(0x0001, 0x0001)[0]
+            assert motor & 0x20, "motor still on after FOUND ($01=$%02X)" % motor
+        if found is not None and _find(s, "LOADING") >= 0:
+            pause = (_stopwatch(v) - found) / 985248.0
+            v.cmd("warp on")
+            print("    FOUND to LOADING: %.1f s" % pause)
+            assert 8.5 < pause < 12.5, "FOUND pause %.1f s" % pause
+            wait_stub(v, 120)
+            return
+    raise AssertionError("no FOUND / LOADING:\n" + "\n".join(v.screen()))
+
+
+# data files: OPEN 1,1,sa,"DATA" / CHROUT or GETIN / CLOSE
+FILE_DATA = bytes((i * 11 + 1) % 255 + 1 for i in range(382))   # no 0 bytes; 2 full blocks
+
+TAPE_OPEN = """
+    lda #1
+    ldx #1
+    ldy #{sa}
+    jsr $FFBA
+    lda #{nlen}
+    ldx #<fname
+    ldy #>fname
+    jsr $FFBD
+    jsr $FFC0
+    php
+    pla
+    sta $C10D
+    sta $C10C
+"""
+
+
+def tape_write_stub(n, sa):
+    """OPEN, CHKOUT, CHROUT n bytes from $C400, CLRCHN, CLOSE."""
+    return (TAPE_OPEN.format(sa=sa, nlen=4) +
+            "    ldx #1\n    jsr $FFC9\n    lda #0\n    sta $FB\n    sta $FC\n"
+            "tw_loop:\n    lda $FB\n    clc\n    adc #$00\n    sta $FD\n    lda $FC\n    adc #$C4\n"
+            "    sta $FE\n    ldy #0\n    lda ($FD),y\n    jsr $FFD2\n"
+            "    inc $FB\n    bne tw_hi\n    inc $FC\ntw_hi:\n"
+            "    lda $FB\n    cmp #$%02X\n    bne tw_loop\n    lda $FC\n    cmp #$%02X\n    bne tw_loop\n"
+            "    jsr $FFCC\n    lda #1\n    jsr $FFC3\n    lda $90\n    sta $C101\n"
+            "    jmp tw_end\nfname:\n    .text \"DATA\"\ntw_end:" % (n & 0xFF, n >> 8))
+
+
+def tape_read_stub(limit=600):
+    """OPEN, CHKIN, GETIN into $C400.. until ST is not 0; ST of each byte at
+    $5000..; count at $C102/$C103."""
+    return (TAPE_OPEN.format(sa=0, nlen=4) +
+            "    lda $C10D\n    lsr a\n    bcs tr_end\n"
+            "    ldx #1\n    jsr $FFC6\n    lda #0\n    sta $FB\n    sta $FC\n"
+            "tr_loop:\n    jsr $FFE4\n    pha\n    lda $FB\n    sta $FD\n    lda $FC\n    clc\n    adc #$C4\n"
+            "    sta $FE\n    ldy #0\n    pla\n    sta ($FD),y\n    lda $FE\n    clc\n    adc #$8C\n    sta $FE\n"
+            "    lda $90\n    sta ($FD),y\n"
+            "    inc $FB\n    bne tr_hi\n    inc $FC\ntr_hi:\n"
+            "    lda $90\n    bne tr_done\n    lda $FC\n    cmp #$%02X\n    bne tr_loop\n"
+            "tr_done:\n    jsr $FFCC\n    lda #1\n    jsr $FFC3\n"
+            "    lda $FB\n    sta $C102\n    lda $FC\n    sta $C103\n"
+            "tr_end:\n    jmp tr_out\nfname:\n    .text \"DATA\"\ntr_out:" % ((limit >> 8) + 1))
+
+
+def tape_read_back(v, want):
+    res = run_stub(v, tape_read_stub(), timeout_s=240)
+    assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN for reading failed: A=$%02X" % res[0]
+    n = res[1] | res[2] << 8
+    got = v.mem(0xC400, 0xC400 + n - 1)
+    st = v.mem(0x5000, 0x5000 + n - 1)
+    assert got == want, "read %d bytes, want %d; first difference at %s" % (
+        n, len(want), next((i for i in range(min(n, len(want))) if got[i] != want[i]), "end"))
+    assert st[-1] == 0x40 and not any(st[:-1]), "ST per byte: last $%02X, others %s" % (
+        st[-1], sorted(set(st[:-1])))
+
+
+def case_tape_file_read(v):
+    """A data file after a program on the tape (tools/tape.py, two full
+    blocks so the terminator has a block of its own): OPEN 1,1,0 finds it,
+    GETIN returns every byte, ST bit 6 comes with the last one."""
+    import tape
+    p = tape.block_pulses(tape.header(tape.T_PRG, 0x2000, 0x2000 + len(SECOND), "PROG"), leader=0x6A00)
+    p += tape.block_pulses(SECOND, leader=0x1500)
+    p += tape.data_file_pulses("DATA", FILE_DATA, eot=True)
+    tape_reload(v, tape_file("vice-data.tap", p))
+    tape_read_back(v, FILE_DATA)
+
+
+def case_tape_file_write(v):
+    """OPEN 1,1,2 + CHROUT 300 bytes + CLOSE: VICE records a type-4 header
+    named DATA, type-2 blocks with the bytes and the 0 terminator, then an
+    end-of-tape header; then our ROM reads the file back."""
+    import tape
+    data = FILE_DATA[:300]
+    poke_block(v, 0xC400, data)
+    v.cmd("tapectrl 4")
+    res = run_stub(v, tape_write_stub(len(data), sa=2), timeout_s=240)
+    v.cmd("tapectrl 0")
+    assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN for writing failed: A=$%02X" % res[0]
+    flush_tape(v)
+    path = os.path.join(BUILD, "vice-rec.tap")
+    blocks = tape.decode_blocks(tape.read_tap(path))
+    assert all(ok for _, _, ok in blocks), "bad checksum on tape"
+    firsts = [d for cd, d, ok in blocks if cd == 0x89]
+    assert [cd for cd, _, _ in blocks] == [0x89, 0x09] * len(firsts), "copies %r" % blocks
+    assert firsts[0][0] == 4 and firsts[0][5:21] == b"DATA" + b" " * 12, "header %s" % firsts[0][:21].hex()
+    assert firsts[-1][0] == 5, "no end-of-tape header"
+    assert tape.data_file_bytes(firsts[1:-1]) == data, "data blocks differ"
+    tape_reload(v, path)
+    tape_read_back(v, data)
 
 
 def save_stub(name, start, end, sa=0, dev=1):
@@ -707,6 +969,168 @@ def case_tape_save_then_load(v):
     assert not _carry(res) and (res[1] | res[2] << 8) == 0x5000 + len(SAVE_DATA), res[:5].hex()
     assert v.mem(0x5000, 0x5000 + len(SAVE_DATA) - 1) == SAVE_DATA, "saved file reads back different"
     case_jiffy_clock_advances(v)
+
+
+def case_tape_stock_recorded(v):
+    """A tape recorded by the stock ROM, as preserved tapes were: in a second
+    VICE the stock KERNAL SAVEs SAVED (SA 0) and writes a data file DATA
+    (OPEN 1,1,2, 300 bytes); ours LOADs the program and reads the file."""
+    if not ORACLE:
+        raise Skip("no stock ROMs to record with (set SYNTH_ORACLE_ROMS)")
+    import tape
+    path = tape_file("vice-stockrec.tap", [tape.SHORT] * 8)
+    data = FILE_DATA[:300]
+    with Vice(extra_args=tape_args(path), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+              basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+        res = tape_save(s)
+        assert not _carry(res), "stock SAVE failed"
+        poke_block(s, 0xC400, data)
+        s.cmd("tapectrl 4")
+        run_stub(s, tape_write_stub(len(data), sa=2), timeout_s=240)
+        s.cmd("tapectrl 0")
+        flush_tape(s)
+    tape_reload(v, path)
+    res = tape_load(v, "SAVED", sa=0, xy=0x5000)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x5000 + len(SAVE_DATA), _regs(res)
+    assert v.mem(0x5000, 0x5000 + len(SAVE_DATA) - 1) == SAVE_DATA, "program differs"
+    tape_read_back(v, data)
+
+
+# Tape images from the wild, fetched at test time into build/wild (never
+# committed) and pinned by SHA-256; without network the case prints SKIP.
+# DRAX CAUGHT: PSID64 (Roland Hermans) wrapping "Caught in the Middle" by
+# Drax, in standard KERNAL format, from an open ESP8266 datasette project.
+WILD_DRAX = ("draxcaught.tap",
+             "https://raw.githubusercontent.com/jamarju/esp8266-c64-tape-emulator/"
+             "ce65a561fd73f656431c8f2d9b6ea12d703bca3c/firmware/data/draxcaught.tap",
+             "d5ff0ca480ba2bd4088fa027ffd50669eb169fcbbee6f12f99950e89311fc4af")
+
+
+def fetch_wild(entry):
+    import hashlib
+    import urllib.request
+    name, url, sha = entry
+    d = os.path.join(BUILD, "wild")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name)
+    if not os.path.exists(path):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data = r.read()
+        except Exception as e:
+            raise Skip("cannot fetch %s: %s" % (name, e))
+        with open(path, "wb") as f:
+            f.write(data)
+    data = open(path, "rb").read()
+    if hashlib.sha256(data).hexdigest() != sha:
+        os.unlink(path)
+        raise AssertionError("%s: SHA-256 differs from the pinned one" % name)
+    return path
+
+
+def case_tape_wild_drax(v):
+    """A tape image from the wild: as published, LOAD typed into BASIC loads
+    it; worn (0.9x speed, 3% flutter, +-24 cycles jitter) it loads
+    byte-exact too; and SYS 2059 (run here from the monitor: our BASIC has no
+    SYS yet) starts the PSID64 player, whose screen shows the tune's title."""
+    import tape
+    path = fetch_wild(WILD_DRAX)
+    pulses = tape.read_tap(path)
+    blocks = tape.decode_blocks(pulses)
+    hdr, prg = blocks[0][1], blocks[2][1]
+    start = hdr[1] | hdr[2] << 8
+    v.cmd("tapectrl 0")
+    v.cmd('attach "%s" 1' % path, quiet_s=1.0)
+    s = _basic(v, "LOAD", press=1)
+    assert _find(s, "FOUND DRAX CAUGHT") >= 0 and _find(s, "ERROR") < 0, "\n".join(s)
+    assert v.mem(start, start + len(prg) - 1) == prg, "program differs"
+    end = v.mem(0x2D, 0x2E)
+    assert end[0] | end[1] << 8 == start + len(prg), "VARTAB $%02X%02X" % (end[1], end[0])
+    v.poke(start, [0, 0])
+    tape_reload(v, tape_file("vice-wild-worn.tap", tape.worn(pulses, speed=0.9, flutter=0.03,
+                                                                   jitter=24)))
+    res = tape_load(v, "DRAX", sa=1)
+    assert not _carry(res) and not res[4] & 0xBF, "worn: " + _regs(res)
+    assert v.mem(start, start + len(prg) - 1) == prg, "worn: program differs"
+    v.cmd("g 080b")
+    v.resume(4.0)
+    s = v.screen()
+    assert _find(s, "AUGHT IN THE") >= 0 and _find(s, "$1000-$2412") >= 0, "\n".join(s)
+
+
+def case_basic_saved_loads_on_stock(v):
+    """A program SAVEd from our BASIC carries stock-style line links: in a
+    second VICE the stock ROMs LOAD it, LIST it and RUN it."""
+    if not ORACLE:
+        raise Skip("no stock ROMs to load with (set SYNTH_ORACLE_ROMS)")
+    v.type_keys("10 PRINT \"HELLO\"\r20 PRINT 2+3\r", run_s=1.0)
+    _basic(v, 'SAVE"PROG"', press=4)
+    v.cmd("tapectrl 0")
+    flush_tape(v)
+    rec = os.path.join(BUILD, "vice-rec.tap")
+    with Vice(extra_args=tape_args(rec), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+              basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+        s.cmd("tapectrl 0")
+        _basic(s, 'LOAD"PROG"', press=1)
+        out = _basic(s, "LIST", 10)
+        assert _find(out, '10 PRINT "HELLO"') >= 0 and _find(out, "20 PRINT 2+3") >= 0, "\n".join(out)
+        out = _basic(s, "RUN", 10)
+        assert out[1].strip() == "HELLO" and out[2].strip() == "5", "\n".join(out)
+
+
+def _basic(v, line, timeout_s=180, press=None):
+    """Type a direct-mode line and run until READY. shows below it; returns
+    the screen from the typed line on. press is the tape button to press
+    once the prompt is up (pressed earlier, the KERNAL's motor interlock
+    would run the tape past the file while the line is still being typed)."""
+    v.type_keys(line + "\r", run_s=1.0)
+    if press:
+        s = v.screen()
+        want = "PRESS RECORD & PLAY ON TAPE" if press == 4 else "PRESS PLAY ON TAPE"
+        assert _find(s, want) >= 0, "no %r:\n%s" % (want, "\n".join(s))
+        v.cmd("tapectrl %d" % press)
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        s = v.screen()
+        at = [j for j, ln in enumerate(s) if ln.strip() == line]
+        if at and any(ln.strip() == "READY." for ln in s[at[-1]:]):
+            return s[at[-1]:]
+        v.resume(0.5)
+    raise AssertionError("no READY. after %s:\n%s" % (line, "\n".join(v.screen())))
+
+
+def case_basic_save_load(v):
+    """The CSAVE/CLOAD round trip typed at the keyboard: SAVE"PROG" (RECORD
+    pressed at the prompt), wipe the program, LOAD"PROG" from the
+    recording, LIST and RUN it, then VERIFY"PROG" says OK, and ?VERIFY
+    ERROR once a line is added."""
+    v.type_keys("10 PRINT \"HELLO\"\r20 PRINT 2+3\r", run_s=1.0)
+    s = _basic(v, 'SAVE"PROG"', press=4)
+    assert _find(s, "SAVING PROG") >= 0, "no SAVING:\n" + "\n".join(s)
+    v.cmd("tapectrl 0")
+    flush_tape(v)
+    v.poke(0x0801, [0, 0])          # forget the program (a null first link)
+    rec = os.path.join(BUILD, "vice-rec.tap")
+    v.cmd('attach "%s" 1' % rec, quiet_s=1.0)
+    s = _basic(v, 'LOAD"PROG"', press=1)
+    for text in ("SEARCHING FOR PROG", "FOUND PROG", "LOADING"):
+        assert _find(s, text) >= 0, "no %r:\n%s" % (text, "\n".join(s))
+    assert _find(s, "ERROR") < 0, "\n".join(s)
+    s = _basic(v, "LIST", 10)
+    assert _find(s, '10 PRINT "HELLO"') >= 0 and _find(s, "20 PRINT 2+3") >= 0, "\n".join(s)
+    s = _basic(v, "RUN", 10)
+    assert s[1].strip() == "HELLO" and s[2].strip() == "5", "\n".join(s)
+    v.cmd("tapectrl 0")
+    v.cmd('attach "%s" 1' % rec, quiet_s=1.0)
+    s = _basic(v, 'VERIFY"PROG"', press=1)
+    tail = [ln.strip() for ln in s]
+    assert "OK" in tail[tail.index("SEARCHING FOR PROG"):] and \
+        not any("ERROR" in ln for ln in tail), "\n".join(s)
+    v.type_keys("30 PRINT 1\r", run_s=1.0)       # now memory differs from the tape
+    v.cmd("tapectrl 0")
+    v.cmd('attach "%s" 1' % rec, quiet_s=1.0)
+    s = _basic(v, 'VERIFY"PROG"', press=1)
+    assert any(ln.startswith("?VERIFY") and "ERROR" in ln for ln in s), "\n".join(s)
 
 
 # --- RS-232 (VICE's user-port RS-232 talking to a TCP socket here) ---------
@@ -1219,8 +1643,16 @@ TAPE_CASES = [
     (case_tape_verify, tape_play_args),
     (case_tape_end_of_tape, tape_play_args),
     (case_tape_prompts, tape_play_args),
+    (case_tape_worn, tape_play_args),
+    (case_tape_found_pause, tape_play_args),
+    (case_tape_file_read, tape_play_args),
+    (case_tape_file_write, tape_rec_args),
     (case_tape_save_format, tape_rec_args),
     (case_tape_save_then_load, tape_rec_args),
+    (case_basic_save_load, tape_rec_args),
+    (case_tape_stock_recorded, tape_play_args),
+    (case_basic_saved_loads_on_stock, tape_rec_args),
+    (case_tape_wild_drax, tape_play_args),
 ]
 
 RS232_CASES = [
