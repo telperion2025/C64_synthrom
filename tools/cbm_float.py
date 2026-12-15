@@ -1,45 +1,92 @@
-"""Reference model of the CBM 5-byte floating-point format (MBF).
+"""Reference model of the CBM 5-byte floating-point format and arithmetic.
 
-Layout: [exponent, m1, m2, m3, m4]; value = (-1)^sign * mantissa * 2^(exp-128),
-mantissa normalized so bit 7 of m1 is set; sign is bit 7 of m4; zero has exp=0.
-Test oracle for the ROM's FP package (spec §5).
+Packed (variables, constants): [exponent, m1, m2, m3, m4]. Exponent 0 means
+zero; otherwise value = 0.1m1m2m3m4 (binary, the leading 1 implied) *
+2^(exponent-128), and bit 7 of m1 holds the sign (1 = negative). So 1.0 is
+81 00 00 00 00 and -1.0 is 81 80 00 00 00.
+
+Unpacked (the floating accumulator): exponent, a 32-bit mantissa with the
+leading 1 present, a separate sign, and one extra rounding byte below the
+mantissa. The model keeps mantissa + rounding byte as one 40-bit integer.
+
+The arithmetic is the documented behaviour, measured against the stock ROM in
+VICE as a black box (tools/vice_test.py fp cases); it is the oracle for the
+ROM's FP package (src/basic/fp.asm):
+
+- add/sub: the smaller operand is shifted right into the rounding byte; bits
+  shifted past it are dropped. A carry shifts the sum right one place.
+- mul: a 40-bit shift-and-add product (see _mul40), bits below dropped.
+- div: the 40-bit quotient (dividend mantissa * 2^40 / divisor mantissa),
+  truncated.
+- the result is normalized (shifted left, zeros in); storing it rounds: the
+  mantissa goes up by one when bit 7 of the rounding byte is set.
 """
 
 BIAS = 128
+M40 = (1 << 40) - 1
 
 
 def _norm(exp, m, sign):
     if m == 0:
         return (0, 0, 0)
-    while m & 0x100000000:
-        m = (m >> 1) | (m & 1)
+    while m >> 40:
+        m >>= 1
         exp += 1
-    m &= 0xFFFFFFFF
-    if m == 0:
-        return (0, 0, 0)
-    while not (m & 0x80000000):
+    while not (m >> 39):
         m <<= 1
         exp -= 1
     if exp <= 0:
         return (0, 0, 0)
     if exp > 255:
-        raise OverflowError("float overflow")
-    return (exp, m, sign)
+        raise OverflowError("?OVERFLOW ERROR")
+    return (exp, m & M40, sign)
+
+
+def _mul40(arg32, fac40):
+    """The 40-bit product: the accumulator's bytes, lowest first, are the
+    multiplier. For each bit (lowest first) arg32 is added to the top 32
+    bits when it is set, then the product moves one place right (bits fall
+    off the bottom). A zero byte moves the product eight places; each
+    further zero byte in a row moves it nine (measured on the stock ROM)."""
+    acc = 0
+    prev_zero = False
+    for k in range(5):
+        byte = (fac40 >> (8 * k)) & 0xFF
+        if byte == 0:
+            acc >>= 9 if prev_zero else 8
+            prev_zero = True
+            continue
+        prev_zero = False
+        for _ in range(8):
+            if byte & 1:
+                acc += arg32 << 8
+            acc >>= 1
+            byte >>= 1
+    return acc
 
 
 class CbmFloat:
-    def __init__(self, exp=0, mant=0, sign=0):
-        self.exp, self.mant, self.sign = _norm(exp, mant, sign)
+    """exp (0 = zero), m (40 bits: mantissa with leading 1, then the
+    rounding byte), sign (0/1)."""
 
+    def __init__(self, exp=0, m=0, sign=0, raw=False):
+        if raw:
+            self.exp, self.m, self.sign = exp, m, sign
+        else:
+            self.exp, self.m, self.sign = _norm(exp, m, sign)
+
+    # -- conversions -----------------------------------------------------
     @classmethod
     def from_bytes(cls, b):
         assert len(b) == 5
-        mant = (b[1] << 24) | (b[2] << 16) | (b[3] << 8) | b[4]
-        sign = mant >> 31
-        return cls(b[0], mant & 0x7FFFFFFF, sign)
+        if b[0] == 0:
+            return cls()
+        m = ((b[1] | 0x80) << 32) | (b[2] << 24) | (b[3] << 16) | (b[4] << 8)
+        return cls(b[0], m, b[1] >> 7, raw=True)
 
     @classmethod
     def from_float(cls, x):
+        """Nearest packed value to a Python float (round half up)."""
         if x == 0:
             return cls()
         sign = 1 if x < 0 else 0
@@ -51,81 +98,254 @@ class CbmFloat:
         while x < 0.5:
             x *= 2.0
             exp -= 1
-        mant = int(x * (1 << 32))
-        if mant & 0x100000000:
-            mant >>= 1
+        m = int(x * (1 << 32) + 0.5)
+        if m >> 32:
+            m >>= 1
             exp += 1
-        return cls(exp + BIAS, mant, sign)
+        return cls(exp + BIAS, m << 8, sign)
 
     @classmethod
     def from_int(cls, n):
         if n == 0:
             return cls()
-        sign = 1 if n < 0 else 0
-        m = abs(n)
-        exp = BIAS + m.bit_length()
-        mant = m << (32 - m.bit_length())
-        return cls(exp, mant, sign)
+        mag = abs(n)
+        bits = mag.bit_length()
+        return cls(BIAS + bits, mag << (40 - bits), 1 if n < 0 else 0)
+
+    def rounded(self):
+        """The value as stored: rounding byte folded into the mantissa."""
+        if self.exp == 0:
+            return CbmFloat()
+        m = self.m >> 8
+        exp = self.exp
+        if self.m & 0x80:
+            m += 1
+            if m >> 32:
+                m >>= 1
+                exp += 1
+        if exp > 255:
+            raise OverflowError("?OVERFLOW ERROR")
+        return CbmFloat(exp, m << 8, self.sign, raw=True)
 
     def to_bytes(self):
-        return bytes([self.exp,
-                      (self.mant >> 24) & 0xFF,
-                      (self.mant >> 16) & 0xFF,
-                      (self.mant >> 8) & 0xFF,
-                      (self.mant & 0xFF) | (0x80 if self.sign else 0)])
+        if self.exp == 0:
+            m = self.m >> 8          # usually 0; see div's underflow
+            return bytes([0, (m >> 24) & 0x7F, (m >> 16) & 0xFF, (m >> 8) & 0xFF, m & 0xFF])
+        r = self.rounded()
+        if r.exp == 0:
+            return bytes(5)
+        m = r.m >> 8
+        return bytes([r.exp, ((m >> 24) & 0x7F) | (r.sign << 7),
+                      (m >> 16) & 0xFF, (m >> 8) & 0xFF, m & 0xFF])
 
     def to_float(self):
         if self.exp == 0:
             return 0.0
-        return ((-1) ** self.sign) * (self.mant / float(1 << 32)) * (2.0 ** (self.exp - BIAS))
+        v = self.m / float(1 << 40) * (2.0 ** (self.exp - BIAS))
+        return -v if self.sign else v
 
     def to_int(self):
-        return round(self.to_float())
+        """Truncated toward zero."""
+        v = self.to_float()
+        return int(v)
 
+    # -- arithmetic ------------------------------------------------------
     def neg(self):
-        return CbmFloat(self.exp, self.mant, self.sign ^ 1) if self.exp else self
+        if self.exp == 0:
+            return self
+        return CbmFloat(self.exp, self.m, self.sign ^ 1, raw=True)
 
     def add(self, other):
-        if self.exp == 0:
-            return CbmFloat(other.exp, other.mant, other.sign)
-        if other.exp == 0:
-            return CbmFloat(self.exp, self.mant, self.sign)
-        a, b = (self, other) if self.exp >= other.exp else (other, self)
-        shift = a.exp - b.exp
-        bm = b.mant >> shift if shift <= 32 else 0
-        if shift < 32 and (b.mant << (32 - shift)) & 0x80000000:
-            bm += 1
+        a, b = self, other
+        if a.exp == 0:
+            return b
+        if b.exp == 0:
+            return a
+        if (a.exp, a.m) < (b.exp, b.m):
+            a, b = b, a
+        d = a.exp - b.exp
+        bm = b.m >> d if d < 48 else 0
         if a.sign == b.sign:
-            return CbmFloat(a.exp, a.mant + bm, a.sign)
-        if a.mant >= bm:
-            return CbmFloat(a.exp, a.mant - bm, a.sign)
-        return CbmFloat(a.exp, bm - a.mant, b.sign)
+            return CbmFloat(a.exp, a.m + bm, a.sign)
+        return CbmFloat(a.exp, a.m - bm, a.sign)
 
     def sub(self, other):
         return self.add(other.neg())
 
     def mul(self, other):
-        if self.exp == 0 or other.exp == 0:
-            return CbmFloat()
-        m = self.mant * other.mant
-        exp = self.exp + other.exp - BIAS
-        m >>= 32
-        return CbmFloat(exp, m, self.sign ^ other.sign)
+        """self (a packed operand: its rounding byte is not used) times
+        other (the accumulator: all 40 bits take part)."""
+        if self.exp == 0:
+            # a zero operand: zero, the accumulator's bytes left in it
+            return CbmFloat(0, other.m, 0, raw=True)
+        if other.exp == 0:
+            return other
+        return CbmFloat(self.exp + other.exp - BIAS, _mul40(self.m >> 8, other.m),
+                        self.sign ^ other.sign)
 
     def div(self, other):
+        """self (a packed operand) over other (the accumulator, rounded
+        first). The quotient has 33 significant bits; the rest are 0."""
         if other.exp == 0:
-            raise ZeroDivisionError("division by zero")
+            raise ZeroDivisionError("?DIVISION BY ZERO ERROR")
+        d = other.rounded()
         if self.exp == 0:
-            return CbmFloat()
-        m = (self.mant << 31) // other.mant
-        exp = self.exp - other.exp + BIAS + 1
-        return CbmFloat(exp, m, self.sign ^ other.sign)
+            return CbmFloat(0, d.m, 0, raw=True)
+        q = ((self.m >> 8) << 40) // (d.m >> 8)
+        q = q >> 7 << 7
+        e = self.exp - d.exp + BIAS
+        if q >> 40:
+            q >>= 1
+            e += 1
+        if e < 0:
+            # underflow: zero, with the divisor's bytes left in the
+            # accumulator (what the stock ROM stores for such a result)
+            return CbmFloat(0, d.m, 0, raw=True)
+        if e == 0:
+            # exponent exactly 0: zero, the quotient's bytes stay
+            return CbmFloat(0, q, 0, raw=True)
+        return CbmFloat(e, q, self.sign ^ d.sign)
+
+    def mul10(self):
+        """x * 10 as BASIC's number conversions do it: x rounded, times 4
+        (exponent + 2) plus x, times 2."""
+        r = self.rounded()
+        if r.exp == 0:
+            return r
+        s = CbmFloat(r.exp + 2, r.m, r.sign, raw=True).add(r)
+        if s.exp + 1 > 255:
+            raise OverflowError("?OVERFLOW ERROR")
+        return CbmFloat(s.exp + 1, s.m, s.sign, raw=True)
+
+    def div10(self):
+        """x / 10: x rounded, divided by the constant 10."""
+        return self.rounded().div(CbmFloat.from_int(10))
 
     def cmp(self, other):
-        if self.sign != other.sign:
-            return -1 if self.sign else 1
-        if self.exp != other.exp or self.mant != other.mant:
-            gt = self.exp > other.exp or (self.exp == other.exp and self.mant > other.mant)
-            r = 1 if gt else -1
-            return r if not self.sign else -r
-        return 0
+        """-1, 0 or 1 comparing self (the accumulator) with other (a packed
+        number). The accumulator's rounding bit is added to its last
+        mantissa byte only, as a 9-bit value: no carry into the bytes above
+        (measured on the stock ROM)."""
+        sa = 0 if self.exp == 0 else (-1 if self.sign else 1)
+        sb = 0 if other.exp == 0 else (-1 if other.sign else 1)
+        if sa != sb:
+            return -1 if sa < sb else 1
+        if sa == 0:
+            return 0
+        m = self.m >> 8
+        ka = (self.exp, m >> 8, (m & 0xFF) + (1 if self.m & 0x80 else 0))
+        om = other.m >> 8
+        kb = (other.exp, om >> 8, om & 0xFF)
+        if ka == kb:
+            return 0
+        r = 1 if ka > kb else -1
+        return -r if sa < 0 else r
+
+    def __repr__(self):
+        return "CbmFloat(%s = %r)" % (self.to_bytes().hex(), self.to_float())
+
+
+# -- number conversions (BASIC's FOUT and FIN) -------------------------------
+
+_ONE = CbmFloat.from_int(1)
+_HALF = CbmFloat.from_bytes(bytes([0x80, 0, 0, 0, 0]))
+_E9 = CbmFloat.from_bytes(bytes([0x9E, 0x6E, 0x6B, 0x28, 0x00]))
+_LO = CbmFloat.from_bytes(bytes([0x9B, 0x3E, 0xBC, 0x1F, 0xFD]))   # 99999999.9
+_HI = CbmFloat.from_bytes(bytes([0x9E, 0x6E, 0x6B, 0x27, 0xFE]))   # 999999999.5
+
+
+def fout(x):
+    """The text BASIC prints for x (no trailing space): a space or minus,
+    then up to nine significant digits; E notation outside 0.01 ..
+    999999999. x below 1 is first multiplied by 10^9; then times ten while
+    at most 99999999.9, over ten while above 999999999.5; plus 0.5, the
+    integer part gives the digits."""
+    sign = "-" if x.sign else " "
+    if x.exp == 0:
+        return sign + "0"
+    x = CbmFloat(x.exp, x.m, 0, raw=True)
+    dexp = 0
+    if x.cmp(_ONE) < 0:
+        x = _E9.mul(x)
+        dexp = -9
+    while x.cmp(_LO) <= 0:
+        x = x.mul10()
+        dexp -= 1
+    while x.cmp(_HI) > 0:
+        x = x.div10()
+        dexp += 1
+    x = _HALF.add(x)
+    n = int(x.to_float())
+    if n >= 10 ** 9:
+        n //= 10
+        dexp += 1
+    digits = ("%09d" % n).rstrip("0") or "0"
+    e10 = dexp + 8
+    if -3 < e10 < 9:
+        if e10 < 0:
+            s = "." + "0" * (-e10 - 1) + digits
+        else:
+            s = digits[:e10 + 1].ljust(e10 + 1, "0")
+            if len(digits) > e10 + 1:
+                s += "." + digits[e10 + 1:]
+    else:
+        s = digits[0] + ("." + digits[1:] if len(digits) > 1 else "")
+        s += "E" + ("+" if e10 >= 0 else "-") + "%02d" % abs(e10)
+    return sign + s
+
+
+def fin(text):
+    """(value, characters used) for the number at the start of text, as
+    BASIC reads one: spaces skipped, a sign, digits and a point, then E with
+    a sign and digits. Each digit: x rounded, times ten, plus the digit;
+    then times or over ten for the exponent."""
+    chars = [c for c in text]
+    i = 0
+
+    def peek():
+        nonlocal i
+        while i < len(chars) and chars[i] == " ":
+            i += 1
+        return chars[i] if i < len(chars) else ""
+
+    x = CbmFloat()
+    neg = False
+    after_point = 0
+    point = False
+    c = peek()
+    if c in ("-", "+"):
+        neg = c == "-"
+        i += 1
+    while True:
+        c = peek()
+        if c.isdigit():
+            x = x.mul10().rounded().add(CbmFloat.from_int(int(c)))
+            if point:
+                after_point += 1
+        elif c == "." and not point:
+            point = True
+        else:
+            break
+        i += 1
+    e = 0
+    if peek() == "E":
+        i += 1
+        esign = 1
+        c = peek()
+        if c in ("-", "+"):
+            esign = -1 if c == "-" else 1
+            i += 1
+        while peek().isdigit():
+            e = e * 10 + int(peek()) if e < 10 else 60
+            i += 1
+        e *= esign
+    n = e - after_point
+    while n > 0:
+        x = x.mul10()
+        n -= 1
+    while n < 0:
+        x = x.div10()
+        n += 1
+    if neg:
+        x = x.neg() if x.exp else CbmFloat(0, x.m, x.sign ^ 1, raw=True)
+    return x, i

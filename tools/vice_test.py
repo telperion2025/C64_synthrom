@@ -1645,6 +1645,123 @@ def case_basic_ti_string(v):
     assert _jiffies(v) < 3600, hex(_jiffies(v))
 
 
+# --- the float package through its entry points ---------------------------
+# The stock ROM's documented addresses (memory maps); ours from the label
+# file. Both are checked against tools/cbm_float.py, the reference model.
+FP_STOCK_EP = dict(MOVFM=0xBBA2, MOVMF=0xBBD4, FADD=0xB867, FSUB=0xB850, FMULT=0xBA28,
+                   FDIV=0xBB0F, FOUT=0xBDDD, FIN=0xBCF3)
+
+
+def _fp_ours_ep():
+    lbl = {}
+    for ln in open(os.path.join(BUILD, "synth-basic.lbl")):
+        a, n = ln.split()[:2]
+        lbl[n] = int(a, 16)
+    return dict(MOVFM=lbl["fp_ldfac"], MOVMF=lbl["fp_stfac"], FADD=lbl["fp_addmem"],
+                FSUB=lbl["fp_submem"], FMULT=lbl["fp_mulmem"], FDIV=lbl["fp_divmem"],
+                FOUT=lbl["fp_fout"], FIN=lbl["fp_fin"])
+
+
+def _fp_go(v, code, blobs, res, n):
+    """Load code at $2000 and data blobs with the monitor's bload, run to
+    the end marker, return n bytes from res."""
+    code = list(code) + [0xA9, 0xAA, 0x8D, 0x00, 0xC1]
+    end = 0x2000 + len(code)
+    code += [0x4C, end & 0xFF, end >> 8]
+    for name, addr, data in [("code", 0x2000, bytes(code))] + blobs:
+        path = os.path.join(BUILD, "fp-%s-%d.bin" % (name, v.port))
+        with open(path, "wb") as f:
+            f.write(data)
+        v.cmd('bload "%s" 0 %04x' % (path, addr), quiet_s=0.5)
+    v.poke(0xC100, [0])
+    v.cmd("g 2000", quiet_s=0.2)
+    wait_stub(v, 90)
+    return v.mem(res, res + n - 1)
+
+
+def _jsr(a):
+    return [0x20, a & 0xFF, a >> 8]
+
+
+def _ld(p):
+    return [0xA9, p & 0xFF, 0xA0, p >> 8]
+
+
+def _fp_vectors():
+    import random
+    r = random.Random(64)
+    out = []
+    for _ in range(80):
+        a = bytes([r.randint(0x60, 0xA0)] + [r.randint(0, 255) for _ in range(4)])
+        b = bytes([r.randint(0x60, 0xA0)] + [r.randint(0, 255) for _ in range(4)])
+        if r.random() < 0.3:
+            b = bytes([a[0], a[1] ^ 0x80]) + a[2:4] + bytes([r.randint(0, 255)])
+        out.append((a, b))
+    return out
+
+
+def _fp_check(v, ep, who):
+    from cbm_float import CbmFloat, fout, fin
+    vecs = _fp_vectors()
+    model = {"FADD": lambda a, b: a.add(b), "FSUB": lambda a, b: a.sub(b),
+             "FMULT": lambda a, b: a.mul(b), "FDIV": lambda a, b: a.div(b)}
+    data = b"".join(a + b for a, b in vecs)
+    for op, fn in model.items():
+        code = []
+        for i in range(len(vecs)):
+            p, q = 0x5000 + 10 * i, 0x6000 + 5 * i
+            code += _ld(p + 5) + _jsr(ep["MOVFM"]) + _ld(p) + _jsr(ep[op]) + \
+                [0xA2, q & 0xFF, 0xA0, q >> 8] + _jsr(ep["MOVMF"])
+        raw = _fp_go(v, code, [("data", 0x5000, data)], 0x6000, 5 * len(vecs))
+        for i, (a, b) in enumerate(vecs):
+            want = fn(CbmFloat.from_bytes(a), CbmFloat.from_bytes(b)).to_bytes()
+            got = raw[5 * i:5 * i + 5]
+            assert got == want, "%s %s %s %s: model %s, got %s" % (who, op, a.hex(), b.hex(), want.hex(), got.hex())
+    # FOUT: the text at $0100 after each number
+    nums = [b for _, b in vecs] + [CbmFloat.from_float(x).to_bytes() for x in
+                                   (0.1, 1 / 3.0, 99999999.9, 1e9, 0.001, 0.01, 123.456, -32768.0)]
+    code = []
+    for i in range(len(nums)):
+        q = 0x6000 + 16 * i
+        code += _ld(0x5000 + 5 * i) + _jsr(ep["MOVFM"]) + _jsr(ep["FOUT"]) + \
+            [0xA2, 15, 0xBD, 0x00, 0x01, 0x9D, q & 0xFF, q >> 8, 0xCA, 0x10, 0xF7]
+    raw = _fp_go(v, code, [("data", 0x5000, b"".join(nums))], 0x6000, 16 * len(nums))
+    for i, b in enumerate(nums):
+        got = raw[16 * i:16 * i + 16].split(b"\0")[0].decode("latin1")
+        want = fout(CbmFloat.from_bytes(b))
+        assert got == want, "%s FOUT %s: model %r, got %r" % (who, b.hex(), want, got)
+    # FIN: TXTPTR at each text, CHRGOT, FIN, store
+    texts = ["1", ".5", "123", "1E3", "1.5E-3", "999999999", "9999999999", "3.14159265358979",
+             ".1", "1E38", "1E-38", "65535", "1 2 3", "12E-2", "49322.308209", "1.23456789E+20"]
+    blob = b""
+    at = []
+    for t in texts:
+        at.append(0x4000 + len(blob))
+        blob += t.encode("latin1") + b"\0"
+    code = []
+    for i, p in enumerate(at):
+        q = 0x6000 + 5 * i
+        code += [0xA9, p & 0xFF, 0x85, 0x7A, 0xA9, p >> 8, 0x85, 0x7B] + _jsr(0x0079) + \
+            _jsr(ep["FIN"]) + [0xA2, q & 0xFF, 0xA0, q >> 8] + _jsr(ep["MOVMF"])
+    raw = _fp_go(v, code, [("text", 0x4000, blob)], 0x6000, 5 * len(texts))
+    for i, t in enumerate(texts):
+        want = fin(t)[0].to_bytes()
+        got = raw[5 * i:5 * i + 5]
+        assert got == want, "%s FIN %r: model %s, got %s" % (who, t, want.hex(), got.hex())
+
+
+def case_fp_package(v):
+    """The float package through its entry points (load, add, subtract,
+    multiply, divide, store, print, parse) gives the reference model's
+    bytes and text. With SYNTH_ORACLE_ROMS the stock ROM, at its documented
+    addresses in a second VICE, is held to the same model."""
+    _fp_check(v, FP_STOCK_EP if STOCK else _fp_ours_ep(), "stock" if STOCK else "ours")
+    if ORACLE and not STOCK:
+        with Vice(kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+                  basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+            _fp_check(s, FP_STOCK_EP, "stock")
+
+
 def case_restore_cartridge(v):
     """With an autostart cartridge signature (CBM80 at $8004) RESTORE goes
     through the cartridge's NMI vector $8002."""
@@ -1838,6 +1955,7 @@ CASES = [
     case_basic_usr,
     case_basic_wait,
     case_basic_ti_string,
+    case_fp_package,
 ] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory

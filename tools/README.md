@@ -38,6 +38,23 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   (the stock ROM loads 0.88x..1.06x speed; that case asks for 0.85x..1.15x); RS-232 too, apart from two noted
   stock quirks (OPEN returns carry set; the first received byte arrives one
   bit early).
+- `cbm_float.py` — reference model of the CBM float format and arithmetic
+  (packed and accumulator layouts, add/sub/mul/div, compare, times/over ten,
+  `fout` for printed text, `fin` for parsing). Its rules were measured on the
+  stock ROM in VICE as a black box, through the documented entry points
+  ($BBA2 MOVFM, $BBD4 MOVMF, $B867 FADD, $B850 FSUB, $BA28 FMULT, $BB0F FDIV,
+  $BC5B FCOMP, $BC9B QINT, $BCCC INT, $BDDD FOUT, $BCF3 FIN), including the
+  quirks it keeps: the multiply loses one more place for each further zero
+  byte in a row of the accumulator's mantissa, the quotient has 33 or 34
+  significant bits, a compare adds the rounding bit to the last byte only,
+  FOUT multiplies numbers below 1 by 10^9 first. `tests/test_fp.py` holds the
+  ROM's package to it in the 6502 simulator; `case_fp_package` does the same
+  in VICE, and with `SYNTH_ORACLE_ROMS` also holds the stock ROM to it.
+- `asm6502.py` — the house assembler. `.zp on` (used by the BASIC ROM) makes
+  operands below $100 that are known where they are used (literals and
+  earlier constants) zero-page; `$0000`-style four-digit literals stay
+  absolute. Without it everything is absolute, as before (the KERNAL, whose
+  timing loops were tuned that way).
 - `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
 - `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
 - `petscii.py` — screen-RAM → text grid + hashing helpers.

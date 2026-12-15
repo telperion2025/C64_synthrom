@@ -14,10 +14,12 @@ def f(x):
 
 
 def test_known_encodings():
-    assert f(1.0).to_bytes() == bytes([0x81, 0x80, 0, 0, 0])
-    assert f(2.0).to_bytes() == bytes([0x82, 0x80, 0, 0, 0])
-    assert f(0.5).to_bytes() == bytes([0x80, 0x80, 0, 0, 0])
-    assert f(-1.0).to_bytes() == bytes([0x81, 0x80, 0, 0, 0x80])
+    # bit 7 of the first mantissa byte is the sign; the leading 1 is implied
+    assert f(1.0).to_bytes() == bytes([0x81, 0x00, 0, 0, 0])
+    assert f(2.0).to_bytes() == bytes([0x82, 0x00, 0, 0, 0])
+    assert f(0.5).to_bytes() == bytes([0x80, 0x00, 0, 0, 0])
+    assert f(-1.0).to_bytes() == bytes([0x81, 0x80, 0, 0, 0])
+    assert f(10.0).to_bytes() == bytes([0x84, 0x20, 0, 0, 0])
     assert CbmFloat().to_bytes() == bytes(5)
 
 
