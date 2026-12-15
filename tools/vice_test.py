@@ -1423,7 +1423,8 @@ def case_print_expression(v):
     i = _find(s, "PRINT 2+3")
     assert i >= 0, "\n".join(s)
     assert s[i + 1].strip() == "5", "line after PRINT is %r\n%s" % (s[i + 1], "\n".join(s))
-    assert "READY." in s[i + 2], "\n".join(s)
+    # as stock: READY. starts with a carriage return, so a blank line
+    assert s[i + 2].strip() == "" and "READY." in s[i + 3], "\n".join(s)
 
 
 def case_program_list_run(v):
@@ -1431,12 +1432,14 @@ def case_program_list_run(v):
     v.type_keys("LIST\r")
     s = v.screen()
     i = _find(s, "LIST")
-    assert i >= 0 and s[i + 1].strip() == "10 PRINT 7", "\n".join(s)
+    # as stock: LIST starts each line with a carriage return
+    assert i >= 0 and s[i + 1].strip() == "" and s[i + 2].strip() == "10 PRINT 7", "\n".join(s)
+    assert s[i + 3].strip() == "READY.", "\n".join(s)
     v.type_keys("RUN\r")
     s = v.screen()
     i = _find(s, "RUN")
     assert i >= 0 and s[i + 1].strip() == "7", "\n".join(s)
-    assert "READY." in s[i + 2], "\n".join(s)
+    assert s[i + 2].strip() == "" and "READY." in s[i + 3], "\n".join(s)
 
 
 def case_multiply_and_line_numbers(v):
@@ -1448,7 +1451,7 @@ def case_multiply_and_line_numbers(v):
     v.type_keys("LIST\r")
     s = v.screen()
     i = _find(s, "LIST")
-    assert i >= 0 and s[i + 1].strip() == "100 PRINT 1", "\n".join(s)
+    assert i >= 0 and s[i + 2].strip() == "100 PRINT 1", "\n".join(s)
 
 
 def case_insert_line_between(v):
@@ -1458,23 +1461,23 @@ def case_insert_line_between(v):
         v.type_keys(line)
     s = v.screen()
     i = _find(s, "LIST")
-    got = [x.strip() for x in s[i + 1:i + 5]]
-    assert got == ['10 PRINT "HELLO"', "20 PRINT 2", "30 PRINT 3", "READY."], "\n".join(s)
+    got = [x.strip() for x in s[i + 1:i + 6]]
+    assert got == ["", '10 PRINT "HELLO"', "20 PRINT 2", "30 PRINT 3", "READY."], "\n".join(s)
     v.type_keys("RUN\r")
     s = v.screen()
     i = _find(s, "RUN")
-    got = [x.strip() for x in s[i + 1:i + 5]]
-    assert got == ["HELLO", "2", "3", "READY."], "\n".join(s)
+    got = [x.strip() for x in s[i + 1:i + 6]]
+    assert got == ["HELLO", "2", "3", "", "READY."], "\n".join(s)
 
 
 def case_screen_scrolls(v):
     for n in range(14):
         v.type_keys("PRINT %d\r" % (n + 1), run_s=0.6)
     s = v.screen()
-    # 28 lines of output plus banner: the top must have scrolled away
+    # 42 lines of output plus banner: the top must have scrolled away
     assert _find(s, "**** SYNTH") < 0, "\n".join(s)
     assert s[-1].strip() == "", "\n".join(s)
-    assert s[-2].strip() == "READY." and s[-3].strip() == "14", "\n".join(s)
+    assert s[-2].strip() == "READY." and s[-4].strip() == "14", "\n".join(s)
 
 
 def case_screen_is_40_columns(v):
@@ -1506,7 +1509,7 @@ def case_keyboard_matrix(v):
     i = _find(s, "PRINT 50-8")
     assert i >= 0, "typed line not echoed:\n" + "\n".join(s)
     assert s[i + 1].strip() == "42", "\n".join(s)
-    assert "READY." in s[i + 2], "\n".join(s)
+    assert "READY." in s[i + 3], "\n".join(s)
     v.press_keys(["1", "0", "space", "p", "r", "i", "n", "t", "space", "quotedbl",
                   "o", "k", "quotedbl", "Return", "r", "u", "n", "Return"])
     s = v.screen()
@@ -1887,6 +1890,16 @@ def _entry_point_cases():
     return cases
 
 
+def case_basic_vs_stock(v):
+    """Lines and short programs (floats, strings, relations, FOR/NEXT,
+    GOSUB, IF, LIST ranges, CONT, errors) print what the stock ROM printed
+    for them (tests/basic_stock.json, see tools/basic_vs_stock.py). Starts
+    its own VICE sessions; v is not used."""
+    import basic_vs_stock
+    bad = basic_vs_stock.check()
+    assert not bad, "\n".join("%r\n  stock %r\n  ours  %r" % b for b in bad)
+
+
 ACCEPTANCE = os.path.join(ROOT, "tests", "acceptance")
 
 
@@ -1956,6 +1969,7 @@ CASES = [
     case_basic_wait,
     case_basic_ti_string,
     case_fp_package,
+    case_basic_vs_stock,
 ] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory

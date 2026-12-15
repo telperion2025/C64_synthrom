@@ -15,7 +15,7 @@ from basic_prog import Interpreter, StepLimit
 # run of the real ROM (make vice-test, case_acceptance_*) is the check that
 # counts. Reported as XFAIL, never as passed.
 MODEL_DIVERGES = {
-    "errors": "model maps 1/0 to ?SYNTAX ERROR and keeps running; V2 stops with ?DIVISION BY ZERO ERROR IN 10",
+    "errors": "model maps 1/0 to ?SYNTAX ERROR and keeps running; V2 stops with ?DIVISION BY ZERO  ERROR IN 10",
     "strings": "model rejects A$+B$ as TYPE MISMATCH; V2 concatenates",
 }
 

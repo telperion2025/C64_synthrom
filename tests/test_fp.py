@@ -167,9 +167,9 @@ def test_zero_operand_keeps_mantissa():
 def test_divide_by_zero_and_overflow():
     rom = Rom()
     one = CbmFloat.from_int(1).to_bytes()
-    for op, a, b, err in (("fp_divmem", one, bytes(5), 7),
-                          ("fp_mulmem", bytes([0xF0, 0, 0, 0, 0]), bytes([0xF0, 0, 0, 0, 0]), 148),
-                          ("fp_addmem", bytes([0xFF, 0x7F, 0xFF, 0xFF, 0xFF]), bytes([0xFF, 0x7F, 0xFF, 0xFF, 0xFF]), 148)):
+    for op, a, b, err in (("fp_divmem", one, bytes(5), 20),
+                          ("fp_mulmem", bytes([0xF0, 0, 0, 0, 0]), bytes([0xF0, 0, 0, 0, 0]), 15),
+                          ("fp_addmem", bytes([0xFF, 0x7F, 0xFF, 0xFF, 0xFF]), bytes([0xFF, 0x7F, 0xFF, 0xFF, 0xFF]), 15)):
         try:
             rom.binop(op, a, b)
         except ArithmeticError as e:

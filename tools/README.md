@@ -50,6 +50,12 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   FOUT multiplies numbers below 1 by 10^9 first. `tests/test_fp.py` holds the
   ROM's package to it in the 6502 simulator; `case_fp_package` does the same
   in VICE, and with `SYNTH_ORACLE_ROMS` also holds the stock ROM to it.
+- `basic_vs_stock.py` — lines and short BASIC programs typed into VICE;
+  `check` compares what our ROM prints with `tests/basic_stock.json`, which
+  `record` takes from the stock ROM (`SYNTH_STOCK_ROMS`, a local black-box
+  oracle; only the printed output is kept). `make vice-test` runs the check
+  as `case_basic_vs_stock`. `tests/test_basic_rom.py` runs a subset in the
+  6502 simulator for `make test`.
 - `asm6502.py` — the house assembler. `.zp on` (used by the BASIC ROM) makes
   operands below $100 that are known where they are used (literals and
   earlier constants) zero-page; `$0000`-style four-digit literals stay

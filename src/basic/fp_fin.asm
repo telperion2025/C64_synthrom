@@ -119,7 +119,7 @@ fi_down:
 fi_sgn:
     bit FOFLAG
     bvc fin_done
-    jsr fp_neg
+    jsr fp_negop
 fin_done:
     jmp CHRGOT
 

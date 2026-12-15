@@ -3,15 +3,6 @@
 ; CHRGET routine that BASIC keeps at $73-$8A. Written from the documented
 ; behaviour; tools/cbm_float.py (fout, fin) is the reference model.
 
-FODEXP = $5D        ; decimal exponent while a number is converted
-FOIDX  = $5E        ; FIN: digits after the point; FOUT: output index
-FOFLAG = $5F        ; FIN: bit 7 point seen, bit 6 minus sign
-FOEXP  = $60        ; FIN: the E exponent
-FOBUF  = $0100      ; FOUT writes the text here (the documented place)
-FODIG  = $0110      ; FOUT's nine digits before they are laid out
-TXTPTR = $7A
-CHRGET = $0073
-CHRGOT = $0079
 
 ; --- FAC to integer -------------------------------------------------------
 
