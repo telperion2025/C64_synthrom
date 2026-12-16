@@ -102,11 +102,16 @@ te_done:
     cli
     rts
 
-; C set if the STOP key (alone) is down
-t_stopkey:
+; A = keyboard row bits for column 7 (the STOP key's), column 7 left selected
+stop_row:
     lda #$7F
     sta $DC00
     lda $DC01
+    rts
+
+; C set if the STOP key (alone) is down
+t_stopkey:
+    jsr stop_row
     eor #$80                ; $7F -> $FF: the only value that sets C
     cmp #$FF
     rts
@@ -525,6 +530,11 @@ trk_len_ok:
     clc
     rts
 
+; a block into the tape buffer (first copy, else its repeat)
+t_rbuf:
+    jsr t_bufptr
+    lda #0
+    sta T_MODE
 ; read a block, first copy, else its repeat. C set: STOP. T_ERR as above.
 t_rboth:
     lda #$89
@@ -670,10 +680,7 @@ tsr_go:
 tsr_any:
     jsr t_begin
 tsr_find:
-    jsr t_bufptr
-    lda #0
-    sta T_MODE
-    jsr t_rboth
+    jsr t_rbuf
     bcs tsr_stop
     lda T_ERR
     bne tsr_find

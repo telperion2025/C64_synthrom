@@ -296,7 +296,7 @@ fo_intdone:
     cpx FOEXP
     bcs fo_end
     inx
-    jmp fo_frac
+    bne fo_frac             ; (always)
 fo_small:
     cmp #$FE                ; -1, -2: a point, zeros, the digits
     bcc fo_sci

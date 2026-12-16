@@ -109,10 +109,8 @@ fn_mid:
     txa
     pha
     ldx #$FF                ; MID$ without a length: the rest
-    jsr CHRGOT
-    cmp #$2C
+    jsr lsv_comma
     bne ss_close
-    jsr CHRGET
     jsr getbyt
 ss_close:
     stx CNT                 ; the length asked for
@@ -129,23 +127,23 @@ ss_close:
     pla
     beq ss_left
     lsr a
-    bcc ss_mid
+    bcs ss_right
+    ldx SCR1                ; MID$: from p - 1; p = 0: ?ILLEGAL QUANTITY
+    beq fa_illq
+    dex
+    lda CNT
+    bcc ss_go               ; (always: C clear from the LSR)
+ss_left:
+    lda SCR1
+    ldx #0
+    beq ss_go               ; (always)
+ss_right:
     lda SCR2                ; RIGHT$: from len - n (0 if n is larger)
-    sbc SCR1
+    sbc SCR1                ; (C set from the LSR)
     bcs ss_rs
     lda #0
 ss_rs:
     tax
-    lda SCR1
-    jmp ss_go
-ss_mid:
-    ldx SCR1                ; from p - 1; p = 0: ?ILLEGAL QUANTITY
-    beq fa_illq
-    dex
-    lda CNT
-    jmp ss_go
-ss_left:
-    ldx #0
     lda SCR1
 ; X = the first character (from 0), A = the length asked for; cut short
 ; at the end of the string

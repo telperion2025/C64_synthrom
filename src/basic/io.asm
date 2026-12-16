@@ -20,12 +20,7 @@ do_save:
     jsr $FFBD               ; SETNAM: no name yet (A = 0)
     jsr CHRGOT
     beq lsv_go
-    jsr frmevl
-    jsr chkstr
-    jsr str_free
-    ldx INDEX
-    ldy INDEX+1
-    jsr $FFBD
+    jsr frm_nam
     jsr lsv_devsa
 lsv_go:
     lda #0
@@ -60,8 +55,8 @@ lsv_msg:
 lsv_ok:
     lda LSVTOK
     bne lsv_verified
-    lda CURLIN+1
-    cmp #$FF
+    ldx CURLIN+1
+    inx
     bne lsv_prog
     lda PTRA                ; direct mode: the program ends where the data did
     sta VARTAB
@@ -71,15 +66,10 @@ lsv_ok:
     jmp clr_vars
 lsv_prog:                   ; in a program: run the new one from its start,
     jsr relink              ; variables kept
-    jsr tt_m1
-    stx TXTPTR
-    sta TXTPTR+1
-    lda #0
-    sta CURLIN+1
-    rts
+    jmp run_reset
 lsv_verified:
-    lda CURLIN+1
-    cmp #$FF
+    ldx CURLIN+1
+    inx
     bne lsv_done
     lda #<lsv_oktext
     ldy #>lsv_oktext
@@ -144,9 +134,7 @@ ti_term:
     ldy #0
     jsr put2                ; hh
     lda #6
-    ldx FRESPC
-    ldy FRESPC+1
-    jmp str_mktemp
+    jmp str_made
 
 ; A (0-99) -> two digits at (FRESPC),y
 put2:
@@ -243,10 +231,9 @@ gc_pass:
     sta INDEX               ; INDEX: the highest string still to move
     sta INDEX+1
     sta PTRB+1              ; PTRB: its descriptor (high 0: none)
+    sta PTRA+1
     lda #TEMPST
     sta PTRA
-    lda #0
-    sta PTRA+1
 gc_temp:
     lda PTRA
     cmp TEMPPT
@@ -330,7 +317,7 @@ gc_anext:
     sta PTRA
     lda GCEND+1
     sta PTRA+1
-    jmp gc_arys
+    bne gc_arys             ; (always)
 gc_move:
     lda PTRB+1
     beq gc_done
@@ -432,16 +419,11 @@ so_done:
 
 ; print A (high) / X (low) as an unsigned number
 print_ax:
-    sta $62
-    stx $63
-    ldx #$90
-    stx FACEXP
-    lda #0
-    sta $64
-    sta $65
-    sta FACSGN
-    sta FACOV
-    jsr fp_norm
+    sta $63
+    txa
+    ldy #0
+    sty $62
+    jsr fac_low             ; (FAC = $00 A X)
     jsr fp_fout
     lda #<FOTXT
     ldy #>FOTXT

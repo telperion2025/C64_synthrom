@@ -16,7 +16,7 @@ stmt_tab:
 
 ; functions, tokens $B4-$CA
 fn_tab:
-    .word fn_sgn+$FFFF, fn_int+$FFFF, fn_abs+$FFFF, fn_usr+$FFFF
+    .word fn_sgn+$FFFF, fp_int+$FFFF, fn_abs+$FFFF, USRJMP+$FFFF
     .word fn_fre+$FFFF, fn_pos+$FFFF, K_fn_sqr+$FFFF, K_fn_rnd+$FFFF
     .word K_fn_log+$FFFF, K_fn_exp+$FFFF, K_fn_cos+$FFFF, K_fn_sin+$FFFF
     .word K_fn_tan+$FFFF, K_fn_atn+$FFFF, fn_peek+$FFFF, fn_len+$FFFF
@@ -25,8 +25,8 @@ fn_tab:
 
 ; binary operators: + - * / ^ AND OR, relation
 num_ops:
-    .word op_add+$FFFF, op_sub+$FFFF, op_mul+$FFFF, op_div+$FFFF
-    .word K_op_pow+$FFFF, op_and+$FFFF, op_or+$FFFF, op_rel+$FFFF
+    .word fp_add+$FFFF, op_sub+$FFFF, fp_mul+$FFFF, fp_div+$FFFF
+    .word K_m_pow+$FFFF, op_and+$FFFF, op_or+$FFFF, op_rel+$FFFF
 op_prec:
     .byte 5,5,6,6,8,2,1,4
 rel_bits:

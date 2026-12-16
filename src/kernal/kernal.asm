@@ -113,6 +113,31 @@ jt_lo:
 jt_hi:
     .byte $42,$40
 
+do_vector:                  ; C set: copy ($64) to the vectors; clear: back
+    ldy #31
+vec_loop:
+    lda ($64),y
+    bcs vec_put
+    lda $0314,y
+    sta ($64),y
+vec_put:                    ; (reading: puts back the byte just read)
+    sta $0314,y
+    dey
+    bpl vec_loop
+    rts
+
+do_plot:
+    bcs plot_set
+    ldx PNTR
+    ldy ROW
+    clc
+    rts
+plot_set:
+    stx PNTR
+    sty ROW
+    sec
+    rts
+
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
 .org $E544
@@ -197,31 +222,6 @@ scr_out:                    ; screen editor: output the character in A
 .zp on
 
 .include "clock.asm"
-do_vector:                  ; C set: copy ($64) to the vectors; clear: back
-    ldy #31
-vec_loop:
-    lda ($64),y
-    bcs vec_put
-    lda $0314,y
-    sta ($64),y
-vec_put:                    ; (reading: puts back the byte just read)
-    sta $0314,y
-    dey
-    bpl vec_loop
-    rts
-
-do_plot:
-    bcs plot_set
-    ldx PNTR
-    ldy ROW
-    clc
-    rts
-plot_set:
-    stx PNTR
-    sty ROW
-    sec
-    rts
-
 .org $EA31
 irq_main:
     jsr do_udtim
@@ -294,8 +294,8 @@ irq_exit:
 
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
-scn_sel:                    ; SHFLAG 0-7 -> keytab, _shift, _cbm or _ctrl
-    .byte $00,$40,$80,$80,$C0,$C0,$C0,$C0
+scn_sel:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
+    .byte $00,$40,$80,$80
 ; PETSCII for each matrix position, index = column*8 + row (column = the
 ; $DC00 bit driven low, row = the $DC01 bit read low). 0 = no character
 ; (SHIFT, C=, CTRL). Matrix positions are from the Programmer's Reference Guide.
@@ -329,18 +329,6 @@ keytab_cbm:
     .byte $A6,$AF,$B6,$DC,$3E,$5B,$A4,$3C
     .byte $A8,$DF,$5D,$93,$00,$3D,$DE,$3F
     .byte $81,$5F,$00,$95,$A0,$00,$AB,$83
-; with CTRL held: colours 1-8 on 1-8, RVS ON/OFF on 9/0, letters give
-; control codes $01-$1A; 0 = nothing
-keytab_ctrl:
-    .byte $00,$00,$00,$00,$00,$00,$00,$00
-    .byte $1C,$17,$01,$9F,$1A,$13,$05,$00
-    .byte $9C,$12,$04,$1E,$03,$06,$14,$18
-    .byte $1F,$19,$07,$9E,$02,$08,$15,$16
-    .byte $12,$09,$0A,$92,$0D,$0B,$0F,$0E
-    .byte $00,$10,$0C,$00,$00,$1B,$00,$00
-    .byte $1C,$00,$1D,$00,$00,$1F,$1E,$00
-    .byte $90,$00,$00,$05,$00,$00,$11,$00
-
 ; SCNKEY: scan the whole matrix; on a newly pressed key put its PETSCII code
 ; in the keyboard buffer ($0277, count in $C6, at most XMAX $0289 keys).
 ; Leaves SFDX/LSTX/SHFLAG set and $DC00 = $7F. Uses no BASIC zero page.
@@ -392,8 +380,7 @@ scn_next:
     inx
     cpx #8
     bne scn_col
-    lda #$7F
-    sta $DC00
+    jsr stop_row            ; (column 7 selected again)
     lda SHFLAG              ; SHIFT + C= pressed together: switch the
     cmp LSTSHF              ; character set, unless locked by CHR$(8)
     beq scn_keys
@@ -413,7 +400,9 @@ scn_keys:
     cpy #64
     beq scn_none
     ldx SHFLAG              ; CTRL over C= over SHIFT: the table 64 bytes
-    tya                     ; apart from keytab
+    cpx #4                  ; apart from keytab
+    bcs scn_ctl_key
+    tya
     ora scn_sel,x
     tay
     lda keytab,y
@@ -426,6 +415,24 @@ scn_have:
     inc NDX
 scn_none:
     rts
+; CTRL: a letter (and @ [ \ ] ^) gives its code - $40; digits and : ; =
+; from the table; anything else nothing
+scn_ctl_key:
+    lda keytab,y
+    cmp #$30
+    bcc scn_none
+    cmp #$40
+    bcc scn_cdig
+    cmp #$5F
+    bcs scn_none
+    and #$1F
+    bpl scn_have            ; (always)
+scn_cdig:
+    tax
+    lda ctrl_30+$FFD0,x     ; (ctrl_30 - $30)
+    bcc scn_have            ; (always)
+ctrl_30:                    ; CTRL with 0-9 : ; < = > ?
+    .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F,$00,$00
 
 ; start of each screen line at $0400 + 40 * row (the high bytes were wrong
 ; from row 7 on, so row 7 landed on row 0 column 24)
@@ -1107,9 +1114,7 @@ nmi_restore:
     bne nr_nocart
     jmp ($8002)
 nr_nocart:
-    lda #$7F                ; RUN/STOP: column 7, row 7, and nothing else
-    sta $DC00
-    lda $DC01
+    jsr stop_row            ; RUN/STOP: column 7, row 7, and nothing else
     cmp #$7F
     beq brk_handler
     jmp irq_exit

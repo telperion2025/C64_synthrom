@@ -242,6 +242,16 @@ clr_vars:
     sta OLDTXT+1            ; nothing to continue
     jmp do_restore
 
+; run from the program's start (TXTPTR on the 0 before it)
+run_reset:
+    lda #0
+    sta CURLIN+1
+txt_top:
+    jsr tt_m1
+    stx TXTPTR
+    sta TXTPTR+1
+    rts
+
 ; X (low) / A (high) = TXTTAB - 1, the 0 before the program
 tt_m1:
     lda TXTTAB
@@ -716,11 +726,7 @@ do_list:
     stx LSTEND
     stx LSTEND+1
     bcs dl_nofrom
-    jsr linget
-    lda LINNUM
-    sta LSTEND
-    lda LINNUM+1
-    sta LSTEND+1
+    jsr dl_to
 dl_nofrom:
     jsr CHRGOT
     beq dl_go
@@ -735,11 +741,7 @@ dl_nofrom:
     pha
     lda LINNUM+1
     pha
-    jsr linget
-    lda LINNUM
-    sta LSTEND
-    lda LINNUM+1
-    sta LSTEND+1
+    jsr dl_to
     pla
     sta LINNUM+1
     pla
@@ -805,6 +807,15 @@ dl_eol:
     jmp dl_line
 dl_done:
     jmp ready
+
+; LSTEND = the line number at TXTPTR
+dl_to:
+    jsr linget
+    lda LINNUM
+    sta LSTEND
+    lda LINNUM+1
+    sta LSTEND+1
+    rts
 
 qplop:
     jmp (IQPLOP)

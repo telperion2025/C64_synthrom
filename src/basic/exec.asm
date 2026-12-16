@@ -29,18 +29,12 @@ ns_eol:
     iny
     lda (TXTPTR),y
     sta CURLIN+1
-    tya
-    clc
-    adc TXTPTR
-    sta TXTPTR
-    bcc ns_gone
-    inc TXTPTR+1
+    jsr add_txtptr
 ns_gone:
     jmp (IGONE)
-ns_ready:
-    jmp ready
 ns_end:                     ; the program ran out: as END
     jsr save_cont
+ns_ready:
     jmp ready
 
 ; IGONE default: fetch the statement and run it
@@ -97,12 +91,12 @@ end_go:
     jsr save_cont
     pla
     beq ns_ready
-    jsr brk_msg
-    jmp ready
+    bne brk_ready           ; (always)
 
 ; RUN/STOP between statements: BREAK [IN <line>]
 do_break:
     jsr save_cont
+brk_ready:
     jsr brk_msg
     jmp ready
 
@@ -160,11 +154,7 @@ do_run:
     jsr goto_line
     jmp newstt
 run_top:
-    jsr tt_m1
-    stx TXTPTR
-    sta TXTPTR+1
-    lda #0
-    sta CURLIN+1
+    jsr run_reset
     jmp newstt
 
 do_goto:
@@ -235,16 +225,13 @@ rt_scan:
     adc #18
     tax
     txs
-    jmp rt_scan
+    bne rt_scan             ; (always)
 rt_found:
     pla
-    ldx #0
-rt_pop:
     pla
-    sta TXTPTR,x
-    inx
-    cpx #2
-    bne rt_pop
+    sta TXTPTR
+    pla
+    sta TXTPTR+1
     pla
     sta CURLIN
     pla
@@ -261,7 +248,7 @@ do_if:
     lda VALTYP
     bpl if_num
     jsr str_free            ; a string is true when it is not empty
-    jmp if_test
+    .byte $2C               ; (BIT abs: skips the LDA)
 if_num:
     lda FACEXP
 if_test:
@@ -316,7 +303,7 @@ de_loop:
     txa
     eor #$FF
     tax
-    jmp de_next
+    bcs de_next             ; (always: C from the CMP)
 de_q:
     cpx #0
     bne de_next
@@ -394,9 +381,7 @@ tm_err:
 do_clr:
     bne cl_rts
     jsr clr_vars
-    pla
-    pla
-    ldx #STKTOP
+    ldx #STKTOP             ; (frames and return address dropped)
     txs
     jmp newstt
 cl_rts:
@@ -405,13 +390,9 @@ cl_rts:
 do_new:
     bne cl_rts
     jsr scrub
-    pla
-    pla
     ldx #STKTOP
     txs
-    jsr tt_m1
-    stx TXTPTR
-    sta TXTPTR+1
+    jsr txt_top
     jmp newstt
 
 ; --- FOR / NEXT ------------------------------------------------------------------
@@ -463,7 +444,7 @@ for_new:
     bne for_one
     jsr CHRGET
     jsr frmnum
-    jmp for_step
+    bpl for_step            ; (always: N clear after the type check)
 for_one:
     lda #<fc_one
     ldy #>fc_one
@@ -655,7 +636,7 @@ pr_tab:
 pr_spc:
     txa
     jsr out_spcs
-    jmp pr_semi
+    beq pr_semi             ; (always: X = 0 after it)
 pr_syn:
     jmp syntax_err
 pr_cr:
