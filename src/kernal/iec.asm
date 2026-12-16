@@ -314,17 +314,7 @@ iec_release:
     jmp data_hi
 
 ; --- small setters -------------------------------------------------------
-do_readst:                  ; RS-232: its own status, cleared by reading
-    lda FA
-    cmp #2
-    bne readst_st
-    lda RSSTAT
-    pha
-    lda #0
-    sta RSSTAT
-    pla
-    rts
-readst_st:
+do_readst:
     lda STATUS
     rts
 
@@ -423,10 +413,6 @@ do_open:
     sta SAT,x
     lda FA
     sta FAT,x
-    cmp #2
-    bne open_not_rs232
-    jmp rs232_open
-open_not_rs232:
     cmp #1
     bne open_not_tape
     jsr tape_open
@@ -471,11 +457,6 @@ do_close:
     pha
     jsr slot_params
     lda FA
-    cmp #2
-    bne close_not_rs232
-    jsr rs232_close
-    jmp close_slot
-close_not_rs232:
     cmp #1
     bne close_not_tape
     jsr tape_close
@@ -632,10 +613,6 @@ do_chrin:
     bne chrin_dev
     jmp kbd_chrin
 chrin_dev:
-    cmp #2
-    bne chrin_not_rs232
-    jmp rs232_in            ; never waits: 0 and status bit 3 when empty
-chrin_not_rs232:
     cmp #1
     bne chrin_not_tape
     jmp tape_chrin
@@ -682,11 +659,6 @@ chrout_ok:
     pha
     lda DATA
     ldx DFLTO
-    cpx #2
-    bne chrout_not_rs232
-    jsr rs232_out
-    jmp chrout_done
-chrout_not_rs232:
     cpx #1
     bne chrout_iec
     jsr tape_chrout

@@ -24,10 +24,7 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   ours to read, and `case_basic_saved_loads_on_stock` the other way round;
   without it those cases print SKIP. `case_tape_wild_drax` fetches a
   published tape image into `build/wild/` (pinned by SHA-256, never
-  committed; SKIP without network) and loads and runs it. RS-232 cases (`case_rs232_*`) use VICE's user-port RS-232
-  connected to a TCP socket the harness listens on (the far end of the line);
-  the x-line cases take CTS or DSR away with `-rsuserctsinv` / `-rsuserdsrinv`
-  and give CTS back with the monitor's `resourceset`. RUN/STOP + RESTORE is
+  committed; SKIP without network) and loads and runs it. (The RS-232 cases left with the RS-232 driver; see git history.) RUN/STOP + RESTORE is
   Escape + Page Up on VICE's keyboard. The M5 BASIC cases (`case_basic_break_in`,
   `_poke_peek`, `_sys_registers`, `_usr`, `_wait`, `_ti_string`) type direct-mode
   lines and pass on ours and on the stock ROMs; they compare printed numbers
@@ -35,9 +32,7 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   `SYNTH_STOCK_ROMS=<VICE data/C64>` runs the cases on the stock ROMs instead,
   to check that a case asks only for real behaviour (local oracle, never
   committed). All tape cases pass there except `case_tape_worn`
-  (the stock ROM loads 0.88x..1.06x speed; that case asks for 0.85x..1.15x); RS-232 too, apart from two noted
-  stock quirks (OPEN returns carry set; the first received byte arrives one
-  bit early).
+  (the stock ROM loads 0.88x..1.06x speed; that case asks for 0.85x..1.15x).
 - `cbm_float.py` — reference model of the CBM float format and arithmetic
   (packed and accumulator layouts, add/sub/mul/div, compare, times/over ten,
   `fout` for printed text, `fin` for parsing). Its rules were measured on the
@@ -60,7 +55,11 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   operands below $100 that are known where they are used (literals and
   earlier constants) zero-page; `$0000`-style four-digit literals stay
   absolute. Without it everything is absolute, as before (the KERNAL, whose
-  timing loops were tuned that way).
+  timing loops were tuned that way). `.import "other.asm" PFX` makes another image's
+  labels visible as PFX<label>; with a trailing `*` (`.import "x.asm" B_ *`)
+  a name this image does not define also resolves to that image's label or
+  constant. The images that import each other are assembled together until
+  their labels settle. A label defined twice is an error.
 - `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
 - `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
 - `petscii.py` — screen-RAM → text grid + hashing helpers.

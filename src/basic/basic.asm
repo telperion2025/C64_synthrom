@@ -11,6 +11,10 @@
 
 .zp on              ; zero-page operands use zero-page addressing
 
+; the KERNAL image's labels as K_<label>: the transcendental functions live
+; in free KERNAL space (math*.asm)
+.import "../kernal/kernal.asm" K_ *
+
 ; --- zero page (the documented BASIC locations) ---------------------------
 EVOP   = $02        ; evaluator: operator being pushed
 ADRAY1 = $03        ; vector: FAC to integer in A (high) / Y (low)
@@ -41,8 +45,11 @@ MEMSIZ = $37        ; top of BASIC memory
 CURLIN = $39        ; line being run; high byte $FF in direct mode
 OLDLIN = $3B        ; CONT: line
 OLDTXT = $3D        ; CONT: text pointer (high byte 0: can't continue)
-INSTMT = $3F        ; INPUT: start of the statement, for REDO FROM START
-INPPTR = $43        ; INPUT: position in the answer
+INPFLG = $11        ; READ $98, INPUT 0
+INSTMT = $17        ; INPUT: start of the statement, for REDO FROM START
+DATLIN = $3F        ; READ: line of the DATA being read
+DATPTR = $41        ; READ: position in the DATA
+INPPTR = $43        ; INPUT / READ: position in the answer or DATA
 VARNAM = $45        ; variable name, two bytes
 VARPNT = $47        ; its value
 FORPNT = $49        ; assignment target / FOR variable
@@ -53,6 +60,14 @@ M5T0 = $4E          ; 24-bit temporary
 M5T1 = $4F
 M5T2 = $57
 M5D  = $59          ; divisor / count
+ARES   = $4B        ; arrays: element count, offset, size (2 bytes)
+ANDIM  = $4D        ; arrays: number of subscripts
+A2N    = $4E        ; arrays: bytes of subscripts (2 per subscript)
+AFLAG  = $4F        ; arrays: $80 for DIM
+ESIZE  = $12        ; arrays: bytes per element
+AM1    = $26        ; arrays: multiplication operands (not across a
+AM2    = $28        ; collection)
+GCEND  = $26        ; collection: end of the array being scanned
 PTRA   = $50        ; general pointers
 PTRB   = $52
 CNT    = $54
@@ -116,13 +131,18 @@ ERR_RETURN = 12
 ERR_ILLQ   = 14
 ERR_OVER   = 15
 ERR_OOM    = 16
+ERR_DATA   = 13
 ERR_UNDEF  = 17
+ERR_BADSUB = 18
+ERR_REDIM  = 19
 ERR_DIV0   = 20
 ERR_DIRECT = 21
 ERR_TYPE   = 22
 ERR_LONG   = 23
+ERR_FDATA  = 24
 ERR_COMPLEX = 25
 ERR_CONT   = 26
+ERR_UNDEFN = 27
 ERR_VERIFY = 28
 ERR_LOAD   = 29
 ERR_BREAK  = 30
@@ -136,7 +156,7 @@ ERR_BREAK  = 30
 cold:
     ldx #STKTOP
     txs
-    ldx #23                 ; CHRGET into zero page
+    ldx #27                 ; CHRGET into zero page, then RND's seed
 c_chrget:
     lda chrget_rom,x
     sta $73,x
@@ -219,15 +239,30 @@ clr_vars:
     sta TEMPPT
     lda #0
     sta OLDTXT+1            ; nothing to continue
+    jmp do_restore
+
+; X (low) / A (high) = TXTTAB - 1, the 0 before the program
+tt_m1:
+    lda TXTTAB
+    sec
+    sbc #1
+    tax
+    lda TXTTAB+1
+    sbc #0
     rts
 
 ; warm start ($A002: RUN/STOP + RESTORE, BRK): the program and variables
 ; stay; output back to the screen
 warm:
+    jsr chan_off
+    jmp err_ready
+
+; output and input back to the screen and keyboard; A = 0
+chan_off:
     jsr CLRCHN
     lda #0
     sta CHANNL
-    jmp err_ready
+    rts
 
 ; --- READY. and the main loop ------------------------------------------------
 ready:
@@ -387,19 +422,25 @@ kw_match:
     lda TXTPTR+1
     sbc #0
     sta INDEX2+1            ; (INDEX2),y lines up with the table's (PTRA),y
-    lda #<kwtab
+    lda #<kwtab_m1          ; PTRA: the byte before the entry
     sta PTRA
-    lda #>kwtab
+    lda #>kwtab_m1
     sta PTRA+1
+    lda #$7F
+    sta CNT                 ; the entry's token
 km_entry:
-    ldy #0
+    inc CNT
+    ldy #1
     lda (PTRA),y
-    beq km_fail
-    sta CNT
+    beq km_fail             ; the end of the list
+    eor (INDEX2),y          ; the first letter (marked in the list)
+    cmp #$80
+    bne km_skip
 km_cmp:
     iny
     lda (PTRA),y
     beq km_full
+    bmi km_full             ; the next keyword: all letters matched
     eor (INDEX2),y
     beq km_cmp
     cmp #$80                ; the same letter shifted: an abbreviation
@@ -407,9 +448,12 @@ km_cmp:
 km_skip:
     iny
     lda (PTRA),y
-    bne km_skip
+    beq km_next
+    bpl km_skip
+km_next:
+    dey                     ; PTRA + Y - 1: the byte before the next one
     tya
-    sec
+    clc
     adc PTRA
     sta PTRA
     bcc km_entry
@@ -576,22 +620,7 @@ sl_room:
     sta VARTAB
     lda INDEX2+1
     sta VARTAB+1
-sl_up:                      ; [PTRA, old end) up by CNT bytes, top first
-    lda PTRB
-    cmp PTRA
-    bne sl_ucopy
-    lda PTRB+1
-    cmp PTRA+1
-    beq sl_put
-sl_ucopy:
-    ldx #PTRB
-    jsr dec16
-    ldx #INDEX2
-    jsr dec16
-    ldy #0
-    lda (PTRB),y
-    sta (INDEX2),y
-    jmp sl_up
+    jsr move_up
 sl_put:
     ldy #0
     lda #1                  ; any link with a high byte: relink sets it
@@ -649,6 +678,36 @@ rk_end:
     sta (PTRA),y
     jmp rk_line
 rk_done:
+    rts
+
+; move the bytes [PTRA, PTRB) up so that they end at INDEX2, top first;
+; PTRB ends at PTRA (INDEX2 moves down with it)
+move_up:
+    lda INDEX2+1
+    pha
+    lda INDEX2
+    pha
+mu_loop:
+    lda PTRB
+    cmp PTRA
+    bne mu_copy
+    lda PTRB+1
+    cmp PTRA+1
+    beq mu_done
+mu_copy:
+    ldx #PTRB
+    jsr dec16
+    ldx #INDEX2
+    jsr dec16
+    ldy #0
+    lda (PTRB),y
+    sta (INDEX2),y
+    jmp mu_loop
+mu_done:
+    pla
+    sta INDEX2
+    pla
+    sta INDEX2+1
     rts
 
 ; 16-bit increment / decrement of the zero-page word at X
@@ -775,39 +834,49 @@ qplop_def:
     bmi qp_raw
     cmp #$80
     bcc qp_raw
-    sta SCR1
+    cmp #$CC                ; past GO (and pi): as it is
+    bcs qp_raw
+    and #$7F
+    tax
     lda #<kwtab
-    sta INDEX2
-    lda #>kwtab
-    sta INDEX2+1
-qp_entry:
-    ldy #0
-    lda (INDEX2),y
-    beq qp_unk
-    cmp SCR1
-    beq qp_print
-qp_skip:
-    iny
-    lda (INDEX2),y
-    bne qp_skip
-    tya
-    sec
-    adc INDEX2
-    sta INDEX2
-    bcc qp_entry
-    inc INDEX2+1
-    bne qp_entry
-qp_print:
-    iny
-    lda (INDEX2),y
-    beq qp_done
-    jsr CHROUT
-    jmp qp_print
-qp_unk:
-    lda SCR1
+    ldy #>kwtab
+    jsr tbl_nth
+    jmp tbl_print
 qp_raw:
     jmp CHROUT
-qp_done:
+
+; INDEX2 = entry X (from 0) of the list at A/Y, whose entries each start
+; with a byte with bit 7 set
+tbl_nth:
+    sta INDEX2
+    sty INDEX2+1
+    inx
+    ldy #0
+tn_loop:
+    lda (INDEX2),y
+    bpl tn_next
+    dex
+    beq tn_done
+tn_next:
+    inc INDEX2
+    bne tn_loop
+    inc INDEX2+1
+    bne tn_loop
+tn_done:
+    rts
+
+; print the entry at INDEX2 (bit 7 of its first byte dropped)
+tbl_print:
+    ldy #0
+    lda (INDEX2),y
+    and #$7F
+tp_loop:
+    jsr CHROUT
+    iny
+    lda (INDEX2),y
+    beq tp_done
+    bpl tp_loop
+tp_done:
     rts
 
 ; --- errors (the IERROR default) -------------------------------------------------
@@ -820,37 +889,18 @@ err_def:
     txa
     bmi err_ready
     stx CNT
-    jsr CLRCHN
-    lda #0
-    sta CHANNL
-    sta OLDTXT+1            ; an error cannot be continued
+    jsr chan_off
+    sta OLDTXT+1            ; an error cannot be continued (A = 0)
     lda #$0D
     jsr CHROUT
     lda #$3F
     jsr CHROUT
-    lda #<err_msgs
-    sta INDEX2
-    lda #>err_msgs
-    sta INDEX2+1
     ldx CNT
-em_find:
     dex
-    beq em_print
-em_skip:
-    ldy #0
-    lda (INDEX2),y
-    pha
-    inc INDEX2
-    bne em_next
-    inc INDEX2+1
-em_next:
-    pla
-    bne em_skip
-    beq em_find
-em_print:
-    lda INDEX2
-    ldy INDEX2+1
-    jsr strout
+    lda #<err_msgs
+    ldy #>err_msgs
+    jsr tbl_nth
+    jsr tbl_print
     lda #<err_word
     ldy #>err_word
     jsr strout
@@ -878,23 +928,24 @@ out_of_mem:
     ldx #ERR_OOM
     jmp basic_error
 
-.include "exec.asm"
-.include "m5.asm"
+.include "eval.asm"
 
 ; STROUT (published BASIC entry point): print the zero-terminated string
 ; whose address is in A (low) / Y (high)
 .org $AB1E
     jmp strout
 
-.include "eval.asm"
+.include "exec.asm"
 .include "io.asm"
 .include "fp.asm"
 .include "fp_io.asm"
 .include "texts.asm"
+.include "fp_fin.asm"
+.include "tables.asm"
 
 ; LINPRT (published BASIC entry point): print A (high) / X (low) unsigned
 .org $BDCD
     jmp print_ax
 
-.include "fp_fin.asm"
-.include "tables.asm"
+.include "m5.asm"
+.include "stmt.asm"

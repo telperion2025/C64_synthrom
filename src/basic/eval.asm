@@ -132,11 +132,11 @@ ev_popf:
     lda SCR1
     asl a
     tax
+    lda num_ops+1,x         ; (address - 1)
+    pha
     lda num_ops,x
-    sta INDEX2
-    lda num_ops+1,x
-    sta INDEX2+1
-    jmp (INDEX2)
+    pha
+    rts
 ev_str:
     pla
     sta PTRB
@@ -218,8 +218,6 @@ rs_false:
     lda #0
     sta VALTYP
     jmp ev_loop
-op_pow:
-    jmp syntax_err          ; ^ comes with the transcendental functions
 
 ; --- terms -------------------------------------------------------------------
 ev_term:
@@ -247,6 +245,14 @@ et_nd:
     beq et_not
     cmp #$28
     beq et_paren
+    cmp #$A5                ; FN
+    bne et_nfn
+    jmp et_fn
+et_nfn:
+    cmp #$FF                ; pi (the token, or the character typed)
+    beq et_pi
+    cmp #$DE
+    beq et_pi
     cmp #$B4
     bcc et_letter
     cmp #$CB
@@ -256,6 +262,11 @@ et_letter:
     jsr isletter
     bcs et_var
     jmp syntax_err
+et_pi:
+    lda #<K_c_pi
+    ldy #>K_c_pi
+    jsr fp_ldfac
+    jmp CHRGET
 et_neg:
     lda #6
     jsr ev_prec
@@ -323,7 +334,7 @@ et_var:
     jsr parse_name
     lda RSVD
     bne et_rsvd
-    jsr var_find
+    jsr gv_find
     lda VALTYP
     bmi et_svar
     bit INTFLG
@@ -386,28 +397,50 @@ et_func:
     bne fn_none
     lda #0
     jsr ev_prec
+    pla
+    pha
+    cmp #$C8                ; LEFT$ RIGHT$ MID$ read the rest themselves
+    bcs ef_more
     jsr chkcls
+ef_more:
     pla
     sec
     sbc #$B4
+    tay                     ; the argument's type: a string for LEN, VAL,
+    lda VALTYP              ; ASC, LEFT$, RIGHT$, MID$; FRE and POS take
+    cpy #4                  ; either; a number for the others
+    beq ef_go
+    cpy #5
+    beq ef_go
+    cpy #15
+    beq ef_str
+    cpy #17
+    bcc ef_num
+    cpy #19
+    beq ef_num
+ef_str:
+    eor #$FF
+ef_num:
+    tax
+    bpl ef_go
+    jmp tm_err
+ef_go:
+    tya
     asl a
     tax
+    lda fn_tab+1,x          ; (address - 1)
+    pha
     lda fn_tab,x
-    sta INDEX2
-    lda fn_tab+1,x
-    sta INDEX2+1
-    jmp (INDEX2)
+    pha
+    rts
 
 fn_sgn:
-    jsr chknum
     jsr fp_sign
     tay
     jmp fp_from_ay_sx
 fn_int:
-    jsr chknum
     jmp fp_int
 fn_abs:
-    jsr chknum
     lda #0
     sta FACSGN
     rts
@@ -430,17 +463,14 @@ fn_pos:
     lda $D3
     jmp fac_byte
 fn_peek:
-    jsr chknum
     jsr facadr
     ldy #0
     lda (LINNUM),y
     jmp fac_byte
 fn_len:
-    jsr chkstr
     jsr str_free
     jmp fac_byte
 fn_usr:
-    jsr chknum
     jmp USRJMP
 fn_none:
     jmp syntax_err          ; functions still to come
@@ -582,14 +612,40 @@ pr_hit:
     stx RSVD
     rts
 
+; the variable at TXTPTR, made if new -> FORPNT (and VARPNT)
+gv_forpnt:
+    jsr parse_name
+    jsr gv_create
+    lda VARPNT
+    sta FORPNT
+    lda VARPNT+1
+    sta FORPNT+1
+    rts
+
+; after parse_name: VARPNT = an array element when "(" follows, else the
+; simple variable (gv_find: a zero constant when it does not exist)
+gv_create:
+    sec
+    .byte $24
+gv_find:
+    clc
+    php
+    jsr CHRGOT
+    cmp #$28
+    bne vf_start
+    plp
+    jmp ary_get
+
 ; VARPNT = the value of the variable VARNAM. var_find: a zero constant when
-; it does not exist; var_create: makes it (7 bytes: name, 5 value bytes).
+; it does not exist; var_create: makes it (7 bytes: name, 5 value bytes),
+; moving the arrays up.
 var_find:
     clc
     .byte $24
 var_create:
     sec
     php
+vf_start:
     lda VARTAB
     ldx VARTAB+1
 vf_loop:
@@ -623,6 +679,7 @@ vf_none:
     sta VARPNT
     lda #>zero5
     sta VARPNT+1
+    clc                     ; C clear: not found
     rts
 vf_found:
     plp
@@ -634,6 +691,7 @@ vf_set:
     lda PTRA+1
     adc #0
     sta VARPNT+1
+    sec
     rts
 vf_new:
     lda STREND              ; room below the strings for 7 more bytes
@@ -644,6 +702,18 @@ vf_new:
     adc #0
     sta INDEX2+1
     jsr room_check
+    lda STREND              ; the arrays move up over the new variable
+    sta PTRB
+    lda STREND+1
+    sta PTRB+1
+    jsr move_up
+    lda INDEX2
+    sta STREND
+    lda INDEX2+1
+    sta STREND+1
+    lda #7
+    ldx #ARYTAB
+    jsr add16
     ldy #0
     lda VARNAM
     sta (PTRA),y
@@ -656,12 +726,6 @@ vf_zero:
     sta (PTRA),y
     cpy #6
     bne vf_zero
-    lda INDEX2
-    sta ARYTAB
-    sta STREND
-    lda INDEX2+1
-    sta ARYTAB+1
-    sta STREND+1
     jmp vf_set
 
 ; INDEX2 (a new end of variables) must stay at or below FRETOP; collect

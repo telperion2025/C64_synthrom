@@ -106,6 +106,7 @@ fi32_loop:
     bne fi32_done
     dex
     bpl fi32_loop
+    inx                     ; wrapped (X = $FF): Z set
 fi32_done:
     rts
 
