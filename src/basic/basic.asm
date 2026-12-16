@@ -294,36 +294,28 @@ main_line:
 crunch:
     jmp (ICRNCH)
 
-; read a line from the keyboard into BUF, ending in 0 (DEL edits, RUN/STOP
-; is not part of the line)
+; read a line into BUF, ending in 0: CHRIN up to RETURN (from the keyboard
+; that is the screen editor, which also echoes; a file's line also ends
+; when its status is not 0)
 read_line:
     ldy #0
 rl_loop:
-    jsr GETIN
-    beq rl_loop
-    cmp #$03
-    beq rl_loop
+    jsr CHRIN
     cmp #$0D
     beq rl_done
-    cmp #$14
-    bne rl_store
-    cpy #0
-    beq rl_loop
-    dey
-    jsr CHROUT
-    jmp rl_loop
-rl_store:
     cpy #BUFLEN
-    bcs rl_loop
+    bcs rl_next
     sta BUF,y
-    jsr CHROUT
     iny
-    bne rl_loop
+rl_next:
+    ldx CHANNL
+    beq rl_loop
+    ldx STATUS
+    beq rl_loop
 rl_done:
     lda #0
     sta BUF,y
-    lda #$0D
-    jmp CHROUT
+    rts
 
 ; --- crunching (the ICRNCH default) -------------------------------------------
 ; The text from TXTPTR to its 0 goes back into BUF with keywords replaced by

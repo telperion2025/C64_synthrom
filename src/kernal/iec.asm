@@ -386,12 +386,12 @@ fl_none:
 
 ; X = slot: copy its LA/FA/SA into LFN/FA/SA
 slot_params:
-    lda LAT,x
-    sta LFN
-    lda FAT,x
-    sta FA
     lda SAT,x
     sta SA
+    lda FAT,x
+    sta FA
+    lda LAT,x
+    sta LFN
     rts
 
 ; OPEN: LFN/FA/SA from SETLFS, name from SETNAM
@@ -409,8 +409,8 @@ do_open:
     sta LAT,x
     lda SA
     ora #$60
-    sta SA
     sta SAT,x
+    sta SA
     lda FA
     sta FAT,x
     cmp #1
@@ -786,10 +786,10 @@ do_save:
     stx EAL
     sty EAL+1
     tax
-    lda $00,x
-    sta STAL
     lda $01,x
     sta STAL+1
+    lda $00,x
+    sta STAL
     lda #0
     sta STATUS
     lda FA
