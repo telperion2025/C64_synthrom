@@ -138,6 +138,7 @@ chrget_rom:
     .byte $C9, $20, $F0, $F3, $C9, $3A, $B0, $06
     .byte $18, $69, $D0, $38, $E9, $D0
     .byte $60
+    .byte $5A, $3C, $96, $A5    ; RND's first state ($8B-$8E)
 
 ; --- constants (packed) ---------------------------------------------------
 fc_one:

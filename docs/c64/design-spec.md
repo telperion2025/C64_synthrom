@@ -128,7 +128,7 @@ Two regimes:
 ## 5. Architecture and repo plan
 
 - Layout: src/kernal/*.asm, src/basic/*.asm, src/chargen/*.asm (font data), build/ (images + md5s), tools/ (oracle harness, golden-trace differ, contract-probe generator), tests/ (acceptance corpus scripts), docs/c64/design-spec.md (this document), NOTICE (provenance and clean-room statement).
-- Internals are free (our own structure below the pinned surface): modular KERNAL (editor, keyboard, IEC, tape, RS232, time, IRQ/NMI front ends), BASIC interpreter written as tokenizer/parser/evaluator/FP-package modules. **One hard rule: no external references across the $BFFF/$E000 boundaries except through the pinned contract surface** — the two 8K halves link only via jump table entries and documented vectors, so the pieces are independently buildable. [S]
+- Internals are free (our own structure below the pinned surface): modular KERNAL (editor, keyboard, IEC, tape, RS232, time, IRQ/NMI front ends), BASIC interpreter written as tokenizer/parser/evaluator/FP-package modules. **One hard rule: no external references across the $BFFF/$E000 boundaries except through the pinned contract surface** — the two 8K halves link only via jump table entries and documented vectors, so the pieces are independently buildable. [S] *Amended at M2 step 3 (2026-12-16):* BASIC's full feature set does not fit in 8K with our code density, so BASIC's overflow is placed in free KERNAL space (as the stock ROM also does). The two images now link against each other's labels (`.import ... *` in tools/asm6502.py) and must be built from the same tree; the RS-232 driver was dropped to make the room.
 - Floating point: implement CBM float format from scratch (the hardest single component; a Python reference model of the FP package lives in tools/ as the test oracle for corner cases — [TBD] whether the ROM's FP can be validated exhaustively against VICE's).
 
 ### Milestones
@@ -166,7 +166,7 @@ Two regimes:
 | 5 | Cycle-identical demand: does any chosen acceptance demo count cycles in ROM? | TBD, M0 hit-count + review |
 | 6 | CBM float/integer edge errors (?OVERFLOW, string-GC) message byte-order | [C] from PRG |
 | 7 | JiffyDOS-family speeders — out of scope, possible future fork | noted |
-| 8 | RS232 priority (§3.7) | TBD, M5 |
+| 8 | RS232 priority (§3.7) | M5 driver built and tested, then dropped at M2 step 3 for space; could return if the code shrinks |
 | 9 | Real 64C burn (M8) — untested 40-year-old hardware | optional |
 | 10 | Whether the CBM float package should also be exposed as a documented-but-hidden entry surface for our own tools | design freedom, no contract impact |
 

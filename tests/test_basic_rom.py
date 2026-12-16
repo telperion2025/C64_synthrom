@@ -61,7 +61,8 @@ class Machine:
         self.mem[0x0400:0x07E8] = b"\x20" * 1000     # a clean page to read
         assert self.feed(text + "\r"), "no READY. after %r" % text
         out = [r.strip() for r in self.rows() if r.strip()]
-        for chunk in (text[i:i + 40].strip() for i in range(0, len(text), 40)):
+        shown = text.replace("^", "\u2191")      # up-arrow on the screen
+        for chunk in (shown[i:i + 40].strip() for i in range(0, len(shown), 40)):
             if chunk in out:
                 out.remove(chunk)          # the echo of the typed line
         return [r for r in out if r != "READY."]
@@ -85,6 +86,14 @@ CASES = [
     ("GOTO 999", ["?UNDEF'D STATEMENT  ERROR"]),
     ("AB=1:ABC=2:PRINT AB", ["2"]),
     ("PRINT 7-2-1;8/2/2;(2+3)*(4-1)/5;-2*-2", ["4  2  3  4"]),
+    # M2 step 3: math functions (values as the stock ROM prints them)
+    ("PRINT LOG(1);EXP(0);2^.5;2^-.5;0^-1", ["0  1  1.41421356  .707106781  0"]),
+    ("PRINT SQR(2);SIN(0);COS(0);ATN(0);INT(RND(-1)*0)", ["1.41421356  0  1  0  0"]),
+    # a rounding carry into the exponent: .99999999999 is 1
+    ("PRINT .99999999999;1.9999999999", ["1  2"]),
+    ('DIM A(3),B$(2):A(3)=7:B$(2)="Z":PRINT A(3);B$(2);A(1)', ["7 Z 0"]),
+    ('PRINT LEFT$("HELLO",2);MID$("HELLO",2,3);RIGHT$("HELLO",1);ASC("A");CHR$(66)', ["HEELLO 65 B"]),
+    ("PRINT VAL(\"12.5\");STR$(-3);LEN(STR$(7))", ["12.5 -3 2"]),
 ]
 
 

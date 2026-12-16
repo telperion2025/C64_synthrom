@@ -26,14 +26,7 @@ do_save:
     ldx INDEX
     ldy INDEX+1
     jsr $FFBD
-    jsr lsv_comma
-    bne lsv_go
-    jsr getbyt
-    stx LSVDEV
-    jsr lsv_comma
-    bne lsv_go
-    jsr getbyt
-    stx LSVSA
+    jsr lsv_devsa
 lsv_go:
     lda #0
     ldx LSVDEV
@@ -53,7 +46,7 @@ lsv_msg:
     ldx TXTTAB
     ldy TXTTAB+1
     jsr $FFD5
-    bcs lsv_err
+    bcs lsv_ioe
     stx PTRA                ; the end of what came in
     sty PTRA+1
     jsr $FFB7
@@ -78,12 +71,8 @@ lsv_ok:
     jmp clr_vars
 lsv_prog:                   ; in a program: run the new one from its start,
     jsr relink              ; variables kept
-    lda TXTTAB
-    sec
-    sbc #1
-    sta TXTPTR
-    lda TXTTAB+1
-    sbc #0
+    jsr tt_m1
+    stx TXTPTR
     sta TXTPTR+1
     lda #0
     sta CURLIN+1
@@ -100,25 +89,27 @@ lsv_save:
     ldx VARTAB
     ldy VARTAB+1
     jsr $FFD8
-    bcs lsv_err
+    bcs lsv_ioe
 lsv_done:
     rts
-lsv_err:                    ; A = KERNAL error number
-    ldx #ERR_BREAK
-    cmp #0
-    beq lsv_e
-    ldx #ERR_NFOUND
-    cmp #4
-    beq lsv_e
-    ldx #ERR_NDEV
-    cmp #5
-    beq lsv_e
-    ldx #ERR_NAME
-    cmp #8
-    beq lsv_e
-    ldx #ERR_ILDEV
+lsv_ioe:                    ; A = KERNAL error number
+    jmp io_err
 lsv_e:
     jmp basic_error
+
+; [,device[,secondary]] -> LSVDEV, LSVSA; Z set when one more comma follows
+lsv_devsa:
+    jsr lsv_comma
+    bne lds_end
+    jsr getbyt
+    stx LSVDEV
+    jsr lsv_comma
+    bne lds_end
+    jsr getbyt
+    stx LSVSA
+    jmp lsv_comma
+lds_end:
+    rts
 
 ; Z set when a comma follows (and TXTPTR goes past it)
 lsv_comma:
@@ -129,10 +120,6 @@ lsv_comma:
     lda #0
 lc_no:
     rts
-
-chkcom:
-    lda #$2C
-    jmp synchr
 
 ; --- TI$ --------------------------------------------------------------------------
 ; TI$ as a value: the jiffy clock as "hhmmss" in a new temporary string
@@ -235,8 +222,8 @@ ma_skip:
     rts
 
 ; --- garbage collection ---------------------------------------------------------
-; Move every string still in use (descriptors in simple variables and the
-; temporaries) up against MEMSIZ, highest first; FRETOP ends below them.
+; Move every string still in use (descriptors in simple variables, string
+; arrays and the temporaries) up against MEMSIZ, highest first; FRETOP ends below them.
 ; Keeps INDEX, INDEX2, PTRA and PTRB for the caller.
 gc:
     ldx #3
@@ -280,7 +267,7 @@ gc_var:
     cpx ARYTAB+1
     bne gc_v1
     cmp ARYTAB
-    beq gc_move
+    beq gc_arys
 gc_v1:
     ldy #0
     lda (PTRA),y
@@ -298,6 +285,52 @@ gc_vnext:
     bcc gc_var
     inx
     bne gc_var
+gc_arys:                    ; PTRA: the first array
+    lda PTRA
+    cmp STREND
+    lda PTRA+1
+    sbc STREND+1
+    bcs gc_move
+    ldy #2                  ; GCEND: the end of this array
+    lda (PTRA),y
+    adc PTRA                ; (C clear)
+    sta GCEND
+    iny
+    lda (PTRA),y
+    adc PTRA+1
+    sta GCEND+1
+    ldy #0
+    lda (PTRA),y
+    bmi gc_anext            ; integer
+    iny
+    lda (PTRA),y
+    bpl gc_anext            ; float
+    ldy #4                  ; strings: past the dimension sizes
+    lda (PTRA),y
+    asl a
+    adc #5
+    ldx #PTRA
+    jsr add16
+gc_aelem:
+    lda PTRA
+    cmp GCEND
+    bne gc_ae
+    lda PTRA+1
+    cmp GCEND+1
+    beq gc_anext
+gc_ae:
+    ldy #0
+    jsr gc_desc
+    lda #3
+    ldx #PTRA
+    jsr add16
+    jmp gc_aelem
+gc_anext:
+    lda GCEND
+    sta PTRA
+    lda GCEND+1
+    sta PTRA+1
+    jmp gc_arys
 gc_move:
     lda PTRB+1
     beq gc_done

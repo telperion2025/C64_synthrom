@@ -59,12 +59,12 @@ exec_stmt:
     bcs es_go
     asl a
     tay
+    lda stmt_tab+1,y        ; (the table holds each address - 1)
+    pha
     lda stmt_tab,y
-    sta INDEX2
-    lda stmt_tab+1,y
-    sta INDEX2+1
-    jsr CHRGET              ; the handler starts on the next character
-    jmp (INDEX2)
+    pha
+    jmp CHRGET              ; whose RTS enters the handler on the next
+                            ; character
 es_go:
     cmp #$4B                ; GO TO
     bne es_syn
@@ -123,9 +123,7 @@ scn_done:
     rts
 
 brk_msg:
-    jsr CLRCHN
-    lda #0
-    sta CHANNL
+    jsr chan_off
     lda #<brk_txt
     ldy #>brk_txt
     jsr strout
@@ -162,12 +160,8 @@ do_run:
     jsr goto_line
     jmp newstt
 run_top:
-    lda TXTTAB
-    sec
-    sbc #1
-    sta TXTPTR
-    lda TXTTAB+1
-    sbc #0
+    jsr tt_m1
+    stx TXTPTR
     sta TXTPTR+1
     lda #0
     sta CURLIN+1
@@ -255,6 +249,7 @@ rt_pop:
     sta CURLIN
     pla
     sta CURLIN+1
+    jsr do_data             ; (ON ... GOSUB: past the rest of the list)
     jmp newstt
 rt_err:
     ldx #ERR_RETURN
@@ -345,7 +340,7 @@ do_let:
 let_syn:
     jmp syntax_err
 let_var:
-    jsr var_create
+    jsr gv_create
     lda VARPNT
     pha
     lda VARPNT+1
@@ -414,12 +409,8 @@ do_new:
     pla
     ldx #STKTOP
     txs
-    lda TXTTAB
-    sec
-    sbc #1
-    sta TXTPTR
-    lda TXTTAB+1
-    sbc #0
+    jsr tt_m1
+    stx TXTPTR
     sta TXTPTR+1
     jmp newstt
 
@@ -552,12 +543,7 @@ do_next:
     jsr CHRGOT
     beq nx_find
 nx_var:
-    jsr parse_name
-    jsr var_create
-    lda VARPNT
-    sta FORPNT
-    lda VARPNT+1
-    sta FORPNT+1
+    jsr gv_forpnt
 nx_find:
     jsr find_for
     bcs nx_found
@@ -674,7 +660,13 @@ pr_syn:
     jmp syntax_err
 pr_cr:
     lda #$0D
+    jsr CHROUT
+    bit CHANNL              ; files 128 and up: a line feed too
+    bpl pc_done
+    lda #$0A
     jmp CHROUT
+pc_done:
+    rts
 
 ; A cursor-rights (spaces to a file)
 out_spcs:
@@ -707,128 +699,6 @@ sp_loop:
     iny
     bne sp_loop
 sp_done:
-    rts
-
-; --- INPUT -------------------------------------------------------------------------
-; INPUT ["prompt";] var[,var...]: ? and the answer; ?? when more values are
-; wanted, ?EXTRA IGNORED for values left over, ?REDO FROM START for a
-; number that is not one (the statement starts again).
-do_input:
-    ldx CURLIN+1
-    inx
-    bne in_prog
-    ldx #ERR_DIRECT
-    jmp basic_error
-in_prog:
-    lda TXTPTR
-    sta INSTMT
-    lda TXTPTR+1
-    sta INSTMT+1
-in_restart:
-    jsr CHRGOT
-    cmp #$22
-    bne in_ask
-    jsr frmevl              ; the prompt
-    jsr chkstr
-    jsr str_free
-    jsr str_print
-    jsr CHRGOT
-    cmp #$3B
-    bne pr_syn
-    jsr CHRGET
-in_ask:
-    lda #<in_q
-    ldy #>in_q
-    jsr in_line
-    beq in_empty
-    lda #<BUFM1
-    sta INPPTR
-    lda #>BUFM1
-    sta INPPTR+1
-in_var:
-    jsr parse_name
-    lda RSVD
-    beq in_v2
-    jmp syntax_err
-in_v2:
-    jsr var_create
-    lda VARPNT
-    sta FORPNT
-    lda VARPNT+1
-    sta FORPNT+1
-    jsr in_swap             ; TXTPTR now walks the answer
-    jsr CHRGET
-    bne in_have
-    lda #<in_qq             ; nothing left: ask for more
-    ldy #>in_qq
-    jsr in_line
-    bne in_more
-    jsr in_swap
-in_empty:                   ; an empty answer ends the statement
-    jsr data_end
-    jmp add_txtptr
-in_more:
-    lda #<BUFM1
-    sta TXTPTR
-    lda #>BUFM1
-    sta TXTPTR+1
-    jsr CHRGET
-in_have:
-    lda VALTYP
-    bmi in_str
-    jsr fp_fin
-    jmp in_sep
-in_str:
-    jsr in_string
-in_sep:
-    jsr CHRGOT
-    beq in_store
-    cmp #$2C
-    beq in_store
-    jsr in_swap             ; not a number: ?REDO FROM START
-    lda #<redo_txt
-    ldy #>redo_txt
-    jsr strout
-    lda INSTMT
-    sta TXTPTR
-    lda INSTMT+1
-    sta TXTPTR+1
-    jmp in_restart
-in_store:
-    jsr in_swap
-    jsr assign
-    jsr CHRGOT
-    cmp #$2C
-    bne in_end
-    jsr CHRGET
-    jmp in_var
-in_end:
-    ldy #0
-    lda (INPPTR),y
-    beq in_done
-    lda #<extra_txt
-    ldy #>extra_txt
-    jsr strout
-in_done:
-    rts
-
-; print the prompt at A/Y and read an answer; Z set when it is empty
-in_line:
-    jsr strout
-    jsr read_line
-    lda BUF
-    rts
-
-; exchange TXTPTR and INPPTR
-in_swap:
-    ldx #1
-is_loop:
-    lda TXTPTR,x
-    ldy INPPTR,x
-    sta INPPTR,x
-    sty TXTPTR,x
-    dex
-    bpl is_loop
     rts
 
 ; a string answer at TXTPTR (current character): "quoted", or up to a comma

@@ -2,6 +2,11 @@
 
 Supports the subset used by src/: labels, .org, .byte, .word, .text, .include,
 all standard addressing modes. Usage: asm6502.py input.asm -o out.bin
+
+.import "other.asm" PFX makes every label of another image available here as
+PFX<label> (the BASIC and KERNAL images call into each other). The images
+that import one another are assembled together until their labels agree;
+only the named input is written. Imported labels are never zero page.
 """
 
 import os
@@ -60,8 +65,9 @@ def tokenize_line(line):
     return label, line
 
 
-def parse(path, base=None):
+def parse(path, base=None, top=None):
     base = base or os.path.dirname(os.path.abspath(path))
+    top = top or os.path.normpath(os.path.abspath(path))
     lines = []
     with open(path) as f:
         for raw in f:
@@ -71,7 +77,16 @@ def parse(path, base=None):
             label, text = t
             if text.lower().startswith(".include"):
                 inc = re.search(r'"([^"]+)"', text).group(1)
-                lines.extend(parse(os.path.join(base, inc), base))
+                lines.extend(parse(os.path.join(base, inc), base, top))
+                continue
+            if text.lower().startswith(".import"):
+                inc = re.search(r'"([^"]+)"', text).group(1)
+                words = text[text.rindex('"') + 1:].split()
+                pfx = words[0]
+                IMPORTS.setdefault(top, [])
+                IMPORTS[top].append(
+                    (os.path.normpath(os.path.join(base, inc)), pfx,
+                     words[1:] == ["*"]))
                 continue
             lines.append((label, text, path))
     return lines
@@ -108,10 +123,19 @@ def classify(op, arg):
 
 
 LAST_LABELS = {}
+LAST_CONSTS = {}        # constants (name = value) of the last assemble()
+IMPORTS = {}            # file -> [(imported top-level file, prefix)]
+UNRESOLVED = 0xFFFF     # stand-in for an imported label in the first round
 
 
-def assemble(path):
+def assemble(path, externs=None, lenient=False, fallback=None):
+    """fallback: names (labels and constants) of images imported with "*";
+    a name this image does not define resolves to them."""
     lines = parse(path)
+    local = {lb for lb, _, _ in lines if lb}
+    local |= {m.group(1) for _, t, _ in lines
+              for m in [re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=", t or "")] if m}
+    fallback = {k: v for k, v in (fallback or {}).items() if k not in local}
     labels = {}
     pc = 0
     parsed = []
@@ -137,12 +161,16 @@ def assemble(path):
                 return int(tok[1:], 16)
             if re.match(r"^\d+$", tok):
                 return int(tok)
-            return consts.get(tok)
+            if tok in consts:
+                return consts[tok]
+            return fallback.get(tok)
         except ValueError:
             return None
 
-    for label, text, _ in lines:
+    for label, text, src in lines:
         if label:
+            if label in labels:
+                raise SyntaxError("label %s defined twice (%s)" % (label, src))
             labels[label] = pc
         if not text:
             parsed.append((label, None, None, pc))
@@ -221,7 +249,15 @@ def assemble(path):
             return int(tok[1:], 16)
         if re.match(r"^-?\d+$", tok):
             return int(tok)
-        return labels[tok]
+        if tok in labels:
+            return labels[tok]
+        if externs and tok in externs:
+            return externs[tok]
+        if tok in fallback:
+            return fallback[tok]
+        if lenient:
+            return UNRESOLVED
+        raise KeyError(tok)
 
     out = bytearray()
     base = None
@@ -235,7 +271,9 @@ def assemble(path):
         if kind == "org":
             if base is None:
                 base = item[1]
-            if len(out) > item[1] - base:
+            if len(out) > item[1] - base and lenient:
+                del out[item[1] - base:]    # first round: sizes not final
+            elif len(out) > item[1] - base:
                 raise SyntaxError(".org $%04X: code already reaches $%04X (overlap)"
                                   % (item[1], base + len(out)))
             if len(out) < item[1] - (base or 0):
@@ -277,7 +315,7 @@ def assemble(path):
                     off = value(arg.strip()[1:]) - 1
                 else:
                     off = value(arg) - (addr + 2)
-                if not -128 <= off <= 127:
+                if not -128 <= off <= 127 and not lenient:
                     raise SyntaxError("branch out of range at $%04X (%s %s)" % (addr, op, arg))
                 out.append(off & 0xFF)
             else:
@@ -291,14 +329,68 @@ def assemble(path):
     LAST_LABELS.clear()
     LAST_LABELS.update({k: v for k, v in labels.items()
                         if any(k == lb for lb, _, _, _ in parsed)})
+    LAST_CONSTS.clear()
+    LAST_CONSTS.update({k: v for k, v in labels.items()
+                        if k not in LAST_LABELS})
     return bytes(out)
+
+
+def imports_of(path):
+    path = os.path.normpath(os.path.abspath(path))
+    IMPORTS.pop(path, None)
+    parse(path)
+    return IMPORTS.get(path, [])
+
+
+def link(path):
+    """Assemble path and every image it imports (transitively), repeating
+    until the labels settle; return path's image (LAST_LABELS = its labels)."""
+    path = os.path.normpath(os.path.abspath(path))
+    files, todo = [], [path]
+    while todo:
+        f = todo.pop()
+        if f in files:
+            continue
+        files.append(f)
+        todo += [g for g, _, _ in imports_of(f)]
+    if len(files) == 1:
+        return assemble(path)
+    deps = {f: imports_of(f) for f in files}
+    labs = {f: None for f in files}
+    consts = {f: {} for f in files}
+
+    def env(f):
+        ext, fb = {}, {}
+        for g, pfx, star in deps[f]:
+            for k, v in (labs[g] or {}).items():
+                ext[pfx + k] = v
+            if star:
+                fb.update(consts[g])
+                fb.update(labs[g] or {})
+        return ext, fb
+
+    for rnd in range(8):
+        new = {}
+        for f in files:
+            ext, fb = env(f)
+            data = assemble(f, ext, lenient=rnd == 0, fallback=fb)
+            new[f] = dict(LAST_LABELS)
+            consts[f] = dict(LAST_CONSTS)
+            if f == path:
+                out = data
+        if new == labs:
+            ext, fb = env(path)
+            assemble(path, ext, fallback=fb)
+            return out
+        labs = new
+    raise SyntaxError("cross-image labels do not settle")
 
 
 def main():
     ap_args = sys.argv[1:]
     inp = ap_args[0]
     outp = ap_args[ap_args.index("-o") + 1]
-    data = assemble(inp)
+    data = link(inp)
     with open(outp, "wb") as f:
         f.write(data)
     if "--labels" in ap_args:

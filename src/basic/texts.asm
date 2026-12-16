@@ -1,234 +1,153 @@
-; The keyword list (token, spelling, 0) and the messages.
+; The keyword list (spellings in token order from $80; bit 7 marks each
+; one's first letter, 0 ends the list) and the messages.
 
+kwtab_m1:
+    .byte 0
 kwtab:
-    .byte $80
-    .text "END"
-    .byte 0
-    .byte $81
-    .text "FOR"
-    .byte 0
-    .byte $82
-    .text "NEXT"
-    .byte 0
-    .byte $83
-    .text "DATA"
-    .byte 0
-    .byte $84
-    .text "INPUT#"
-    .byte 0
-    .byte $85
-    .text "INPUT"
-    .byte 0
-    .byte $86
-    .text "DIM"
-    .byte 0
-    .byte $87
-    .text "READ"
-    .byte 0
-    .byte $88
-    .text "LET"
-    .byte 0
-    .byte $89
-    .text "GOTO"
-    .byte 0
-    .byte $8A
-    .text "RUN"
-    .byte 0
-    .byte $8B
-    .text "IF"
-    .byte 0
-    .byte $8C
-    .text "RESTORE"
-    .byte 0
-    .byte $8D
-    .text "GOSUB"
-    .byte 0
-    .byte $8E
-    .text "RETURN"
-    .byte 0
-    .byte $8F
-    .text "REM"
-    .byte 0
-    .byte $90
-    .text "STOP"
-    .byte 0
-    .byte $91
-    .text "ON"
-    .byte 0
-    .byte $92
-    .text "WAIT"
-    .byte 0
-    .byte $93
-    .text "LOAD"
-    .byte 0
-    .byte $94
-    .text "SAVE"
-    .byte 0
-    .byte $95
-    .text "VERIFY"
-    .byte 0
-    .byte $96
-    .text "DEF"
-    .byte 0
-    .byte $97
-    .text "POKE"
-    .byte 0
-    .byte $98
-    .text "PRINT#"
-    .byte 0
-    .byte $99
-    .text "PRINT"
-    .byte 0
-    .byte $9A
-    .text "CONT"
-    .byte 0
-    .byte $9B
-    .text "LIST"
-    .byte 0
-    .byte $9C
-    .text "CLR"
-    .byte 0
-    .byte $9D
-    .text "CMD"
-    .byte 0
-    .byte $9E
-    .text "SYS"
-    .byte 0
-    .byte $9F
-    .text "OPEN"
-    .byte 0
-    .byte $A0
-    .text "CLOSE"
-    .byte 0
-    .byte $A1
-    .text "GET"
-    .byte 0
-    .byte $A2
-    .text "NEW"
-    .byte 0
-    .byte $A3
-    .text "TAB("
-    .byte 0
-    .byte $A4
-    .text "TO"
-    .byte 0
-    .byte $A5
-    .text "FN"
-    .byte 0
-    .byte $A6
-    .text "SPC("
-    .byte 0
-    .byte $A7
-    .text "THEN"
-    .byte 0
-    .byte $A8
-    .text "NOT"
-    .byte 0
-    .byte $A9
-    .text "STEP"
-    .byte 0
-    .byte $AA
-    .text "+"
-    .byte 0
-    .byte $AB
-    .text "-"
-    .byte 0
-    .byte $AC
-    .text "*"
-    .byte 0
-    .byte $AD
-    .text "/"
-    .byte 0
-    .byte $AE
-    .text "^"
-    .byte 0
-    .byte $AF
-    .text "AND"
-    .byte 0
-    .byte $B0
-    .text "OR"
-    .byte 0
-    .byte $B1
-    .text ">"
-    .byte 0
-    .byte $B2
-    .text "="
-    .byte 0
-    .byte $B3
-    .text "<"
-    .byte 0
-    .byte $B4
-    .text "SGN"
-    .byte 0
-    .byte $B5
-    .text "INT"
-    .byte 0
-    .byte $B6
-    .text "ABS"
-    .byte 0
-    .byte $B7
-    .text "USR"
-    .byte 0
-    .byte $B8
-    .text "FRE"
-    .byte 0
-    .byte $B9
-    .text "POS"
-    .byte 0
-    .byte $BA
-    .text "SQR"
-    .byte 0
-    .byte $BB
-    .text "RND"
-    .byte 0
-    .byte $BC
-    .text "LOG"
-    .byte 0
-    .byte $BD
-    .text "EXP"
-    .byte 0
-    .byte $BE
-    .text "COS"
-    .byte 0
-    .byte $BF
-    .text "SIN"
-    .byte 0
-    .byte $C0
-    .text "TAN"
-    .byte 0
-    .byte $C1
-    .text "ATN"
-    .byte 0
-    .byte $C2
-    .text "PEEK"
-    .byte 0
-    .byte $C3
-    .text "LEN"
-    .byte 0
-    .byte $C4
-    .text "STR$"
-    .byte 0
     .byte $C5
-    .text "VAL"
-    .byte 0
+    .text "ND"
     .byte $C6
-    .text "ASC"
-    .byte 0
-    .byte $C7
-    .text "CHR$"
-    .byte 0
-    .byte $C8
-    .text "LEFT$"
-    .byte 0
+    .text "OR"
+    .byte $CE
+    .text "EXT"
+    .byte $C4
+    .text "ATA"
     .byte $C9
-    .text "RIGHT$"
-    .byte 0
-    .byte $CA
-    .text "MID$"
-    .byte 0
-    .byte $CB
-    .text "GO"
-    .byte 0
+    .text "NPUT#"
+    .byte $C9
+    .text "NPUT"
+    .byte $C4
+    .text "IM"
+    .byte $D2
+    .text "EAD"
+    .byte $CC
+    .text "ET"
+    .byte $C7
+    .text "OTO"
+    .byte $D2
+    .text "UN"
+    .byte $C9
+    .text "F"
+    .byte $D2
+    .text "ESTORE"
+    .byte $C7
+    .text "OSUB"
+    .byte $D2
+    .text "ETURN"
+    .byte $D2
+    .text "EM"
+    .byte $D3
+    .text "TOP"
+    .byte $CF
+    .text "N"
+    .byte $D7
+    .text "AIT"
+    .byte $CC
+    .text "OAD"
+    .byte $D3
+    .text "AVE"
+    .byte $D6
+    .text "ERIFY"
+    .byte $C4
+    .text "EF"
+    .byte $D0
+    .text "OKE"
+    .byte $D0
+    .text "RINT#"
+    .byte $D0
+    .text "RINT"
+    .byte $C3
+    .text "ONT"
+    .byte $CC
+    .text "IST"
+    .byte $C3
+    .text "LR"
+    .byte $C3
+    .text "MD"
+    .byte $D3
+    .text "YS"
+    .byte $CF
+    .text "PEN"
+    .byte $C3
+    .text "LOSE"
+    .byte $C7
+    .text "ET"
+    .byte $CE
+    .text "EW"
+    .byte $D4
+    .text "AB("
+    .byte $D4
+    .text "O"
+    .byte $C6
+    .text "N"
+    .byte $D3
+    .text "PC("
+    .byte $D4
+    .text "HEN"
+    .byte $CE
+    .text "OT"
+    .byte $D3
+    .text "TEP"
+    .byte $AB
+    .byte $AD
+    .byte $AA
+    .byte $AF
+    .byte $DE
+    .byte $C1
+    .text "ND"
+    .byte $CF
+    .text "R"
+    .byte $BE
+    .byte $BD
+    .byte $BC
+    .byte $D3
+    .text "GN"
+    .byte $C9
+    .text "NT"
+    .byte $C1
+    .text "BS"
+    .byte $D5
+    .text "SR"
+    .byte $C6
+    .text "RE"
+    .byte $D0
+    .text "OS"
+    .byte $D3
+    .text "QR"
+    .byte $D2
+    .text "ND"
+    .byte $CC
+    .text "OG"
+    .byte $C5
+    .text "XP"
+    .byte $C3
+    .text "OS"
+    .byte $D3
+    .text "IN"
+    .byte $D4
+    .text "AN"
+    .byte $C1
+    .text "TN"
+    .byte $D0
+    .text "EEK"
+    .byte $CC
+    .text "EN"
+    .byte $D3
+    .text "TR$"
+    .byte $D6
+    .text "AL"
+    .byte $C1
+    .text "SC"
+    .byte $C3
+    .text "HR$"
+    .byte $CC
+    .text "EFT$"
+    .byte $D2
+    .text "IGHT$"
+    .byte $CD
+    .text "ID$"
+    .byte $C7
+    .text "O"
     .byte 0
 banner:
     .byte $93
@@ -258,67 +177,69 @@ lsv_oktext:
     .byte $0D
     .text "OK"
     .byte $0D,0
-; error messages in error-number order (1-30), as BASIC V2 words them
+; error messages in error-number order (1-30), as BASIC V2 words them (bit
+; 7 marks each one's first letter)
 err_msgs:
-    .text "TOO MANY FILES"
-    .byte 0
-    .text "FILE OPEN"
-    .byte 0
-    .text "FILE NOT OPEN"
-    .byte 0
-    .text "FILE NOT FOUND"
-    .byte 0
-    .text "DEVICE NOT PRESENT"
-    .byte 0
-    .text "NOT INPUT FILE"
-    .byte 0
-    .text "NOT OUTPUT FILE"
-    .byte 0
-    .text "MISSING FILE NAME"
-    .byte 0
-    .text "ILLEGAL DEVICE NUMBER"
-    .byte 0
-    .text "NEXT WITHOUT FOR"
-    .byte 0
-    .text "SYNTAX"
-    .byte 0
-    .text "RETURN WITHOUT GOSUB"
-    .byte 0
-    .text "OUT OF DATA"
-    .byte 0
-    .text "ILLEGAL QUANTITY"
-    .byte 0
-    .text "OVERFLOW"
-    .byte 0
-    .text "OUT OF MEMORY"
-    .byte 0
-    .text "UNDEF'D STATEMENT"
-    .byte 0
-    .text "BAD SUBSCRIPT"
-    .byte 0
-    .text "REDIM'D ARRAY"
-    .byte 0
-    .text "DIVISION BY ZERO"
-    .byte 0
-    .text "ILLEGAL DIRECT"
-    .byte 0
-    .text "TYPE MISMATCH"
-    .byte 0
-    .text "STRING TOO LONG"
-    .byte 0
-    .text "FILE DATA"
-    .byte 0
-    .text "FORMULA TOO COMPLEX"
-    .byte 0
-    .text "CAN'T CONTINUE"
-    .byte 0
-    .text "UNDEF'D FUNCTION"
-    .byte 0
-    .text "VERIFY"
-    .byte 0
-    .text "LOAD"
-    .byte 0
-    .text "BREAK"
+    .byte $D4
+    .text "OO MANY FILES"
+    .byte $C6
+    .text "ILE OPEN"
+    .byte $C6
+    .text "ILE NOT OPEN"
+    .byte $C6
+    .text "ILE NOT FOUND"
+    .byte $C4
+    .text "EVICE NOT PRESENT"
+    .byte $CE
+    .text "OT INPUT FILE"
+    .byte $CE
+    .text "OT OUTPUT FILE"
+    .byte $CD
+    .text "ISSING FILE NAME"
+    .byte $C9
+    .text "LLEGAL DEVICE NUMBER"
+    .byte $CE
+    .text "EXT WITHOUT FOR"
+    .byte $D3
+    .text "YNTAX"
+    .byte $D2
+    .text "ETURN WITHOUT GOSUB"
+    .byte $CF
+    .text "UT OF DATA"
+    .byte $C9
+    .text "LLEGAL QUANTITY"
+    .byte $CF
+    .text "VERFLOW"
+    .byte $CF
+    .text "UT OF MEMORY"
+    .byte $D5
+    .text "NDEF'D STATEMENT"
+    .byte $C2
+    .text "AD SUBSCRIPT"
+    .byte $D2
+    .text "EDIM'D ARRAY"
+    .byte $C4
+    .text "IVISION BY ZERO"
+    .byte $C9
+    .text "LLEGAL DIRECT"
+    .byte $D4
+    .text "YPE MISMATCH"
+    .byte $D3
+    .text "TRING TOO LONG"
+    .byte $C6
+    .text "ILE DATA"
+    .byte $C6
+    .text "ORMULA TOO COMPLEX"
+    .byte $C3
+    .text "AN'T CONTINUE"
+    .byte $D5
+    .text "NDEF'D FUNCTION"
+    .byte $D6
+    .text "ERIFY"
+    .byte $CC
+    .text "OAD"
+    .byte $C2
+    .text "REAK"
     .byte 0
 err_word:
     .text "  ERROR"

@@ -22,6 +22,33 @@ CTL_LAST = 15       ; last index in ctl_codes
 XMAX   = $0289      ; keyboard buffer size
 .include "defs.asm"
 
+; BASIC's transcendental functions live in free space here (../basic/
+; math*.asm); they call the BASIC image's float package by these names.
+.import "../basic/basic.asm" B_ *
+fp_stfac = B_fp_stfac
+fp_ldfac = B_fp_ldfac
+fp_mulmem = B_fp_mulmem
+fp_addmem = B_fp_addmem
+fp_submem = B_fp_submem
+fp_divmem = B_fp_divmem
+fp_cmpmem = B_fp_cmpmem
+fp_sign = B_fp_sign
+fp_neg = B_fp_neg
+fp_int = B_fp_int
+fp_qint = B_fp_qint
+fp_zero = B_fp_zero
+fp_norm = B_fp_norm
+fp_overflow = B_fp_overflow
+fp_from_ay_sx = B_fp_from_ay_sx
+fp_argfac = B_fp_argfac
+chknum = B_chknum
+illq_err = B_illq_err
+ev_loop = B_ev_loop
+fc_one = B_fc_one
+fc_half = B_fc_half
+basic_error = B_basic_error
+ERR_DIV0 = 20
+
 .org $E000
 
 reset:
@@ -48,7 +75,14 @@ no_cart:
 cart_sig:                   ; "CBM80" as cartridges carry it: the letters
     .byte $C3,$C2,$CD,$38,$30   ; with bit 7 set (PETSCII), then "80"
 
-.include "rs232.asm"
+.include "../basic/math.asm"
+; BASIC statements that did not fit in BASIC's 8K (they use BASIC's names:
+; the import above makes them visible here)
+.zp on
+.include "../basic/array.asm"
+.include "../basic/strfn.asm"
+.include "../basic/fileio.asm"
+.zp off
 
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
@@ -62,11 +96,20 @@ scr_home:                   ; cursor to row 0, column 0
     sta PNTR
     sta ROW
     jmp set_line_ptrs
+.include "../basic/math2.asm"
+.zp on
+.include "../basic/get.asm"
+.zp off
+
 .org $E716
 scr_out:                    ; screen editor: output the character in A
     jmp scr_chrout
 
 .include "tape_file.asm"
+.include "../basic/math3.asm"
+.zp on
+.include "../basic/on.asm"
+.zp off
 
 .org $EA31
 irq_main:
@@ -932,7 +975,16 @@ nmi_entry:
     sei
     jmp ($0318)
 
-; RESTORE (an NMI that is not RS-232): an autostart cartridge gets it through
+; default NMI handler ($0318). The RS-232 driver is not part of this build
+; (its 1.3K went to BASIC), so every NMI is the RESTORE key.
+nmi_handler:
+    pha
+    txa
+    pha
+    tya
+    pha
+    lda $DD0D               ; reading acknowledges CIA 2
+; RESTORE: an autostart cartridge gets it through
 ; ($8002); otherwise, with RUN/STOP held, the machine warm starts: vectors,
 ; I/O and screen set up again, then BASIC's warm start ($A002), which keeps
 ; the program and variables. RESTORE alone does nothing.
@@ -962,6 +1014,9 @@ brk_handler:
     sta NDX
     cli
     jmp ($A002)
+.zp on
+.include "../basic/deffn.asm"
+.zp off
 
 ; default IRQ handler at the standard chained address
 ; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the
