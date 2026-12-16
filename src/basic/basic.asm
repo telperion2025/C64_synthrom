@@ -74,9 +74,9 @@ CNT    = $54
 RET    = $55        ; push_fac: the caller's return address
 TMPF   = $57        ; five-byte packed scratch, $57-$5B
 SALEN  = $5C        ; str_alloc: length
-LSVTOK = $5D        ; LOAD / SAVE / VERIFY while its arguments are parsed
-LSVDEV = $5E
-LSVSA  = $5F
+LSVTOK = $93        ; LOAD / SAVE / VERIFY (OPEN: the file number) while the
+LSVDEV = $BA        ; arguments are parsed: the KERNAL's own VERCK, FA and SA,
+LSVSA  = $B9        ; which number parsing leaves alone ($5D-$60 it does not)
 LSTEND = $5A        ; LIST: last line
 STRL   = $5A        ; string compare: left length
 FACEXP = $61        ; floating accumulator
@@ -225,6 +225,7 @@ scr_zero:
     inc VARTAB+1
 ; CLR: forget variables, arrays and strings
 clr_vars:
+    jsr CLALL               ; open files are forgotten (through $032C)
     lda VARTAB
     ldx VARTAB+1
     sta ARYTAB

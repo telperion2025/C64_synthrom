@@ -1,7 +1,7 @@
 VASM ?= $(PY) tools/asm6502.py
 PY ?= python3
 
-.PHONY: all dirs build test vice-test similarity m0 clean
+.PHONY: all dirs build burn test vice-test similarity m0 clean
 
 all: dirs
 
@@ -9,6 +9,10 @@ build: dirs
 	$(VASM) src/kernal/kernal.asm -o build/synth-kernal.bin --labels build/synth-kernal.lbl
 	$(VASM) src/basic/basic.asm -o build/synth-basic.bin --labels build/synth-basic.lbl
 	$(PY) tools/mkchargen.py src/chargen/font.txt -o build/synth-chargen.bin --labels build/synth-chargen.lbl
+
+# M8 (optional): 16K / 32K images for the C64C's combined ROM socket
+burn: build
+	$(PY) tools/mkburn.py
 
 setup:
 	git config core.hooksPath hooks
@@ -38,6 +42,7 @@ test: build-check
 	$(PY) tests/test_kbd.py
 	$(PY) tests/test_vectors.py
 	$(PY) tests/test_boot.py
+	$(PY) tests/test_burn.py
 	$(PY) tests/test_opcode_matrix.py
 	$(PY) tools/acceptance.py
 
