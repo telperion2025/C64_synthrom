@@ -15,12 +15,20 @@ DATA   = $D7        ; last character through CHROUT
 RVS    = $C7        ; reverse-on flag
 QTSW   = $D4
 INSRT  = $D8
+CRSW   = $D0        ; nonzero: CHRIN is handing out a line read from the screen
+INDX   = $C8        ; end (exclusive) of that line
+LXSP   = $C9        ; $C9 row / $CA column where keyboard input began
+BLNSW  = $CC        ; 0: the cursor flashes
+BLNCT  = $CD        ; jiffies to the next flash
+BLNON  = $CF        ; nonzero: the cursor cell is shown reversed now
+LDTB1  = $D9        ; $D9-$F2: per row, bit 7 set when it starts a logical line
 COLOR  = $0286      ; current text colour
 MODE   = $0291      ; bit 7 set: SHIFT+C= may not switch the character set
 LSTSHF = $028E      ; SHFLAG on the previous scan
 CTL_LAST = 15       ; last index in ctl_codes
 XMAX   = $0289      ; keyboard buffer size
 .include "defs.asm"
+.zp on                  ; zero-page operands (tape and IEC code below keep absolute)
 
 ; BASIC's transcendental functions live in free space here (../basic/
 ; math*.asm); they call the BASIC image's float package by these names.
@@ -76,13 +84,14 @@ cart_sig:                   ; "CBM80" as cartridges carry it: the letters
     .byte $C3,$C2,$CD,$38,$30   ; with bit 7 set (PETSCII), then "80"
 
 .include "../basic/math.asm"
+.zp on
 ; BASIC statements that did not fit in BASIC's 8K (they use BASIC's names:
 ; the import above makes them visible here)
 .zp on
 .include "../basic/array.asm"
 .include "../basic/strfn.asm"
 .include "../basic/fileio.asm"
-.zp off
+.zp on
 
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
@@ -98,26 +107,57 @@ scr_home:                   ; cursor to row 0, column 0
     jmp set_line_ptrs
 .include "../basic/math2.asm"
 .zp on
+.zp on
 .include "../basic/get.asm"
-.zp off
+.zp on
 
 .org $E716
 scr_out:                    ; screen editor: output the character in A
     jmp scr_chrout
 
+.zp off
 .include "tape_file.asm"
+.zp on
 .include "../basic/math3.asm"
 .zp on
+.zp on
 .include "../basic/on.asm"
-.zp off
+.zp on
 
 .org $EA31
 irq_main:
     jsr do_udtim
     jsr tape_irq_motor
+    jsr cur_flash
     jsr scnkey_impl
     lda $DC0D           ; acknowledge the CIA 1 timer interrupt
     jmp irq_exit
+
+; flash the cursor cell every 20 jiffies while BLNSW is 0
+cur_flash:
+    lda BLNSW
+    bne cf_done
+    dec BLNCT
+    bne cf_done
+    lda #20
+    sta BLNCT
+    lda BLNON
+    eor #1
+    sta BLNON
+cf_flip:
+    ldy PNTR
+    lda (PNT),y
+    eor #$80
+    sta (PNT),y
+cf_done:
+    rts
+; stop flashing and show the cell as it is
+cur_off:
+    lda #1
+    sta BLNSW
+    lsr BLNON               ; C = shown reversed (BLNON back to 0)
+    bcs cf_flip
+    rts
 
 ; acknowledge CIA 1 and leave the interrupt: three bytes that fall
 ; through into the standard exit below
@@ -288,15 +328,15 @@ kbd_getin:
     sei
     lda $0277
     pha
-    ldx #0
+    ldx #0                  ; the rest of the queue moves up one
 getin_shift:
     lda $0278,x
     sta $0277,x
     inx
     cpx NDX
-    bne getin_shift
-    dec NDX
-    pla
+    bcc getin_shift
+    dec NDX                 ; last, so a program that fills an empty queue
+    pla                     ; never sees it empty too early
     cli
     clc
     rts
@@ -430,11 +470,11 @@ ch_low:
 ch_60:
     and #$5F                ; $60-$7F -> $40-$5F
 ch_put:
-    ldx RVS
+    ldy RVS
     beq ch_store
     ora #$80
 ch_store:
-    ldx INSRT
+    ldy INSRT
     beq ch_store2
     dec INSRT
 ch_store2:
@@ -450,16 +490,34 @@ ch_right:
     lda PNTR
     cmp #40
     bcc ch_ret
-ch_wrap:
-    lda #0
+ch_wrap:                    ; past column 39: the next row continues a
+    lda #0                  ; logical line that starts on this one
     sta PNTR
-    jmp ch_down
-ch_cr:
+    ldx ROW
+    lda LDTB1,x
+    php
+    jsr ch_down
+    ldx ROW
+    lda LDTB1,x
+    ora #$80
+    plp
+    bpl cw_set              ; this row was already a continuation
+    and #$7F
+cw_set:
+    sta LDTB1,x
+    rts
+ch_cr:                      ; RETURN: the next row starts a logical line
     lda #0
     sta PNTR
     sta RVS
     sta QTSW
     sta INSRT
+    jsr ch_down
+    ldx ROW
+    lda LDTB1,x
+    ora #$80
+    sta LDTB1,x
+    rts
 ch_down:
     inc ROW
     lda ROW
@@ -632,9 +690,15 @@ su_col:
     sta (USER),y
     dey
     bpl su_col
+    lda LDTB1+1,x
+    and #$80
+    ora linehi,x
+    sta LDTB1,x
     inx
     cpx #24
     bne su_row
+    lda #$87                ; the new bottom row starts a line ($07C0)
+    sta LDTB1+24
     ldy #39
 su_blank:
     lda #$20
@@ -681,9 +745,18 @@ clr_col:
     sta $DAE8,x
     dex
     bne clr_col
-    lda #0
-    sta PNTR
-    sta ROW
+    ldx #25
+clr_link:
+    lda linehi,x            ; (X = 25: any byte; only bit 7 matters there)
+    ora #$80
+    sta LDTB1,x
+    dex
+    bpl clr_link
+    stx BLNSW               ; $FF: no flashing
+    inx
+    stx PNTR
+    stx ROW
+    stx CRSW
     rts
 
 ; CINT: VIC-II to the text screen at $0400, editor state, clear screen
@@ -907,7 +980,9 @@ do_iobase:
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---
 .include "iec.asm"
+.zp off                 ; tape: pulse timing tuned with absolute operands
 .include "tape.asm"
+.zp on
 .include "clock.asm"
 
 do_rts:
@@ -920,22 +995,118 @@ warm_start:
     jmp ($A002)
 
 
+; CHRIN from the keyboard: the screen editor. Keys are echoed (cursor keys,
+; DEL, INST, quote mode as CHROUT does them) with a flashing cursor until
+; RETURN; then the logical line under the cursor (one or two rows) is read
+; back from the screen, one character per call, then RETURN. On the row
+; where input began, what is left of that column (a prompt) is skipped.
+; Y is kept.
 kbd_chrin:
-    ldy #0
-chrin_loop:
-    jsr kbd_getin
-    beq chrin_loop
-    cmp #$0D
-    beq chrin_done
-    sta $0200,y
-    iny
-    bne chrin_loop
-chrin_done:
-    lda $0200
+    tya
+    pha
+    jsr kc_main
+    tax
+    pla
+    tay
+    txa
+    clc
     rts
-
-
-
+kc_main:
+    lda CRSW
+    bne kc_next
+    lda ROW
+    sta LXSP
+    lda PNTR
+    sta LXSP+1
+kc_key:
+    jsr set_line_ptrs
+    lda #0
+    sta BLNSW
+kc_wait:
+    lda NDX
+    beq kc_wait
+    sei
+    jsr cur_off
+    jsr kbd_getin           ; (lets interrupts in again)
+    cmp #$0D
+    beq kc_ret
+    jsr chrout_screen
+    jmp kc_key
+kc_ret:
+    ldx ROW
+    lda LDTB1,x
+    bmi kc_first
+    dex                     ; a continuation row: the line starts above
+kc_first:
+    stx ROW
+    jsr set_line_ptrs
+    ldy #39
+    lda LDTB1+1,x
+    bmi kc_trim
+    ldy #79                 ; two rows
+    inc ROW
+kc_trim:                    ; without the trailing spaces
+    lda (PNT),y
+    cmp #$20
+    bne kc_end
+    dey
+    bpl kc_trim
+kc_end:
+    iny
+    sty INDX
+    ldy #0
+    cpx LXSP
+    bne kc_col
+    ldy LXSP+1
+kc_col:
+    sty PNTR                ; PNTR is the read index meanwhile
+    lda #0
+    sta QTSW
+    inc CRSW
+kc_next:
+    ldy PNTR
+    cpy INDX
+    bcs kc_done
+    lda (PNT),y
+    inc PNTR
+    sta SCRTMP
+    and #$7F                ; screen code -> PETSCII
+    cmp #$60
+    bcc kc_lt60
+    adc #$3F                ; $60-$7F -> $A0-$BF (C set: + $40)
+    bne kc_got
+kc_lt60:
+    cmp #$40
+    bcc kc_lt40
+    ora #$80                ; $40-$5F -> $C0-$DF
+    bne kc_q
+kc_lt40:
+    cmp #$20
+    bcs kc_got              ; $20-$3F as they are
+    ora #$40                ; $00-$1F -> $40-$5F
+kc_q:                       ; reversed inside quotes: a control code
+    bit SCRTMP
+    bpl kc_got
+    ldx QTSW
+    beq kc_got
+    eor #$40                ; -> $00-$1F or $80-$9F
+kc_got:
+    cmp #$22
+    bne kc_out
+    tax
+    lda QTSW
+    eor #1
+    sta QTSW
+    txa
+kc_out:
+    rts
+kc_done:
+    lda #0
+    sta CRSW
+    lda #$0D
+    jsr chrout_screen       ; the cursor to the row after the line
+    lda #$0D
+    rts
 
 do_vector:
     bcs vector_set
@@ -1016,7 +1187,7 @@ brk_handler:
     jmp ($A002)
 .zp on
 .include "../basic/deffn.asm"
-.zp off
+.zp on
 
 ; default IRQ handler at the standard chained address
 ; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the

@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from sim6502 import CPU
 from petscii import screen_grid
 
-BUILD = os.path.join(ROOT, "build")
+BUILD = os.environ.get("SYNTH_BUILD", os.path.join(ROOT, "build"))
 
 
 def labels():
@@ -40,7 +40,7 @@ class Machine:
     def feed(self, keys, max_steps=4000000):
         """Type keys; run until BASIC waits for a key with none left."""
         keys = list(keys)
-        wait = self.lbl["rl_loop"]
+        wait = self.lbl["read_line"]
         cpu, mem = self.cpu, self.mem
         for _ in range(max_steps):
             if mem[0xC6] == 0 and keys:
@@ -130,6 +130,25 @@ def test_stop_and_cont():
     assert m.line("CONT") == ["B"]
     assert m.line("CONT") == []                     # at the end: nothing left
     assert m.line("CONT") == []
+
+
+def test_screen_editor():
+    """RETURN reads the line back from the screen: a listed line edited in
+    place becomes a new line; a line typed past column 39 continues on the
+    next row; INPUT's prompt is not part of the answer."""
+    m = Machine()
+    m.line('10 PRINT "HELLO"')
+    m.line("LIST")
+    assert m.feed("\x91\x9120\r"), "no READY."     # up twice: the listed line
+    assert m.line("LIST") == ['10 PRINT "HELLO"', '20 PRINT "HELLO"']
+    long = '30 PRINT "' + "A" * 50 + '"'
+    m.line(long)
+    assert m.line("LIST 30") == [long[:40], long[40:]]
+    m.line("NEW")
+    m.line('10 INPUT "NAME";N$:PRINT "HI ";N$;"!"')
+    m.line("RUN")
+    m.feed("BOB\r")
+    assert "HI BOB!" in [r.strip() for r in m.rows()]
 
 
 def main():
