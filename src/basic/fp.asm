@@ -9,17 +9,6 @@
 ; rounding byte while it is shifted. $22/$23: pointer to a packed operand.
 ; $26-$2A: product / quotient. $67, $71: scratch.
 
-FACEXP = $61
-FACSGN = $66
-FACOV  = $70
-ARGEXP = $69
-ARGSGN = $6E
-ARGOV  = $68
-FPPTR  = $22
-FPRES  = $26
-FPCNT  = $67
-FPTMP  = $71
-FPCUT  = $72
 
 ; --- moving numbers -----------------------------------------------------
 
@@ -316,11 +305,16 @@ fad_subm:
     bpl fad_subm
     jmp fp_norm
 
-; FAC = -FAC
+; unary minus: zero stays positive
+fp_negop:
+    lda FACEXP
+    beq fn_rts
+; FAC = -FAC (the sign flips even on zero, as subtraction does)
 fp_neg:
     lda FACSGN
     eor #$FF
     sta FACSGN
+fn_rts:
     rts
 
 ; --- multiply -----------------------------------------------------------

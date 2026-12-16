@@ -96,8 +96,8 @@ def test_basic_entry():
     with open(os.path.join(ROOT, "src/basic/basic.asm")) as f:
         text = f.read()
     assert re.search(r"\.org\s+\$A000", text)
-    assert re.search(r"\.word\s+basic_cold", text)
-    assert re.search(r"\.word\s+basic_warm", text)
+    assert re.search(r"\.word\s+cold", text)
+    assert re.search(r"\.word\s+warm", text)
     assert re.search(r'\.text\s+"CBMBASIC"', text)
     import subprocess
     subprocess.run([sys.executable, "tools/asm6502.py", "src/basic/basic.asm",

@@ -817,14 +817,25 @@ vr_loop:
 vr_done:
     rts
 
+; MEMTOP / MEMBOT: C set reads the pointer into X/Y, C clear sets it
 do_memtop:
-    ldx $37
-    ldy $38
+    bcc mt_set
+    ldx $0283
+    ldy $0284
+    rts
+mt_set:
+    stx $0283
+    sty $0284
     rts
 
 do_membot:
-    ldx $35
-    ldy $36
+    bcc mb_set
+    ldx $0281
+    ldy $0282
+    rts
+mb_set:
+    stx $0281
+    sty $0282
     rts
 
 do_stop:
