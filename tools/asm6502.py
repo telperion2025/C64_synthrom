@@ -167,11 +167,48 @@ def assemble(path, externs=None, lenient=False, fallback=None):
         except ValueError:
             return None
 
+    # .pin $ADDR, target: a JMP target placed at a fixed address in the
+    # middle of the code (an entry point programs call at the stock ROM's
+    # address). Code flows around it: an instruction that would reach into
+    # the pin is moved past it, after a JMP over the pin when the code
+    # before falls through. Labels waiting for that item move with it.
+    pins = sorted((int(m.group(1), 16), m.group(2).strip(), src)
+                  for _, t, src in lines
+                  for m in [re.match(r"^\.pin\s+\$([0-9A-Fa-f]{4})\s*,\s*(.+)$", t or "")] if m)
+    pending = []            # labels at pc that no item has claimed yet
+    last = [None]           # previous item: "flow" (falls through), "end", "data"
+
+    def make_room(n, kind):
+        """Before an item of n bytes at pc: put any pin it would overlap.
+        kind: "code", "end" (code that does not fall through) or "data"."""
+        nonlocal pc
+        while pins and pins[0][0] < pc + n + (3 if kind == "code" else 0):
+            at, target, src = pins[0]
+            if pc > at:
+                raise SyntaxError("pin $%04X: code already reaches $%04X (%s)" % (at, pc, src))
+            if last[0] in ("bitskip", "datarun") and pc != at:
+                raise SyntaxError("pin $%04X falls inside data or after a BIT skip at $%04X (%s)"
+                                  % (at, pc, src))
+            if last[0] == "flow":
+                if pc + 3 > at:
+                    raise SyntaxError("pin $%04X: no room for the jump over it at $%04X (%s)"
+                                      % (at, pc, src))
+                parsed.append((None, ("jmp", "$%04X" % (at + 3), "abs"), None, pc))
+            parsed.append((None, ("jmp", target, "abs"), None, at))
+            pins.pop(0)
+            pc = at + 3
+            last[0] = "end"
+            for lb in pending:
+                labels[lb] = pc
+
     for label, text, src in lines:
         if label:
             if label in labels:
                 raise SyntaxError("label %s defined twice (%s)" % (label, src))
             labels[label] = pc
+            pending.append(label)
+        if text and text.lower().startswith(".pin"):
+            continue
         if not text:
             parsed.append((label, None, None, pc))
             continue
@@ -194,21 +231,32 @@ def assemble(path, externs=None, lenient=False, fallback=None):
         if op == ".org":
             pc = int(arg.replace("$", "0x"), 16) if arg.startswith("$") else int(arg)
             parsed.append((label, ("org", pc), None, pc))
+            last[0] = None
+            pending.clear()
             continue
         if op == ".byte":
             vals = [v.strip() for v in arg.split(",")]
+            make_room(len(vals), "data")
             parsed.append((label, ("byte", vals), None, pc))
             pc += len(vals)
+            last[0] = "bitskip" if vals in (["$2C"], ["$24"]) else "datarun"
+            pending.clear()
             continue
         if op == ".word":
             vals = [v.strip() for v in arg.split(",")]
+            make_room(2 * len(vals), "data")
             parsed.append((label, ("word", vals), None, pc))
             pc += 2 * len(vals)
+            last[0] = "datarun"
+            pending.clear()
             continue
         if op == ".text":
             s = re.search(r'"([^"]*)"', arg).group(1)
+            make_room(len(s), "data")
             parsed.append((label, ("text", s), None, pc))
             pc += len(s)
+            last[0] = "datarun"
+            pending.clear()
             continue
         if op not in OPS:
             raise SyntaxError("unknown op %r" % op)
@@ -226,8 +274,12 @@ def assemble(path, externs=None, lenient=False, fallback=None):
             # an indexed form that exists only for zero page (sty $nn,x;
             # stx $nn,y): use it; the operand must then be below $100
             mode = {"abx": "zpx", "aby": "zpy", "abs": "zp"}.get(mode, mode)
+        end = op in ("rts", "rti", "jmp")
+        make_room(1 + operand_size(mode), "end" if end else "code")
         parsed.append((label, (op, arg, mode), None, pc))
         pc += 1 + operand_size(mode)
+        last[0] = "end" if end else "flow"
+        pending.clear()
 
     def value(tok):
         tok = tok.strip()

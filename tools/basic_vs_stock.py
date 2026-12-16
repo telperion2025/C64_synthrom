@@ -68,6 +68,10 @@ SCRIPTS = [
   "NEW", "10 DIM S$(50):FOR I=0 TO 50:S$(I)=CHR$(65+I/2)+STR$(I):NEXT", "20 FOR J=1 TO 30:FOR I=0 TO 50:S$(I)=S$(I)+\"\":NEXT:NEXT",
   "30 Q$=\"\":FOR I=0 TO 50 STEP 10:Q$=Q$+LEFT$(S$(I),2):NEXT:PRINT Q$;FRE(0)>0", "RUN",
  ],
+ # RND: the seed after power-on, RND(-x) reseeding and the sequence that follows
+ ["PRINT RND(1);RND(1)", "X=RND(-7):PRINT RND(1);RND(1);RND(1)", "PRINT RND(-1);RND(-.5);RND(-1E10);RND(1)",
+  "X=RND(-12345.678):FOR I=1 TO 50:X=RND(1):NEXT:PRINT X;INT(RND(1)*100)",
+ ],
 ]
 
 

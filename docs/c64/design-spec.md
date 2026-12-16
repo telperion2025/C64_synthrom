@@ -162,11 +162,11 @@ Two regimes:
 | 1 | VICE headless automation law | [S] settled with M0 tooling: drive headless `x64` through the remote-monitor socket (`-remotemonitor`) with ROM-replacement flags; harness in `tools/` |
 | 2 | Boot banner trademark posture (identical banner vs synthetic variant) | TBD, M2 (consistent with §3.3) |
 | 3 | $01 port edge cases (CASS WR/MOTOR bit law under all editor states) | [S] to probe M1 |
-| 4 | FP exhaustiveness (RND law, transcendental table behaviour) | [S] reference layer in tools/ (cbm_float.py, cbm_fp_funcs.py); exact ROM RND recurrence still TBD vs VICE |
-| 5 | Cycle-identical demand: does any chosen acceptance demo count cycles in ROM? | TBD, M0 hit-count + review |
+| 4 | FP exhaustiveness (RND law, transcendental table behaviour) | [S] reference layer in tools/ (cbm_float.py, cbm_fp_funcs.py). RND law settled at M0: seed times 11879546 plus 3.927677739E-8, mantissa bytes reversed, exponent byte below them, renormalized from $80; RND(-x) and the power-on seed give the stock sequences exactly (a BASIC test suite in the M0 corpus checks it) |
+| 5 | Cycle-identical demand: does any chosen acceptance demo count cycles in ROM? | [S] M0 corpus (docs/c64/m0-corpus-report.md): no program in 61 calls ROM code for timing; the raster demos chain the IRQ through $EA31/$EA81 only. Boot and load times differ from stock, so animated screens are compared by eye |
 | 6 | CBM float/integer edge errors (?OVERFLOW, string-GC) message byte-order | [C] from PRG |
 | 7 | JiffyDOS-family speeders — out of scope, possible future fork | noted |
-| 8 | RS232 priority (§3.7) | M5 driver built and tested, then dropped at M2 step 3 for space; could return if the code shrinks |
+| 8 | RS232 priority (§3.7) | M5 driver built and tested; dropped at M2 step 3 for space and back after the size passes |
 | 9 | Real 64C burn (M8) — untested 40-year-old hardware | optional |
 | 10 | Whether the CBM float package should also be exposed as a documented-but-hidden entry surface for our own tools | design freedom, no contract impact |
 

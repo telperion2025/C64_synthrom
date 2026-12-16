@@ -156,7 +156,7 @@ ERR_BREAK  = 30
 cold:
     ldx #STKTOP
     txs
-    ldx #27                 ; CHRGET into zero page, then RND's seed
+    ldx #28                 ; CHRGET into zero page, then RND's seed
 c_chrget:
     lda chrget_rom,x
     sta $73,x
@@ -241,6 +241,27 @@ clr_vars:
     lda #0
     sta OLDTXT+1            ; nothing to continue
     jmp do_restore
+
+; Entry points that programs call at the stock ROM's addresses (found by
+; the M0 corpus survey: unpacked programs restart BASIC through them). The
+; assembler keeps the code around each pin flowing past it.
+.pin $A533, relink          ; rebuild the line links
+.pin $A659, run_clr         ; TXTPTR to the start, CLR, empty BASIC stack
+.pin $A68E, txt_top         ; TXTPTR to the start
+.pin $A7AE, newstt          ; run the next statement
+
+run_clr:                    ; (the caller's return address is kept)
+    jsr txt_top
+    jsr clr_vars
+    pla
+    tay
+    pla
+    ldx #STKTOP
+    txs
+    pha
+    tya
+    pha
+    rts
 
 ; run from the program's start (TXTPTR on the 0 before it)
 run_reset:

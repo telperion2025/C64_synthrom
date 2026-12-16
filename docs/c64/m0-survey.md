@@ -52,8 +52,19 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
 - $DD00 differs only in the CLK lines: the stock KERNAL leaves CLK OUT asserted after reset
   (bit 4 set, so CLK IN reads low); ours leaves it released. Programs that switch VIC banks
   keep bits 2-7, so this matters only to code that reads the serial bus directly.
-- Which entry points: the list is the handover's ($EA31, $EA81, $E544, $AB1E) plus
-  commonly cited neighbours. It was not measured from a software corpus, because no
-  commercial software is available in this environment.
+- Which entry points: the probes above are the handover's list plus neighbours. The
+  survey of real programs is in [m0-corpus-report.md](m0-corpus-report.md): 61 openly
+  licensed programs from GitHub (`tools/m0_corpus.py`, list in `m0-corpus.txt`, files
+  fetched at run time and pinned by SHA-256, never committed). It found six more
+  entries that programs call, now pinned at the stock address and written from the
+  documented behaviour: $EA87 (SCNKEY body), $EA24 (colour pointer from screen
+  pointer, cc65's conio), and BASIC's $A533 (relink), $A659 (TXTPTR to start + CLR),
+  $A68E (TXTPTR to start) and $A7AE (NEWSTT), which a cruncher's run stub uses. It also
+  found that PLOT read the carry the wrong way round and swapped row and column, and
+  that RND used our own generator (programs that seed RND get the stock sequence now).
+- Still open after the survey: compiled BASIC (three programs) calls about 20 of the
+  stock floating-point routines directly ($B7F7, $BC5B, $BBA2, ...); TinyBubbles (two
+  disk images) and one BASIC loader chain do not run yet; demos that race the raster
+  differ in the frame captured, not in what they draw.
 - Oracle similarity scan (`make similarity ORACLE=<VICE data/C64>`): 0 unexplained runs
   for KERNAL, BASIC and character generator.

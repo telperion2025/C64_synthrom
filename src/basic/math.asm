@@ -12,7 +12,7 @@
 ;   SIN: u = x / 2pi folded into [-1/4, 1/4], an odd polynomial in u;
 ;        COS(x) = SIN(x + pi/2), TAN = SIN / COS
 ;   ATN: 1/x above 1, then an odd polynomial on [0, 1]
-;   RND: a 32-bit shift register in RNDX, 32 steps per number
+;   RND: the documented multiply-add-and-shuffle law, seed at RNDX
 ;   x^y: e^(y ln x); x < 0 only with a whole y
 ; Temporaries: MT1 MT2 (polynomials), MT3 MT4, MSGN, POLYP, POLYN.
 ; This part: the helpers, the polynomials, LOG, EXP and the constants;
@@ -30,7 +30,7 @@ MT4    = $07
 MSGN   = $12            ; flags
 POLYP  = $17            ; polynomial: coefficient pointer
 POLYN  = $0C            ; and count
-RNDX   = $8B            ; RND: the generator's state, high byte first
+RNDX   = $8B            ; RND: the seed, a packed float ($8B-$8F)
 
 ; FAC -> the zero-page temporary at X / FAC = the one at A
 mst:

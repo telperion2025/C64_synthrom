@@ -126,17 +126,17 @@ vec_put:                    ; (reading: puts back the byte just read)
     bpl vec_loop
     rts
 
+; PLOT: C set reads the cursor into X (row) and Y (column); C clear moves
+; it there (Programmer's Reference Guide) and points PNT/USER at the row
 do_plot:
-    bcs plot_set
-    ldx PNTR
-    ldy ROW
-    clc
+    bcc plot_set
+    ldx ROW
+    ldy PNTR
     rts
 plot_set:
-    stx PNTR
-    sty ROW
-    sec
-    rts
+    stx ROW
+    sty PNTR
+    jmp set_line_ptrs
 
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
@@ -222,6 +222,18 @@ scr_out:                    ; screen editor: output the character in A
 .zp on
 
 .include "clock.asm"
+; USER = the colour RAM line that matches PNT. Programs call it here after
+; PLOT (cc65's conio does, as UPDCRAMPTR), so it is pinned.
+.org $EA24
+upd_cram:
+    lda PNT+1               ; $D800 + (PNT and $03FF): OR then AND keeps
+    ora #$D8                ; bits 0-1 of the page
+    and #$DB
+    sta USER+1
+    lda PNT
+    sta USER
+    rts
+
 .org $EA31
 irq_main:
     jsr do_udtim
@@ -292,53 +304,16 @@ irq_exit:
     pla
     rti
 
-cols:
-    .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
-scn_sel:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
-    .byte $00,$40,$80,$80
-; PETSCII for each matrix position, index = column*8 + row (column = the
-; $DC00 bit driven low, row = the $DC01 bit read low). 0 = no character
-; (SHIFT, C=, CTRL). Matrix positions are from the Programmer's Reference Guide.
-keytab:
-    .byte $14,$0D,$1D,$88,$85,$86,$87,$11
-    .byte $33,$57,$41,$34,$5A,$53,$45,$00
-    .byte $35,$52,$44,$36,$43,$46,$54,$58
-    .byte $37,$59,$47,$38,$42,$48,$55,$56
-    .byte $39,$49,$4A,$30,$4D,$4B,$4F,$4E
-    .byte $2B,$50,$4C,$2D,$2E,$3A,$40,$2C
-    .byte $5C,$2A,$3B,$13,$00,$3D,$5E,$2F
-    .byte $31,$5F,$00,$32,$20,$00,$51,$03
-; the same positions with SHIFT held
-keytab_shift:
-    .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91
-    .byte $23,$D7,$C1,$24,$DA,$D3,$C5,$00
-    .byte $25,$D2,$C4,$26,$C3,$C6,$D4,$D8
-    .byte $27,$D9,$C7,$28,$C2,$C8,$D5,$D6
-    .byte $29,$C9,$CA,$30,$CD,$CB,$CF,$CE
-    .byte $DB,$D0,$CC,$DD,$3E,$5B,$BA,$3C
-    .byte $A9,$C0,$5D,$93,$00,$3D,$DE,$3F
-    .byte $21,$5F,$00,$22,$A0,$00,$D1,$83
-; the same positions with C= held: the left-hand graphic on each key cap
-; ($A0-$BF), colours 9-16 on 1-8 (User's Guide)
-keytab_cbm:
-    .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91
-    .byte $96,$B3,$B0,$97,$AD,$AE,$B1,$00
-    .byte $98,$B2,$AC,$99,$BC,$BB,$A3,$BD
-    .byte $9A,$B7,$A5,$9B,$BF,$B4,$B8,$BE
-    .byte $29,$A2,$B5,$30,$A7,$A1,$B9,$AA
-    .byte $A6,$AF,$B6,$DC,$3E,$5B,$A4,$3C
-    .byte $A8,$DF,$5D,$93,$00,$3D,$DE,$3F
-    .byte $81,$5F,$00,$95,$A0,$00,$AB,$83
 ; SCNKEY: scan the whole matrix; on a newly pressed key put its PETSCII code
 ; in the keyboard buffer ($0277, count in $C6, at most XMAX $0289 keys).
 ; Leaves SFDX/LSTX/SHFLAG set and $DC00 = $7F. Uses no BASIC zero page.
+.org $EA87                  ; SCNKEY: programs call it here directly
 scnkey_impl:
-    lda #0
-    sta SHFLAG
+    ldx #0
+    stx SHFLAG
+    ldy #0
     lda #64
     sta SFDX
-    ldx #0
-    ldy #0
 scn_col:
     lda cols,x
     sta $DC00
@@ -433,6 +408,44 @@ scn_cdig:
     bcc scn_have            ; (always)
 ctrl_30:                    ; CTRL with 0-9 : ; < = > ?
     .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F,$00,$00
+
+cols:
+    .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
+scn_sel:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
+    .byte $00,$40,$80,$80
+; PETSCII for each matrix position, index = column*8 + row (column = the
+; $DC00 bit driven low, row = the $DC01 bit read low). 0 = no character
+; (SHIFT, C=, CTRL). Matrix positions are from the Programmer's Reference Guide.
+keytab:
+    .byte $14,$0D,$1D,$88,$85,$86,$87,$11
+    .byte $33,$57,$41,$34,$5A,$53,$45,$00
+    .byte $35,$52,$44,$36,$43,$46,$54,$58
+    .byte $37,$59,$47,$38,$42,$48,$55,$56
+    .byte $39,$49,$4A,$30,$4D,$4B,$4F,$4E
+    .byte $2B,$50,$4C,$2D,$2E,$3A,$40,$2C
+    .byte $5C,$2A,$3B,$13,$00,$3D,$5E,$2F
+    .byte $31,$5F,$00,$32,$20,$00,$51,$03
+; the same positions with SHIFT held
+keytab_shift:
+    .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91
+    .byte $23,$D7,$C1,$24,$DA,$D3,$C5,$00
+    .byte $25,$D2,$C4,$26,$C3,$C6,$D4,$D8
+    .byte $27,$D9,$C7,$28,$C2,$C8,$D5,$D6
+    .byte $29,$C9,$CA,$30,$CD,$CB,$CF,$CE
+    .byte $DB,$D0,$CC,$DD,$3E,$5B,$BA,$3C
+    .byte $A9,$C0,$5D,$93,$00,$3D,$DE,$3F
+    .byte $21,$5F,$00,$22,$A0,$00,$D1,$83
+; the same positions with C= held: the left-hand graphic on each key cap
+; ($A0-$BF), colours 9-16 on 1-8 (User's Guide)
+keytab_cbm:
+    .byte $94,$8D,$9D,$8C,$89,$8A,$8B,$91
+    .byte $96,$B3,$B0,$97,$AD,$AE,$B1,$00
+    .byte $98,$B2,$AC,$99,$BC,$BB,$A3,$BD
+    .byte $9A,$B7,$A5,$9B,$BF,$B4,$B8,$BE
+    .byte $29,$A2,$B5,$30,$A7,$A1,$B9,$AA
+    .byte $A6,$AF,$B6,$DC,$3E,$5B,$A4,$3C
+    .byte $A8,$DF,$5D,$93,$00,$3D,$DE,$3F
+    .byte $81,$5F,$00,$95,$A0,$00,$AB,$83
 
 ; start of each screen line at $0400 + 40 * row (the high bytes were wrong
 ; from row 7 on, so row 7 landed on row 0 column 24)

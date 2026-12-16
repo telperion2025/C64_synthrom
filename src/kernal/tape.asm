@@ -593,6 +593,24 @@ tmsg_loop:
 tmsg_done:
     rts
 
+; "SEARCHING [FOR name]" and "LOADING" / "VERIFYING" (VERCK), for the tape
+; and for serial devices
+t_srch:
+    ldx #m_search
+    jsr t_msg
+    lda FNLEN
+    beq tname_done
+    ldx #m_for
+    jsr t_msg
+    jmp t_name
+t_lmsg:
+    ldx #m_load
+    lda VERCK
+    beq tlm_go
+    ldx #m_verify
+tlm_go:
+    jmp t_msg
+
 t_name:                     ; the file name from SETNAM
     bit MSGFLG
     bpl tname_done
@@ -670,13 +688,7 @@ t_search:
     lda #0
     rts
 tsr_go:
-    ldx #m_search
-    jsr t_msg
-    lda FNLEN
-    beq tsr_any
-    ldx #m_for
-    jsr t_msg
-    jsr t_name
+    jsr t_srch
 tsr_any:
     jsr t_begin
 tsr_find:
@@ -757,13 +769,9 @@ tl_abs:
     tya
     adc T_BEG+1
     sta T_END+1
-    ldx #m_load
     lda VERCK
     sta T_MODE
-    beq tl_msg
-    ldx #m_verify
-tl_msg:
-    jsr t_msg
+    jsr t_lmsg
     jsr t_rboth
     bcs tl_stop
     lda T_ERR
