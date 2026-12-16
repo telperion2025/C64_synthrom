@@ -699,6 +699,7 @@ do_load:
     bne load_serial
     jmp tape_load
 load_serial:
+    jsr t_srch              ; (direct mode only, as on tape)
     lda #$F0                ; OPEN channel 0 (load)
     jsr fa_open
     bcc load_present
@@ -717,6 +718,7 @@ load_present:
     jsr load_close
     jmp err_not_found
 load_hdr_hi:
+    jsr t_lmsg
     jsr iec_acptr
     sta EAL+1
     lda SA
