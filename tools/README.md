@@ -24,7 +24,10 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   ours to read, and `case_basic_saved_loads_on_stock` the other way round;
   without it those cases print SKIP. `case_tape_wild_drax` fetches a
   published tape image into `build/wild/` (pinned by SHA-256, never
-  committed; SKIP without network) and loads and runs it. (The RS-232 cases left with the RS-232 driver; see git history.) RUN/STOP + RESTORE is
+  committed; SKIP without network) and loads and runs it. (The RS-232 cases left with the RS-232 driver; see git history.) `case_disk_wild_game` fetches the MIT-licensed example game of an
+  open-source C64 game framework the same way (pinned by commit and
+  SHA-256), boots it from disk with its own fast loader and, with
+  `SYNTH_ORACLE_ROMS`, compares its screen with the same game on stock. RUN/STOP + RESTORE is
   Escape + Page Up on VICE's keyboard. The M5 BASIC cases (`case_basic_break_in`,
   `_poke_peek`, `_sys_registers`, `_usr`, `_wait`, `_ti_string`) type direct-mode
   lines and pass on ours and on the stock ROMs; they compare printed numbers

@@ -506,6 +506,39 @@ def case_disk_command_channel(v):
     assert line.startswith("00, OK,00,00"), "status line %r" % line
 
 
+def _dir_listing(v):
+    """LOAD"$",8 and LIST: the listing lines (between LIST and READY.)."""
+    _basic(v, 'LOAD"$",8', timeout_s=120)
+    out = _basic(v, "LIST", 60)
+    end = [j for j, ln in enumerate(out) if ln.strip() == "READY."]
+    return [ln.rstrip() for ln in out[1:end[0] if end else len(out)] if ln.strip()]
+
+
+def case_disk_directory(v):
+    """LOAD"$",8 then LIST shows the directory as a BASIC program: header
+    line, TESTFILE with its block count, BLOCKS FREE; with stock ROMs at
+    hand (SYNTH_ORACLE_ROMS), exactly as the stock ROM lists it."""
+    ours = _dir_listing(v)
+    assert len(ours) == 3 and '"TESTFILE"' in ours[1] and "BLOCKS FREE" in ours[2], "\n".join(ours)
+    if ORACLE:
+        with Vice(extra_args=drive_args(), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+                  basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+            stock = _dir_listing(s)
+        assert ours == stock, "ours:\n%s\nstock:\n%s" % ("\n".join(ours), "\n".join(stock))
+
+
+def case_disk_basic_save_load(v):
+    """SAVE"PROG",8 from BASIC, NEW, LOAD"PROG",8, LIST and RUN."""
+    v.type_keys('10 PRINT "DISK"\r20 PRINT 6*7\r', run_s=1.0)
+    _basic(v, 'SAVE"PROG",8', timeout_s=120)
+    _basic(v, "NEW")
+    _basic(v, 'LOAD"PROG",8', timeout_s=120)
+    out = _basic(v, "LIST", 30)
+    assert _find(out, '10 PRINT "DISK"') >= 0 and _find(out, "20 PRINT 6*7") >= 0, "\n".join(out)
+    out = _basic(v, "RUN", 30)
+    assert out[1].strip() == "DISK" and out[2].strip() == "42", "\n".join(out)
+
+
 def case_disk_device_not_present(v):
     """No drive on the bus: LOAD fails with error 5 instead of hanging."""
     res = run_stub(v, load_stub("TESTFILE"), timeout_s=20)
@@ -1026,6 +1059,47 @@ def fetch_wild(entry):
         os.unlink(path)
         raise AssertionError("%s: SHA-256 differs from the pinned one" % name)
     return path
+
+
+# A disk game from the wild: the example game of Lasse Oorni's C64 game
+# framework (MIT licence), built as published in the repository. It boots
+# with LOAD"*",8,1 (autostart through the CLALL vector), unpacks its loader
+# through CHRIN and then uploads fast-loader code to the drive with M-W.
+WILD_GAMEFW = ("gameframework-example.d64",
+               "https://raw.githubusercontent.com/cadaver/c64gameframework/"
+               "c634f6fa7004cc5bfb14df14dee6f9fa3fe20b1b/example.d64",
+               "8e462065a0d537647ef0191df811316a49525427339aea5b7cf3d70fe7fa90d4")
+
+
+def _boot_disk(v, disk, seconds, shot):
+    v.cmd("attach \"%s\" 8" % disk, quiet_s=1.0)
+    v.type_keys('LOAD"*",8,1\r', run_s=1.0)
+    v.resume(seconds)
+    if os.path.exists(shot):
+        os.unlink(shot)
+    v.screenshot(shot)
+    return read_png_rgb(shot)
+
+
+def case_disk_wild_game(v):
+    """The framework's example game loads from disk with its own fast
+    loader and shows its first screen (the player on the ground, the status
+    line); with stock ROMs at hand, at least 95% of the pixels match the
+    same game booted on the stock ROMs."""
+    disk = fetch_wild(WILD_GAMEFW)
+    ours = _boot_disk(v, disk, 25, os.path.join(BUILD, "vice-wild-game.png"))
+    colours = {px for row in ours for px in row}
+    assert len(colours) >= 4, "screen looks blank: %d colours" % len(colours)
+    if ORACLE:
+        with Vice(extra_args=drive_args(disk=False), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+                  basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+            stock = _boot_disk(s, disk, 25, os.path.join(BUILD, "vice-wild-game-stock.png"))
+        total = same = 0
+        for ra, rb in zip(ours, stock):
+            for a, b in zip(ra, rb):
+                total += 1
+                same += a == b
+        assert total and same >= 0.95 * total, "only %.1f%% of pixels match stock" % (100.0 * same / total)
 
 
 def case_tape_wild_drax(v):
@@ -1720,6 +1794,9 @@ DISK_CASES = [
     (case_disk_file_not_found, drive_args),
     (case_disk_save_then_load, drive_args),
     (case_disk_command_channel, drive_args),
+    (case_disk_directory, drive_args),
+    (case_disk_basic_save_load, drive_args),
+    (case_disk_wild_game, lambda: drive_args(disk=False)),
     (case_disk_device_not_present, lambda: []),
 ]
 

@@ -55,20 +55,15 @@ lines_in:
     rts
 
 ; wait A*5+ cycles (roughly A*5 us)
-delay:
-    tax
-dly_loop:
-    dex
+delay:                      ; A = count: about 5 cycles each; X and Y kept
+    sec                     ; (LISTEN, SECOND, UNLISTEN and the rest keep
+dly_loop:                   ; X and Y, which programs rely on)
+    sbc #1
     bne dly_loop
     rts
 delay_1ms:
-    ldy #4
-d1m_loop:
-    lda #50
-    jsr delay
-    dey
-    bne d1m_loop
-    rts
+    lda #200
+    bne delay
 
 ; --- send one byte (A); EOI if C3PO bit 6 is set by the caller ----------
 ; Entry: we hold CLK low, DATA released. Exit: CLK low, DATA released.
