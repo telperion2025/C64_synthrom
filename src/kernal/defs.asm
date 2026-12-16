@@ -65,11 +65,11 @@ T_TMP    = $02AF        ; scratch (2)
 
 ; offsets of the tape prompts in t_msgs (tape.asm)
 m_play = 0
-m_rec = 20
-m_ok = 49
-m_search = 53
-m_for = 65
-m_found = 70
-m_load = 78
-m_verify = 87
-m_save = 98
+m_rec = 19
+m_ok = 47
+m_search = 50
+m_for = 61
+m_found = 65
+m_load = 72
+m_verify = 80
+m_save = 90

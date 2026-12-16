@@ -10,7 +10,7 @@ tape_open:
     lda SA
     and #$0F
     bne to_write
-    lda #4
+    lda #6
     sta T_WANT
     jsr t_search
     bcs to_ret
@@ -185,48 +185,41 @@ tcl_done:
 
 ; --- moved here from tape.asm for space ----------------------------------
 ; thresholds from the leader's average pulse, then A = class of T_EL
-t_calib:
+t_calib:                    ; short/medium below avg * 1.1875, medium/long
+    ldx #6                  ; below avg * 1.5625. T_SM, T_ML (and T_TMP)
+tc_copy:                    ; = the average (X = 4 copies it onto itself)
     lda T_AVG
-    sta T_TMP
+    sta T_SM,x
     lda T_AVG+1
-    sta T_TMP+1
-    lsr T_TMP+1             ; average / 2
-    ror T_TMP
-    clc
-    lda T_AVG
-    adc T_TMP
-    sta T_ML
-    lda T_AVG+1
-    adc T_TMP+1
-    sta T_ML+1
-    lsr T_TMP+1             ; / 8
-    ror T_TMP
+    sta T_SM+1,x
+    dex
+    dex
+    bpl tc_copy
+    jsr tc_half             ; ML + avg / 2
+    ldx #2                  ; (T_ML = T_SM + 2)
+    jsr tc_add
+    jsr tc_half             ; SM + avg / 8
+    jsr tc_half
+    ldx #0
+    jsr tc_add
+    jsr tc_half             ; both + avg / 16
+    jsr tc_add
+    ldx #2                  ; (T_ML = T_SM + 2)
+    jsr tc_add
+    jmp t_class
+tc_half:
     lsr T_TMP+1
     ror T_TMP
+    rts
+tc_add:                     ; T_SM,x (16 bits) += T_TMP; X kept
     clc
-    lda T_AVG
+    lda T_SM,x
     adc T_TMP
-    sta T_SM
-    lda T_AVG+1
+    sta T_SM,x
+    lda T_SM+1,x
     adc T_TMP+1
-    sta T_SM+1
-    lsr T_TMP+1             ; / 16, added to both
-    ror T_TMP
-    clc
-    lda T_SM
-    adc T_TMP
-    sta T_SM
-    lda T_SM+1
-    adc T_TMP+1
-    sta T_SM+1
-    clc
-    lda T_ML
-    adc T_TMP
-    sta T_ML
-    lda T_ML+1
-    adc T_TMP+1
-    sta T_ML+1
-    jmp t_class
+    sta T_SM+1,x
+    rts
 
 ; After FOUND in direct mode the motor stops until the C= key is pressed
 ; or about 10 s pass (the stock ROM, timed in VICE: ~9.9 s per FOUND).

@@ -233,6 +233,10 @@ def assemble(path, externs=None, lenient=False, fallback=None):
         tok = tok.strip()
         if tok.startswith("'") and tok.endswith("'"):
             return ord(tok[1:-1])
+        if tok.startswith("<"):         # < and > bind loosest: <label+$FFFF
+            return value(tok[1:]) & 0xFF  # is the low byte of label - 1
+        if tok.startswith(">"):
+            return (value(tok[1:]) >> 8) & 0xFF
         if tok.startswith("~"):
             return ~value(tok[1:]) & 0xFFFFFFFF
         if "&" in tok:
@@ -241,10 +245,6 @@ def assemble(path, externs=None, lenient=False, fallback=None):
         if "+" in tok:
             a, b = tok.split("+", 1)
             return value(a) + value(b)
-        if tok.startswith("<"):
-            return value(tok[1:]) & 0xFF
-        if tok.startswith(">"):
-            return (value(tok[1:]) >> 8) & 0xFF
         if tok.startswith("$"):
             return int(tok[1:], 16)
         if re.match(r"^-?\d+$", tok):

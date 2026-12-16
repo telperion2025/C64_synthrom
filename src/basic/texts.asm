@@ -1,8 +1,6 @@
 ; The keyword list (spellings in token order from $80; bit 7 marks each
 ; one's first letter, 0 ends the list) and the messages.
 
-kwtab_m1:
-    .byte 0
 kwtab:
     .byte $C5
     .text "ND"
