@@ -1820,6 +1820,279 @@ TAPE_CASES = [
 ]
 
 
+# --- RS-232 (VICE's user-port RS-232 talking to a TCP socket here) ---------
+
+class Modem:
+    """The far end of the serial line: VICE's RS-232 device connects to this
+    socket; bytes the C64 sends arrive here, bytes we send reach its RXD."""
+
+    def __init__(self):
+        import threading
+        self.srv = socket.socket()
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(1)
+        self.port = self.srv.getsockname()[1]
+        self.conn = None
+        self.got = bytearray()
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        self.srv.settimeout(120)
+        try:
+            self.conn, _ = self.srv.accept()
+        except OSError:
+            return
+        while True:
+            try:
+                d = self.conn.recv(4096)
+            except OSError:
+                return
+            if not d:
+                return
+            with self.lock:
+                self.got += d
+
+    def send(self, data, gap_s=0.0):
+        deadline = time.time() + 30
+        while self.conn is None:
+            if time.time() > deadline:
+                raise AssertionError("VICE never connected to the modem socket")
+            time.sleep(0.1)
+        for b in data:
+            self.conn.sendall(bytes([b]))
+            if gap_s:
+                time.sleep(gap_s)
+
+    def received(self):
+        with self.lock:
+            return bytes(self.got)
+
+    def close(self):
+        for s in (self.conn, self.srv):
+            try:
+                if s:
+                    s.close()
+            except OSError:
+                pass
+
+
+MODEM = None
+
+
+def rs232_args(baud):
+    def args():
+        global MODEM
+        if MODEM:
+            MODEM.close()
+        MODEM = Modem()
+        return ["-userportdevice", "2", "-rsuserdev", "0", "-rsuserbaud", str(baud),
+                "-rsdev1", "127.0.0.1:%d" % MODEM.port, "+rsdev1ip232"]
+    return args
+
+
+# control register: baud index in bits 3-0 (6 = 300, 8 = 1200, 10 = 2400)
+BAUD_CODE = {300: 6, 1200: 8, 2400: 10}
+
+RS_OPEN = """
+    lda #2
+    ldx #2
+    ldy #0
+    jsr $FFBA
+    lda #{nlen}
+    ldx #<rsname
+    ldy #>rsname
+    jsr $FFBD
+    jsr $FFC0
+    php
+    pla
+    sta $C10D
+"""
+
+
+def rs_open(ctrl, cmd=0x00):
+    return RS_OPEN.format(nlen=2), "rsname:\n    .byte $%02X,$%02X\n" % (ctrl, cmd)
+
+
+def case_rs232_open_state(v):
+    """OPEN 2,2,0,CHR$(8)+CHR$(0): parameters at $0293/$0294, 256-byte
+    receive and transmit buffers taken from the top of memory ($F7, $F9,
+    MEMSIZ $0283/$0284 down by 512); CLOSE gives the memory back."""
+    before = v.mem(0x0283, 0x0284)
+    code, data = rs_open(0x08)
+    body = (code + "    lda $F7\n    sta $C101\n    lda $F8\n    sta $C102\n"
+            "    lda $F9\n    sta $C103\n    lda $FA\n    sta $C104\n"
+            "    lda $0283\n    sta $C105\n    lda $0284\n    sta $C106\n"
+            "    lda $0293\n    sta $C107\n    lda $0294\n    sta $C108\n"
+            "    lda #2\n    jsr $FFC3\n"
+            "    lda $0283\n    sta $C109\n    lda $0284\n    sta $C10A\n"
+            "    jmp rs_end\n" + data + "rs_end:")
+    r = run_stub(v, body)
+    top = before[0] | before[1] << 8
+    if not STOCK:
+        # (the stock ROM returns from this OPEN with carry set and A = 0,
+        # which BASIC's OPEN does not treat as an error; ours clears it)
+        assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN returned carry set"
+    rib, rob = r[0] | r[1] << 8, r[2] | r[3] << 8
+    assert r[6:8] == bytes([0x08, 0x00]), "control/command %s" % r[6:8].hex()
+    assert (r[4] | r[5] << 8) == top - 512, "MEMSIZ $%04X after OPEN (was $%04X)" % (
+        r[4] | r[5] << 8, top)
+    assert {rib, rob} == {top - 256, top - 512}, "buffers at $%04X / $%04X" % (rib, rob)
+    assert (r[8] | r[9] << 8) == top, "MEMSIZ $%04X after CLOSE" % (r[8] | r[9] << 8)
+
+
+def case_rs232_keeps_jiffy_clock(v):
+    """With RS-232 open (and sending), the jiffy clock still counts 60 a
+    second of emulated time: OPEN must leave CIA 1 timer A alone."""
+    code, data = rs_open(BAUD_CODE[1200])
+    body = (code + "    ldx #2\n    jsr $FFC9\n    lda #$55\n    jsr $FFD2\n    jsr $FFCC\n"
+            "    jmp rs_end\n" + data + "rs_end:")
+    run_stub(v, body)
+    a = v.mem(0xA0, 0xA2)
+    v.cmd("sw reset")
+    v.resume(1.5)
+    out = v.cmd("sw")
+    b = v.mem(0xA0, 0xA2)
+    import re
+    m = re.search(r"(\d+)\s*cycles|(\d{4,})", out.replace(",", ""))
+    assert m, "no stopwatch reading: %r" % out
+    cycles = int(m.group(1) or m.group(2))
+    jiffies = ((b[0] << 16) | (b[1] << 8) | b[2]) - ((a[0] << 16) | (a[1] << 8) | a[2])
+    rate = jiffies / (cycles / 985248.0)
+    assert 55 < rate < 65, "jiffy clock at %.1f Hz (%d jiffies in %d cycles)" % (rate, jiffies, cycles)
+
+
+def _rs_send_case(baud):
+    msg = b"HELLO, MODEM 0123456789\r"
+
+    def case(v):
+        code, data = rs_open(BAUD_CODE[baud])
+        body = (code + "    ldx #2\n    jsr $FFC9\n    ldy #0\n"
+                "rs_tx:\n    lda rsmsg,y\n    beq rs_txd\n    jsr $FFD2\n    iny\n    bne rs_tx\n"
+                "rs_txd:\n    jsr $FFCC\n"
+                "rs_drain:\n    lda $029D\n    cmp $029E\n    bne rs_drain\n"
+                "    jmp rs_end\n" + data +
+                "rsmsg:\n    .text \"%s\"\n    .byte 13,0\nrs_end:" % msg[:-1].decode())
+        run_stub(v, body, timeout_s=60)
+        deadline = time.time() + 20
+        while time.time() < deadline and len(MODEM.received()) < len(msg):
+            v.resume(0.5)
+        got = MODEM.received()
+        assert got == msg, "modem got %r, want %r" % (got, msg)
+    case.__name__ = "case_rs232_send_%d" % baud
+    return case
+
+
+def _rs_receive_case(baud):
+    msg = b"ABC xyz 789!"
+
+    def case(v):
+        code, data = rs_open(BAUD_CODE[baud])
+        body = (code + "    ldx #2\n    jsr $FFC6\n    lda #0\n    sta $C10E\n"
+                "    lda #$55\n    sta $C10F\n"
+                "rs_rx:\n    jsr $FFE4\n    cmp #0\n    beq rs_rx\n    ldy $C10E\n    sta $C140,y\n"
+                "    inc $C10E\n    lda $C10E\n    cmp #%d\n    bne rs_rx\n"
+                "    jsr $FFCC\n    jsr $FFB7\n    sta $C101\n"
+                "    jmp rs_end\n" % len(msg) + data + "rs_end:")
+        start_stub(v, body)
+        wait_stub(v, 20, flag=0xC10F, value=0x55)
+        MODEM.send(msg, gap_s=0.02)
+        try:
+            wait_stub(v, 60)
+        finally:
+            n = v.mem(0xC10E, 0xC10E)[0]
+            got = v.mem(0xC140, 0xC140 + max(n, 1) - 1)[:n]
+        if STOCK:
+            # the stock ROM, in VICE, takes the first byte after CHKIN one
+            # bit early ($82 for $41); its other bytes are right
+            got, want = got[1:], msg[1:]
+        else:
+            want = msg
+        assert got == want, "C64 got %r, want %r" % (got, want)
+    case.__name__ = "case_rs232_receive_%d" % baud
+    return case
+
+
+def _rs_xline_send(v, cmd, text):
+    code, data = rs_open(BAUD_CODE[1200], cmd)
+    body = (code + "    lda $0297\n    sta $C101\n    ldx #2\n    jsr $FFC9\n")
+    for ch in text:
+        body += "    lda #$%02X\n    jsr $FFD2\n" % ord(ch)
+    body += ("    jsr $FFCC\n    ldx #120\nxl_w1:\n    ldy #0\nxl_w2:\n    dey\n    bne xl_w2\n"
+             "    dex\n    bne xl_w1\n    lda $0297\n    sta $C102\n    lda $029D\n    sta $C103\n"
+             "    lda $029E\n    sta $C104\n    jmp rs_end\n" + data + "rs_end:")
+    r = run_stub(v, body, timeout_s=30)
+    v.resume(0.5)
+    return r
+
+
+def case_rs232_xline_cts(v):
+    """x-line handshake (command bit 0) with CTS off (VICE -rsuserctsinv):
+    the bytes wait in the buffer and status bit 4 says why; once CTS is on,
+    the next CHROUT sends them all. 3-line ignores CTS."""
+    r = _rs_xline_send(v, 0x01, "AB")
+    assert MODEM.received() == b"", "sent without CTS: %r" % MODEM.received()
+    assert r[1] & 0x10, "status $%02X, want bit 4 (CTS missing)" % r[1]
+    assert (r[3] - r[2]) & 0xFF == 2, "transmit buffer %d..%d, want 2 bytes waiting" % (r[2], r[3])
+    v.cmd('resourceset "RsUserCTSInv" "0"')
+    run_stub(v, "    ldx #2\n    jsr $FFC9\n    lda #$43\n    jsr $FFD2\n    jsr $FFCC\n")
+    deadline = time.time() + 20
+    while time.time() < deadline and len(MODEM.received()) < 3:
+        v.resume(0.5)
+    assert MODEM.received() == b"ABC", "after CTS on: %r" % MODEM.received()
+    v.cmd('resourceset "RsUserCTSInv" "1"')
+    run_stub(v, "    lda #2\n    jsr $FFC3\n")
+    _rs_xline_send(v, 0x00, "D")
+    deadline = time.time() + 20
+    while time.time() < deadline and len(MODEM.received()) < 4:
+        v.resume(0.5)
+    assert MODEM.received() == b"ABCD", "3-line without CTS: %r" % MODEM.received()
+
+
+def case_rs232_xline_dsr(v):
+    """x-line with DSR off (VICE -rsuserdsrinv): OPEN sets status bit 6 and
+    nothing is sent; RTS and DTR are on, as outputs (port B bits 1, 2)."""
+    r = _rs_xline_send(v, 0x01, "AB")
+    assert r[0] & 0x40, "status after OPEN $%02X, want bit 6 (DSR missing)" % r[0]
+    assert MODEM.received() == b"", "sent without DSR: %r" % MODEM.received()
+    ddr, port = v.mem(0xDD03, 0xDD03)[0], v.mem(0xDD01, 0xDD01)[0]
+    assert ddr & 0x06 == 0x06 and port & 0x06 == 0x06, "port B $%02X, DDR $%02X" % (port, ddr)
+
+
+def rs232_line_args(flag):
+    base = rs232_args(1200)
+    return lambda: base() + [flag]
+
+
+def case_rs232_empty_status(v):
+    """GETIN with nothing received: A = 0 and status bit 3 (buffer empty);
+    READST on device 2 returns that status and clears it."""
+    code, data = rs_open(BAUD_CODE[1200])
+    body = (code + "    ldx #2\n    jsr $FFC6\n    jsr $FFE4\n    sta $C101\n"
+            "    jsr $FFB7\n    sta $C102\n    jsr $FFB7\n    sta $C103\n    jsr $FFCC\n"
+            "    lda #2\n    jsr $FFC3\n"
+            "    jmp rs_end\n" + data + "rs_end:")
+    r = run_stub(v, body)
+    assert r[0] == 0 and r[1] & 0x08 and not r[2] & 0x08, "GETIN %02X, ST %02X then %02X" % (
+        r[0], r[1], r[2])
+
+
+RS232_CASES = [
+    (case_rs232_open_state, rs232_args(1200)),
+    (case_rs232_keeps_jiffy_clock, rs232_args(1200)),
+    (case_rs232_empty_status, rs232_args(1200)),
+    (_rs_send_case(300), rs232_args(300)),
+    (_rs_send_case(1200), rs232_args(1200)),
+    (_rs_send_case(2400), rs232_args(2400)),
+    (_rs_receive_case(300), rs232_args(300)),
+    (_rs_receive_case(1200), rs232_args(1200)),
+    (case_rs232_xline_cts, rs232_line_args("-rsuserctsinv")),
+    (case_rs232_xline_dsr, rs232_line_args("-rsuserdsrinv")),
+]
+
+
 def main(argv):
     for tool in ("x64sc", "Xvfb", "xdpyinfo", "xdotool"):
         if subprocess.run(["which", tool], stdout=subprocess.DEVNULL).returncode:
@@ -1829,7 +2102,7 @@ def main(argv):
         if not os.path.exists(img):
             print("vice-test: %s missing; run make build" % img)
             return 2
-    plan = [(c, list) for c in CASES + _entry_point_cases()] + FONT_CASES + DISK_CASES + TAPE_CASES
+    plan = [(c, list) for c in CASES + _entry_point_cases()] + FONT_CASES + DISK_CASES + TAPE_CASES + RS232_CASES
     selected = [(c, a) for c, a in plan if not argv or any(x in c.__name__ for x in argv)]
     failed = skipped = 0
     for case, args in selected:

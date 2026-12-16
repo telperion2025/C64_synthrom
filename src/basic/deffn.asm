@@ -11,8 +11,7 @@ do_def:
     pha
     lda VARPNT+1
     pha
-    lda #$28
-    jsr synchr
+    jsr chkopn
     jsr parse_name
     jsr var_create          ; the parameter
     jsr chkcls
@@ -58,8 +57,7 @@ ef_ok:
     pha
     lda VARPNT+1
     pha
-    lda #$28
-    jsr synchr
+    jsr chkopn
     jsr frmnum
     jsr chkcls
     pla

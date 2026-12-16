@@ -171,7 +171,7 @@ rx_wait_clk:
     jsr data_lo
     lda #16                 ; ~80 us
     jsr delay
-    jmp rx_ready
+    beq rx_ready            ; (always: delay ends with A = 0)
 rx_timeout:
     lda #$02                ; read timeout
     ora STATUS
@@ -179,7 +179,7 @@ rx_timeout:
     jsr data_lo
     lda #0
     sta IECBYT
-    jmp rx_exit
+    beq rx_exit             ; (always)
 rx_clk_low:
     lda #8
     sta IECCNT
@@ -309,59 +309,49 @@ iec_release:
     jmp data_hi
 
 ; --- small setters -------------------------------------------------------
-do_readst:
+do_readst:                  ; RS-232: its own status, cleared by reading
+    lda FA
+    cmp #2
+    bne readst_st
+    lda RSSTAT
+    pha
+    lda #0
+    sta RSSTAT
+    pla
+    rts
+readst_st:
     lda STATUS
     rts
 
-do_settmo:
-    sta TIMEOUT
-    rts
-
-do_setlfs:
-    sta LFN
-    stx FA
-    sty SA
-    rts
-
-do_setnam:
-    sta FNLEN
-    stx FNADR
-    sty FNADR+1
-    rts
-
-do_setmsg:
-    sta MSGFLG
-    rts
-
 ; --- error exits: carry set, A = KERNAL error number ----------------------
+; (each .byte $2C is BIT abs, which skips the next LDX)
 err_too_many:
     ldx #1
-    bne err_exit
+    .byte $2C
 err_open:
     ldx #2
-    bne err_exit
+    .byte $2C
 err_not_open:
     ldx #3
-    bne err_exit
+    .byte $2C
 err_not_found:
     ldx #4
-    bne err_exit
+    .byte $2C
 err_not_present:
     ldx #5
-    bne err_exit
+    .byte $2C
 err_not_input:
     ldx #6
-    bne err_exit
+    .byte $2C
 err_not_output:
     ldx #7
-    bne err_exit
+    .byte $2C
 err_no_name:
     ldx #8
-    bne err_exit
+    .byte $2C
 err_bad_device:
     ldx #9
-err_exit:
-    txa
+    txa                     ; A (and X) = the error number
     sec
     rts
 
@@ -415,34 +405,60 @@ do_open:
     dec LDTND               ; no file: give the table entry back
     rts
 open_not_tape:
+    cmp #2
+    bne open_not_rs232
+    jmp rs232_open
+open_not_rs232:
     cmp #4
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
     lda SA
     bmi open_ok             ; SA $FF: no secondary address
     lda FNLEN
     beq open_ok
-    lda FA
-    jsr iec_listen
     lda SA
     ora #$F0                ; OPEN channel
-    jsr do_second
-    lda STATUS
-    bmi open_absent
-    ldy #0
-open_name:
-    lda (FNADR),y
-    jsr iec_ciout
-    iny
-    cpy FNLEN
-    bne open_name
-    jsr iec_unlsn
+    jsr fa_open
+    bcs open_absent
 open_ok:
     clc
     rts
 open_absent:
-    jsr iec_release
     dec LDTND
     jmp err_not_present
+
+; LISTEN FA, then SECOND A
+fa_listen:
+    pha
+    lda FA
+    jsr iec_listen
+    pla
+    jmp do_second
+
+; LISTEN FA, SECOND A (a CLOSE), UNLISTEN
+fa_close:
+    jsr fa_listen
+    jmp iec_unlsn
+
+; LISTEN FA, SECOND A (an OPEN), the SETNAM name, UNLISTEN. C set (and the
+; bus released) when no device answered.
+fa_open:
+    jsr fa_listen
+    lda STATUS
+    bmi fo_absent
+    ldy #0
+fo_name:
+    lda (FNADR),y
+    jsr iec_ciout
+    iny
+    cpy FNLEN
+    bne fo_name
+    jsr iec_unlsn
+    clc
+    rts
+fo_absent:
+    jsr iec_release
+    sec
+    rts
 
 ; CLOSE: A = logical file number
 do_close:
@@ -457,37 +473,29 @@ do_close:
     jsr tape_close
     jmp close_slot
 close_not_tape:
+    cmp #2
+    bne close_not_rs232
+    jsr rs232_close
+    jmp close_slot
+close_not_rs232:
     cmp #4
     bcc close_slot
     lda SA
     bmi close_slot
-    lda FA
-    jsr iec_listen
-    lda SA
     and #$EF                ; $6x -> $Ex: CLOSE channel
     ora #$E0
-    jsr do_second
-    jsr iec_unlsn
+    jsr fa_close
 close_slot:
     pla
     tax
     dec LDTND
-    ldy LDTND               ; move the last entry into the freed slot:
-    lda #3                  ; LAT, FAT and SAT are 10 bytes apart
-    sta IECCNT
-close_move:
+    ldy LDTND               ; move the last entry into the freed slot
+    lda SAT,y
+    sta SAT,x
+    lda FAT,y
+    sta FAT,x
     lda LAT,y
     sta LAT,x
-    txa
-    clc
-    adc #10
-    tax
-    tya
-    clc
-    adc #10
-    tay
-    dec IECCNT
-    bne close_move
 close_done:
     clc
     rts
@@ -532,8 +540,6 @@ chkin_set:
     sta DFLTN
     clc
     rts
-chkin_bad:
-    jmp err_not_input
 
 ; CHKOUT: X = logical file number
 do_chkout:
@@ -612,6 +618,10 @@ chrin_dev:
     bne chrin_not_tape
     jmp tape_chrin
 chrin_not_tape:
+    cmp #2
+    bne chrin_not_rs232
+    jmp rs232_in            ; never waits: 0 and status bit 3 when empty
+chrin_not_rs232:
     cmp #4
     bcc chrin_none
     lda STATUS
@@ -659,6 +669,11 @@ chrout_ok:
     jsr tape_chrout
     jmp chrout_done
 chrout_iec:
+    cpx #2
+    bne chrout_serial
+    jsr rs232_out
+    jmp chrout_done
+chrout_serial:
     jsr iec_ciout
 chrout_done:
     pla
@@ -680,38 +695,15 @@ do_load:
     sta VERCK
     stx MEMUSS
     sty MEMUSS+1
-    lda #0
-    sta STATUS
-    lda FA
-    cmp #1
-    bne load_not_tape
+    jsr ls_device
+    bne load_serial
     jmp tape_load
-load_not_tape:
-    cmp #4
-    bcs load_serial
-    jmp err_bad_device      ; keyboard, RS-232, screen
 load_serial:
-    lda FNLEN
-    bne load_named
-    jmp err_no_name
-load_named:
-    lda FA
-    jsr iec_listen
     lda #$F0                ; OPEN channel 0 (load)
-    jsr do_second
-    lda STATUS
-    bpl load_present
-    jsr iec_release
+    jsr fa_open
+    bcc load_present
     jmp err_not_present
 load_present:
-    ldy #0
-load_name:
-    lda (FNADR),y
-    jsr iec_ciout
-    iny
-    cpy FNLEN
-    bne load_name
-    jsr iec_unlsn
     lda FA
     jsr iec_talk
     lda #$60                ; data on channel 0
@@ -746,7 +738,7 @@ load_byte:
     ldx VERCK
     bne load_verify
     sta (EAL),y
-    jmp load_next
+    beq load_next           ; (always: Z from LDX VERCK)
 load_verify:
     cmp (EAL),y
     beq load_next
@@ -769,11 +761,31 @@ load_end:
     clc
     rts
 load_close:
-    lda FA
-    jsr iec_listen
     lda #$E0
-    jsr do_second
-    jmp iec_unlsn
+    jmp fa_close
+
+; LOAD and SAVE: STATUS cleared; Z set for the tape; a serial device with a
+; name returns Z clear; anything else leaves with the error
+ls_device:
+    lda #0
+    sta STATUS
+    lda FA
+    cmp #1
+    beq lsd_ret
+    cmp #4
+    bcc lsd_bad             ; keyboard, RS-232, screen
+    lda FNLEN
+    beq lsd_noname
+lsd_ret:
+    rts
+lsd_bad:
+    pla
+    pla
+    jmp err_bad_device
+lsd_noname:
+    pla
+    pla
+    jmp err_no_name
 
 ; --- SAVE -------------------------------------------------------------------
 ; A = zero-page address of the start pointer, X/Y = end address + 1
@@ -785,42 +797,17 @@ do_save:
     sta STAL+1
     lda $00,x
     sta STAL
-    lda #0
-    sta STATUS
-    lda FA
-    cmp #1
-    bne save_not_tape
+    jsr ls_device
+    bne save_serial
     jmp tape_save
-save_not_tape:
-    cmp #4
-    bcs save_serial
-    jmp err_bad_device
 save_serial:
-    lda FNLEN
-    bne save_named
-    jmp err_no_name
-save_named:
-    lda FA
-    jsr iec_listen
     lda #$F1                ; OPEN channel 1 (save)
-    jsr do_second
-    lda STATUS
-    bpl save_present
-    jsr iec_release
+    jsr fa_open
+    bcc save_present
     jmp err_not_present
 save_present:
-    ldy #0
-save_name:
-    lda (FNADR),y
-    jsr iec_ciout
-    iny
-    cpy FNLEN
-    bne save_name
-    jsr iec_unlsn
-    lda FA
-    jsr iec_listen
     lda #$61                ; data on channel 1
-    jsr do_second
+    jsr fa_listen
     lda STAL
     jsr iec_ciout
     lda STAL+1
@@ -837,13 +824,10 @@ save_byte:
     inc STAL
     bne save_byte
     inc STAL+1
-    jmp save_byte
+    bne save_byte           ; (always)
 save_end:
     jsr iec_unlsn
-    lda FA
-    jsr iec_listen
     lda #$E1                ; CLOSE channel 1
-    jsr do_second
-    jsr iec_unlsn
+    jsr fa_close
     clc
     rts

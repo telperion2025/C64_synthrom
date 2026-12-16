@@ -83,9 +83,7 @@ usr_default:
 ti_let:
     lda #$B2
     jsr synchr
-    jsr frmevl
-    jsr chkstr
-    jsr str_free
+    jsr frmstr
     cmp #6
     beq tl_ok
     jmp illq_err

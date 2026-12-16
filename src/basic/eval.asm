@@ -87,6 +87,10 @@ ev_op:
     bcs ev_done             ; binds no tighter than what called us
 ev_push:
     stx EVOP
+    lda #>ev_loop+$FFFF     ; the operator (below) returns to the loop
+    pha
+    lda #<ev_loop+$FFFF
+    pha
     lda VALTYP
     bmi ev_pushs
     jsr fp_round
@@ -96,7 +100,7 @@ ev_pushf:
     pha
     dey
     bpl ev_pushf
-    jmp ev_pusht
+    bmi ev_pusht            ; (always)
 ev_pushs:
     lda $65
     pha
@@ -149,24 +153,16 @@ ev_str:
     jsr str_cmp
     jmp rel_set
 ev_concat:
-    jsr str_concat
-    jmp ev_loop
+    jmp str_concat
 ev_tm:
     jmp tm_err
 
-; numeric operators: FAC = ARG <op> FAC, then back to the operator loop
-op_add:
-    jsr fp_add
-    jmp ev_loop
+; numeric operators: FAC = ARG <op> FAC; RTS goes back to the operator
+; loop (ev_push put its address under the operand). +, *, / and ^ are the
+; float package's own routines.
 op_sub:
     jsr fp_neg
-    jmp op_add
-op_mul:
-    jsr fp_mul
-    jmp ev_loop
-op_div:
-    jsr fp_div
-    jmp ev_loop
+    jmp fp_add
 op_and:
     sec
     .byte $24
@@ -193,8 +189,7 @@ oo_or:
 oo_done:
     tay
     pla
-    jsr fp_from_ay
-    jmp ev_loop
+    jmp fp_from_ay
 op_rel:
     lda $6A                 ; pack ARG in place, then compare FAC with it
     asl a
@@ -217,7 +212,20 @@ rs_false:
     jsr fp_from_ay          ; -1 true, 0 false
     lda #0
     sta VALTYP
-    jmp ev_loop
+    rts
+
+; a string expression: A = its length, INDEX = its text (released)
+frmstr:
+    jsr frmevl
+    jsr chkstr
+    jmp str_free
+
+; a string expression as the SETNAM name
+frm_nam:
+    jsr frmstr
+    ldx INDEX
+    ldy INDEX+1
+    jmp $FFBD
 
 ; --- terms -------------------------------------------------------------------
 ev_term:
@@ -297,6 +305,12 @@ synchr:
     jmp CHRGET
 sy_syn:
     jmp syntax_err
+chkcom:
+    lda #$2C
+    bne synchr              ; (always)
+chkopn:
+    lda #$28
+    bne synchr              ; (always)
 
 ; "text": a temporary descriptor pointing at the text itself
 et_strlit:
@@ -393,10 +407,8 @@ fac_norm:
 et_func:
     pha
     jsr CHRGET
-    cmp #$28
-    bne fn_none
-    lda #0
-    jsr ev_prec
+    jsr chkopn
+    jsr frmevl
     pla
     pha
     cmp #$C8                ; LEFT$ RIGHT$ MID$ read the rest themselves
@@ -437,9 +449,15 @@ ef_go:
 fn_sgn:
     jsr fp_sign
     tay
-    jmp fp_from_ay_sx
-fn_int:
-    jmp fp_int
+; Y = 0 / 1 / $FF -> FAC
+fp_from_ay_sx:
+    tya
+    bpl fy_pos
+    lda #$FF
+    .byte $2C
+fy_pos:
+    lda #0
+    jmp fp_from_ay
 fn_abs:
     lda #0
     sta FACSGN
@@ -470,20 +488,6 @@ fn_peek:
 fn_len:
     jsr str_free
     jmp fac_byte
-fn_usr:
-    jmp USRJMP
-fn_none:
-    jmp syntax_err          ; functions still to come
-
-; Y = 0 / 1 / $FF -> FAC
-fp_from_ay_sx:
-    tya
-    bpl fy_pos
-    lda #$FF
-    .byte $2C
-fy_pos:
-    lda #0
-    jmp fp_from_ay
 
 ; --- numbers to integers ----------------------------------------------------
 ; FAC -> A (high) / Y (low), signed, rounded down; ?ILLEGAL QUANTITY
@@ -714,12 +718,7 @@ vf_new:
     lda #7
     ldx #ARYTAB
     jsr add16
-    ldy #0
-    lda VARNAM
-    sta (PTRA),y
-    iny
-    lda VARNAM+1
-    sta (PTRA),y
+    jsr put_name
     lda #0
 vf_zero:
     iny
@@ -727,6 +726,16 @@ vf_zero:
     cpy #6
     bne vf_zero
     jmp vf_set
+
+; the name VARNAM at (PTRA); Y = 1
+put_name:
+    ldy #0
+    lda VARNAM
+    sta (PTRA),y
+    iny
+    lda VARNAM+1
+    sta (PTRA),y
+    rts
 
 ; INDEX2 (a new end of variables) must stay at or below FRETOP; collect
 ; the strings once if it does not
@@ -778,7 +787,11 @@ sm_ok:
 ; the string whose descriptor is at $64/$65: A = length (Z set when
 ; empty), INDEX = its address. A temporary descriptor on top is released,
 ; and its text too when it is the newest string.
+str_drop:                   ; (only the descriptor; INDEX set too)
+    ldx #$80
+    .byte $2C               ; (BIT abs: skips the LDX)
 str_free:
+    ldx #0
     ldy #2
     lda ($64),y
     sta INDEX+1
@@ -797,6 +810,8 @@ str_free:
     bne sf_done
     lda $64
     sta TEMPPT
+    txa
+    bmi sf_done
     lda INDEX
     cmp FRETOP
     bne sf_done
@@ -908,24 +923,6 @@ sa_store:
     sta (FORPNT),y
     rts
 
-; release the temporary descriptor at $64/$65 (only that, not its text);
-; A = the string's length
-str_drop:
-    ldy #0
-    lda ($64),y
-    pha
-    lda $65
-    bne sd_done
-    lda $64
-    clc
-    adc #3
-    cmp TEMPPT
-    bne sd_done
-    lda $64
-    sta TEMPPT
-sd_done:
-    pla
-    rts
 
 ; copy A bytes from (INDEX) to (FRESPC)
 copy_str:
@@ -952,17 +949,7 @@ str_concat:
 sc_len:
     jsr str_alloc
     pha
-    jsr str_free            ; right first: it is the newer temporary
-    sta CNT
-    lda INDEX
-    sta RET
-    lda INDEX+1
-    sta RET+1
-    lda PTRB
-    sta $64
-    lda PTRB+1
-    sta $65
-    jsr str_free            ; left
+    jsr str_two
     pha
     jsr copy_str
     pla
@@ -986,17 +973,7 @@ sc_r:
 ; compare left (descriptor at PTRB) with right ($64/$65): A = $FF left
 ; greater, 0 equal, 1 left smaller
 str_cmp:
-    jsr str_free            ; right
-    sta CNT
-    lda INDEX
-    sta RET
-    lda INDEX+1
-    sta RET+1
-    lda PTRB
-    sta $64
-    lda PTRB+1
-    sta $65
-    jsr str_free            ; left
+    jsr str_two
     sta STRL
     ldy #0
 scm_loop:
@@ -1023,3 +1000,18 @@ scm_gt:
 scm_eq:
     lda #0
     rts
+
+; both operands of a string operator: the right ($64/$65) -> CNT = length,
+; RET = text; then the left (descriptor at PTRB) -> A = length, INDEX
+str_two:
+    jsr str_free            ; right first: it is the newer temporary
+    sta CNT
+    lda INDEX
+    sta RET
+    lda INDEX+1
+    sta RET+1
+    lda PTRB
+    sta $64
+    lda PTRB+1
+    sta $65
+    jmp str_free            ; left

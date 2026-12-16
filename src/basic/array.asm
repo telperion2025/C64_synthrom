@@ -115,7 +115,7 @@ ar_next:
     adc PTRA+1
     tax
     pla
-    jmp ar_find
+    bcc ar_find             ; (always: no carry out of the high byte)
 ar_found:
     ldx #ERR_REDIM
     bit AFLAG
@@ -123,8 +123,7 @@ ar_found:
     ldy #4
     lda (PTRA),y
     cmp ANDIM
-    bne ar_bad
-    jmp ar_elem
+    beq ar_elem
 ar_bad:
     ldx #ERR_BADSUB
 ar_err:
@@ -162,11 +161,7 @@ ae_loop:
     iny
     cpy A2N
     bne ae_loop
-    lda ESIZE
-    sta AM2
-    lda #0
-    sta AM2+1
-    jsr ar_mul
+    jsr ar_mulsz
     tya                     ; VARPNT = PTRB + 2n + offset
     clc
     adc PTRB
@@ -203,11 +198,7 @@ an_count:
     iny
     cpy A2N
     bne an_count
-    lda ESIZE               ; bytes: elements * size + header
-    sta AM2
-    lda #0
-    sta AM2+1
-    jsr ar_mul
+    jsr ar_mulsz              ; bytes: elements * size + header
     lda A2N
     adc #5                  ; (C clear from ar_mul)
     adc ARES
@@ -224,12 +215,7 @@ an_sz:
     sta INDEX2+1
     bcs ar_oom
     jsr room_check          ; (a collection keeps PTRA and INDEX)
-    ldy #0
-    lda VARNAM
-    sta (PTRA),y
-    iny
-    lda VARNAM+1
-    sta (PTRA),y
+    jsr put_name
     iny
     lda ARES
     sta (PTRA),y
@@ -267,7 +253,7 @@ an_z:
     sta (PTRB),y
     ldx #PTRB
     jsr inc16
-    jmp an_zero
+    bne an_zero             ; (always: inc16 leaves Z clear here)
 an_done:
     lda INDEX2
     sta STREND
@@ -315,6 +301,11 @@ ads_set:
 
 ; ARES = ARES * AM2 (16 bits); ?OUT OF MEMORY when it does not fit.
 ; Keeps Y; returns C clear.
+ar_mulsz:                   ; ARES = ARES * ESIZE
+    lda ESIZE
+    sta AM2
+    lda #0
+    sta AM2+1
 ar_mul:
     lda ARES
     sta AM1

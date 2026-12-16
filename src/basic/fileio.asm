@@ -14,12 +14,7 @@ bas_open:
     sta LSVSA
     jsr lsv_devsa
     bne op_go
-    jsr frmevl
-    jsr chkstr
-    jsr str_free
-    ldx INDEX
-    ldy INDEX+1
-    jsr $FFBD
+    jsr frm_nam
 op_go:
     lda LSVTOK
     ldx LSVDEV

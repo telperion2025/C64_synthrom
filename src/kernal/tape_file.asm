@@ -10,7 +10,7 @@ tape_open:
     lda SA
     and #$0F
     bne to_write
-    lda #4
+    lda #6
     sta T_WANT
     jsr t_search
     bcs to_ret
@@ -71,10 +71,7 @@ t_wdata:
 t_rdata:
     jsr t_begin
 t_rd_again:
-    jsr t_bufptr
-    lda #0
-    sta T_MODE
-    jsr t_rboth
+    jsr t_rbuf
     bcs t_rd_stop
     lda T_ERR
     and #$3C
@@ -185,12 +182,12 @@ tcl_done:
 
 ; --- moved here from tape.asm for space ----------------------------------
 ; thresholds from the leader's average pulse, then A = class of T_EL
-t_calib:
-    lda T_AVG
-    sta T_TMP
+t_calib:                    ; (straight-line: it runs between two pulses)
+    lda T_AVG               ; short/medium below avg * 1.1875,
+    sta T_TMP               ; medium/long below avg * 1.5625
     lda T_AVG+1
+    lsr a                   ; average / 2
     sta T_TMP+1
-    lsr T_TMP+1             ; average / 2
     ror T_TMP
     clc
     lda T_AVG

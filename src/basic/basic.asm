@@ -242,6 +242,16 @@ clr_vars:
     sta OLDTXT+1            ; nothing to continue
     jmp do_restore
 
+; run from the program's start (TXTPTR on the 0 before it)
+run_reset:
+    lda #0
+    sta CURLIN+1
+txt_top:
+    jsr tt_m1
+    stx TXTPTR
+    sta TXTPTR+1
+    rts
+
 ; X (low) / A (high) = TXTTAB - 1, the 0 before the program
 tt_m1:
     lda TXTTAB
@@ -276,10 +286,7 @@ main_def:
     lda #$FF                ; direct mode
     sta CURLIN+1
     jsr read_line
-    lda #<BUFM1
-    sta TXTPTR
-    lda #>BUFM1
-    sta TXTPTR+1
+    jsr txt_buf
     jsr CHRGET
     tax
     beq main_def            ; empty line
@@ -375,7 +382,7 @@ cr_try:
     bcs cr_tok
     ldy #0
     lda (TXTPTR),y
-    jmp cr_copy
+    bcc cr_copy             ; (always)
 cr_tok:
     cmp #$8F                ; REM
     bne cr_tdata
@@ -399,6 +406,7 @@ cr_end:
     sta BUF,x
     sta BUF+1,x
     sta BUF+2,x
+txt_buf:                    ; TXTPTR = BUF - 1
     lda #<BUFM1
     sta TXTPTR
     lda #>BUFM1
@@ -408,25 +416,18 @@ cr_end:
 ; the keyword at TXTPTR: C set, A = its token and TXTPTR on its last
 ; character; C clear when none matches
 kw_match:
-    lda TXTPTR
-    sec
-    sbc #1
-    sta INDEX2
-    lda TXTPTR+1
-    sbc #0
-    sta INDEX2+1            ; (INDEX2),y lines up with the table's (PTRA),y
-    lda #<kwtab_m1          ; PTRA: the byte before the entry
+    lda #<kwtab             ; PTRA: the entry
     sta PTRA
-    lda #>kwtab_m1
+    lda #>kwtab
     sta PTRA+1
     lda #$7F
     sta CNT                 ; the entry's token
 km_entry:
     inc CNT
-    ldy #1
+    ldy #0
     lda (PTRA),y
     beq km_fail             ; the end of the list
-    eor (INDEX2),y          ; the first letter (marked in the list)
+    eor (TXTPTR),y          ; the first letter (marked in the list)
     cmp #$80
     bne km_skip
 km_cmp:
@@ -434,7 +435,7 @@ km_cmp:
     lda (PTRA),y
     beq km_full
     bmi km_full             ; the next keyword: all letters matched
-    eor (INDEX2),y
+    eor (TXTPTR),y
     beq km_cmp
     cmp #$80                ; the same letter shifted: an abbreviation
     beq km_hit
@@ -444,8 +445,7 @@ km_skip:
     beq km_next
     bpl km_skip
 km_next:
-    dey                     ; PTRA + Y - 1: the byte before the next one
-    tya
+    tya                     ; PTRA + Y: the next entry
     clc
     adc PTRA
     sta PTRA
@@ -453,9 +453,8 @@ km_next:
     inc PTRA+1
     bne km_entry
 km_full:
-    dey
-km_hit:
     dey                     ; TXTPTR + (length - 1)
+km_hit:
     tya
     clc
     adc TXTPTR
@@ -669,7 +668,7 @@ rk_end:
     pla
     dey
     sta (PTRA),y
-    jmp rk_line
+    bcc rk_line             ; (always: C clear from the ADC)
 rk_done:
     rts
 
@@ -727,11 +726,7 @@ do_list:
     stx LSTEND
     stx LSTEND+1
     bcs dl_nofrom
-    jsr linget
-    lda LINNUM
-    sta LSTEND
-    lda LINNUM+1
-    sta LSTEND+1
+    jsr dl_to
 dl_nofrom:
     jsr CHRGOT
     beq dl_go
@@ -746,11 +741,7 @@ dl_nofrom:
     pha
     lda LINNUM+1
     pha
-    jsr linget
-    lda LINNUM
-    sta LSTEND
-    lda LINNUM+1
-    sta LSTEND+1
+    jsr dl_to
     pla
     sta LINNUM+1
     pla
@@ -817,6 +808,15 @@ dl_eol:
 dl_done:
     jmp ready
 
+; LSTEND = the line number at TXTPTR
+dl_to:
+    jsr linget
+    lda LINNUM
+    sta LSTEND
+    lda LINNUM+1
+    sta LSTEND+1
+    rts
+
 qplop:
     jmp (IQPLOP)
 
@@ -833,8 +833,7 @@ qplop_def:
     tax
     lda #<kwtab
     ldy #>kwtab
-    jsr tbl_nth
-    jmp tbl_print
+    jmp tbl_nth             ; (and tbl_print)
 qp_raw:
     jmp CHROUT
 
@@ -855,8 +854,7 @@ tn_next:
     bne tn_loop
     inc INDEX2+1
     bne tn_loop
-tn_done:
-    rts
+tn_done:                    ; then print it:
 
 ; print the entry at INDEX2 (bit 7 of its first byte dropped)
 tbl_print:
@@ -892,8 +890,7 @@ err_def:
     dex
     lda #<err_msgs
     ldy #>err_msgs
-    jsr tbl_nth
-    jsr tbl_print
+    jsr tbl_nth             ; (and tbl_print)
     lda #<err_word
     ldy #>err_word
     jsr strout
@@ -905,8 +902,8 @@ err_ready:
 
 ; " IN <line>" when a program is running
 print_in:
-    lda CURLIN+1
-    cmp #$FF
+    ldx CURLIN+1
+    inx
     beq pi_done
     lda #<err_in
     ldy #>err_in
@@ -919,9 +916,10 @@ pi_done:
 
 out_of_mem:
     ldx #ERR_OOM
-    jmp basic_error
+    bne basic_error         ; (always)
 
 .include "eval.asm"
+.include "get.asm"
 
 ; STROUT (published BASIC entry point): print the zero-terminated string
 ; whose address is in A (low) / Y (high)

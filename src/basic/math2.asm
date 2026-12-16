@@ -1,12 +1,9 @@
 ; BASIC functions in free KERNAL space, part 2 (see math.asm): ^, SIN, COS,
 ; TAN, ATN.
 
-; x ^ y: FAC = ARG ^ FAC, then back to the evaluator's operator loop
+; x ^ y: FAC = ARG ^ FAC (the evaluator's operator table points here)
 .zp on                  ; (the KERNAL assembles with it off)
 
-op_pow:
-    jsr m_pow
-    jmp ev_loop
 m_pow:
     jsr fp_sign
     bne pw_y

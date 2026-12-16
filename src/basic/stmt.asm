@@ -27,9 +27,7 @@ in_restart:
     jsr CHRGOT
     cmp #$22
     bne in_ask
-    jsr frmevl              ; the prompt
-    jsr chkstr
-    jsr str_free
+    jsr frmstr              ; the prompt
     jsr str_print
     lda #$3B
     jsr synchr
@@ -131,10 +129,7 @@ rc_item:
     jsr in_swap
     jmp do_data
 rc_more:
-    lda #<BUFM1
-    sta TXTPTR
-    lda #>BUFM1
-    sta TXTPTR+1
+    jsr txt_buf
 rc_get:
     jsr CHRGET
     lda VALTYP
@@ -205,6 +200,3 @@ do_restore:
     sta DATPTR+1
     rts
 
-chkcom:
-    lda #$2C
-    jmp synchr
