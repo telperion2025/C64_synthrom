@@ -47,7 +47,6 @@ fp_qint = B_fp_qint
 fp_zero = B_fp_zero
 fp_norm = B_fp_norm
 fp_overflow = B_fp_overflow
-fp_from_ay_sx = B_fp_from_ay_sx
 fp_argfac = B_fp_argfac
 chknum = B_chknum
 illq_err = B_illq_err
@@ -138,6 +137,14 @@ plot_set:
     sty PNTR
     jmp set_line_ptrs
 
+; (BASIC routines kept here for room in BASIC's 8K)
+.zp on
+do_restore:
+    jsr tt_m1
+    stx DATPTR
+    sta DATPTR+1
+    rts
+
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
 .org $E544
@@ -209,6 +216,21 @@ mb_set:
     stx $0281
     sty $0282
     rts
+
+; (BASIC routines kept here for room in BASIC's 8K)
+.zp on
+fn_sgn:
+    jsr fp_sign
+    tay
+; Y = 0 / 1 / $FF -> FAC
+fp_from_ay_sx:
+    tya
+    bpl fy_pos
+    lda #$FF
+    .byte $2C
+fy_pos:
+    lda #0
+    jmp fp_from_ay
 
 .org $E716
 scr_out:                    ; screen editor: output the character in A
@@ -1099,7 +1121,22 @@ kc_done:
     jsr chrout_screen       ; the cursor to the row after the line
     lda #$0D
     rts
-
+.zp on
+.include "../basic/entries_k.asm"
+.zp on
+; (BASIC routines kept here for room in BASIC's 8K)
+.zp on
+chk_direct:
+    ldx CURLIN+1
+    inx
+    bne cd_ok
+    ldx #ERR_DIRECT
+    jmp basic_error
+cd_ok:
+    rts
+fn_pos:
+    lda $D3
+    jmp fac_byte
 
 .org $FE43
 nmi_entry:
@@ -1144,6 +1181,17 @@ warm_start:                 ; ($032E) the same warm start
 .zp on
 .include "../basic/deffn.asm"
 .zp on
+; (BASIC routines kept here for room in BASIC's 8K)
+.zp on
+fn_peek:
+    jsr facadr
+    ldy #0
+    lda (LINNUM),y
+    jmp fac_byte
+fn_abs:
+    lda #0
+    sta FACSGN
+    rts
 
 ; default IRQ handler at the standard chained address
 ; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the

@@ -12,7 +12,8 @@
 
 ; --- moving numbers -----------------------------------------------------
 
-; ARG = the packed number at A (low) / Y (high). Returns A = ARG exponent.
+; ARG = the packed number at A (low) / Y (high). Returns A = FAC's exponent
+; (CONUPK, $BA8C: callers test it).
 fp_ldarg:
     sta FPPTR
     sty FPPTR+1
@@ -28,8 +29,7 @@ fla_loop:
     sta ARGSGN
     ora #$80
     sta $6A
-    lda ARGEXP
-    rts
+    jmp fp_ldarg_sgn
 
 ; FAC = the packed number at A/Y (rounding byte cleared)
 fp_ldfac:
@@ -114,16 +114,16 @@ fp_overflow:
     ldx #ERR_OVER
     jmp basic_error
 
-; FAC = ARG (with its rounding byte)
+; FAC = ARG (with its rounding byte); A = the exponent (MOVFA, $BBFC)
 fp_argfac:
-    ldx #5
-fa_copy:
-    lda ARGEXP,x
-    sta FACEXP,x
-    dex
-    bpl fa_copy
     lda ARGOV
     sta FACOV
+    ldx #6                  ; ARG's six bytes (ends with Z set, as stock)
+fa_copy:
+    lda $68,x               ; (ARGEXP - 1 + X)
+    sta $60,x               ; (FACEXP - 1 + X)
+    dex
+    bne fa_copy
     rts
 
 ; FAC <-> ARG
@@ -596,56 +596,59 @@ fd_done:
 ; --- compare ------------------------------------------------------------
 
 ; compare FAC with the packed number at A/Y: A = 0 equal, 1 FAC larger,
-; $FF FAC smaller (flags set from A). FAC's rounding bit is added to its
+; $FF FAC smaller (flags set from A). The pointer goes in INDEX2: $22/$23
+; are kept, as stock FCOMP keeps them (compiled code holds a pointer there). FAC's rounding bit is added to its
 ; last mantissa byte only, as a 9-bit value (measured on the stock ROM).
 fp_cmpmem:
-    sta FPPTR
-    sty FPPTR+1
+    sta INDEX2
+    sty INDEX2+1
     ldy #0
-    lda (FPPTR),y
+    lda (INDEX2),y
     bne fc_mnz
-fp_sign:                    ; A = the sign of FAC: 0, 1 or $FF
-    lda FACEXP
-    beq fc_ret
+    sec                     ; (0 against 0: equal, C set)
+fp_sign:                    ; A = the sign of FAC: 0, 1 or $FF; C = FAC's sign
+    lda FACEXP              ; bit (left as it was for 0), as stock SIGN ($BC2B)
+    beq fc_ret              ; leaves it: compiled code tests it
 fc_facsign:
     lda FACSGN
-    bmi fc_neg
+    rol a
+    bcs fc_neg
+fc_pos:                     ; (C: clear for 1, set for $FF and for equal, as
+    clc                     ; stock FCOMP ($BC5B) leaves it)
     lda #1
 fc_ret:
     rts
 fc_neg:
+    sec
     lda #$FF
     rts
 fc_mnz:
     ldy #1
     lda FACEXP
     bne fc_both
-    lda (FPPTR),y           ; 0 against a nonzero number
+    lda (INDEX2),y           ; 0 against a nonzero number
     bmi fc_pos
     bpl fc_neg
-fc_pos:
-    lda #1
-    rts
 fc_both:
-    lda (FPPTR),y
+    lda (INDEX2),y
     eor FACSGN
     bmi fc_facsign          ; different signs
     dey
     lda FACEXP
-    cmp (FPPTR),y
+    cmp (INDEX2),y
     bne fc_mag
     iny
-    lda (FPPTR),y
+    lda (INDEX2),y
     ora #$80
     cmp $62
     bne fc_magr
     iny
     lda $63
-    cmp (FPPTR),y
+    cmp (INDEX2),y
     bne fc_mag
     iny
     lda $64
-    cmp (FPPTR),y
+    cmp (INDEX2),y
     bne fc_mag
     iny
     lda FACOV               ; the last byte with the rounding bit added
@@ -653,7 +656,7 @@ fc_both:
     lda $65
     adc #0
     bcs fc_mag
-    cmp (FPPTR),y
+    cmp (INDEX2),y
     bne fc_mag
     lda #0                  ; equal
     rts
@@ -668,8 +671,7 @@ fc_mag:                     ; C set: |FAC| > |mem|
     eor #$FF
 fc_big:
     bmi fc_neg
-    lda #1
-    rts
+    bpl fc_pos
 
 ; --- integers -----------------------------------------------------------
 

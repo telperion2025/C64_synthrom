@@ -128,9 +128,32 @@ IMPORTS = {}            # file -> [(imported top-level file, prefix)]
 UNRESOLVED = 0xFFFF     # stand-in for an imported label in the first round
 
 
-def assemble(path, externs=None, lenient=False, fallback=None):
+class _PinRetry(Exception):
+    """A pin fell inside a data run or after a BIT skip: lay out again with
+    the pin placed before the line that started the run."""
+    def __init__(self, line, at):
+        Exception.__init__(self)
+        self.line, self.at = line, at
+
+
+def assemble(path, externs=None, lenient=False, fallback=None, _forced=None):
     """fallback: names (labels and constants) of images imported with "*";
     a name this image does not define resolves to them."""
+    forced = dict(_forced or {})
+    for _ in range(64):
+        try:
+            return _assemble(path, externs, lenient, fallback, forced)
+        except _PinRetry as e:
+            if forced.get(e.line, -1) >= e.at:
+                raise SyntaxError("pin $%04X cannot be placed" % e.at)
+            forced[e.line] = e.at
+            if os.environ.get("ASM_PINLOG"):
+                print("pin $%04X goes before line %d: %s" % (e.at, e.line, parse(path)[e.line][1:]),
+                      file=sys.stderr)
+    raise SyntaxError("pins do not settle")
+
+
+def _assemble(path, externs, lenient, fallback, forced):
     lines = parse(path)
     local = {lb for lb, _, _ in lines if lb}
     local |= {m.group(1) for _, t, _ in lines
@@ -177,31 +200,48 @@ def assemble(path, externs=None, lenient=False, fallback=None):
                   for m in [re.match(r"^\.pin\s+\$([0-9A-Fa-f]{4})\s*,\s*(.+)$", t or "")] if m)
     pending = []            # labels at pc that no item has claimed yet
     last = [None]           # previous item: "flow" (falls through), "end", "data"
+    run_start = [None]      # line that began the current data run / BIT skip
+
+    def force_pins(upto):
+        """Place every pin up to this address now (before a data run)."""
+        nonlocal pc
+        while pins and pins[0][0] <= upto:
+            make_room(pins[0][0] - pc + 1, "data")
 
     def make_room(n, kind):
         """Before an item of n bytes at pc: put any pin it would overlap.
         kind: "code", "end" (code that does not fall through) or "data"."""
         nonlocal pc
+        over = None         # the jump over the pins: it lands where the item goes
         while pins and pins[0][0] < pc + n + (3 if kind == "code" else 0):
             at, target, src = pins[0]
             if pc > at:
                 raise SyntaxError("pin $%04X: code already reaches $%04X (%s)" % (at, pc, src))
-            if last[0] in ("bitskip", "datarun") and pc != at:
-                raise SyntaxError("pin $%04X falls inside data or after a BIT skip at $%04X (%s)"
-                                  % (at, pc, src))
+            if last[0] == "bitskip" or (last[0] == "datarun" and kind == "data"):
+                raise _PinRetry(run_start[0], at)   # it would split a table
             if last[0] == "flow":
                 if pc + 3 > at:
                     raise SyntaxError("pin $%04X: no room for the jump over it at $%04X (%s)"
                                       % (at, pc, src))
-                parsed.append((None, ("jmp", "$%04X" % (at + 3), "abs"), None, pc))
+                over = (len(parsed), pc)
+                parsed.append(None)
+                pc += 3
             parsed.append((None, ("jmp", target, "abs"), None, at))
+            if os.environ.get("ASM_PINLOG"):
+                print("pin $%04X: pad %d after %s%s" % (at, at - pc, last[0],
+                      " (+jmp)" if last[0] == "flow" else ""), file=sys.stderr)
             pins.pop(0)
             pc = at + 3
             last[0] = "end"
             for lb in pending:
                 labels[lb] = pc
-
-    for label, text, src in lines:
+        if over is not None:
+            parsed[over[0]] = (None, ("jmp", "$%04X" % pc, "abs"), None, over[1])
+    for li, (label, text, src) in enumerate(lines):
+        if li in forced and text:
+            force_pins(forced[li])
+        if text and last[0] not in ("bitskip", "datarun"):
+            run_start[0] = li
         if label:
             if label in labels:
                 raise SyntaxError("label %s defined twice (%s)" % (label, src))

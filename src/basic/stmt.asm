@@ -2,14 +2,6 @@
 ; in get.asm, on.asm, deffn.asm and fileio.asm (placed in free KERNAL space).
 
 ; ?ILLEGAL DIRECT unless a program is running
-chk_direct:
-    ldx CURLIN+1
-    inx
-    bne cd_ok
-    ldx #ERR_DIRECT
-    jmp basic_error
-cd_ok:
-    rts
 
 ; --- INPUT, READ --------------------------------------------------------------
 ; INPUT ["prompt";] var[,var...]: ? and the answer; ?? when more values are
@@ -194,9 +186,4 @@ rc_done:
     rts
 
 ; RESTORE: READ starts again at the first DATA
-do_restore:
-    jsr tt_m1
-    stx DATPTR
-    sta DATPTR+1
-    rts
 

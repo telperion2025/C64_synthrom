@@ -417,14 +417,3 @@ so_loop:
 so_done:
     rts
 
-; print A (high) / X (low) as an unsigned number
-print_ax:
-    sta $63
-    txa
-    ldy #0
-    sty $62
-    jsr fac_low             ; (FAC = $00 A X)
-    jsr fp_fout
-    lda #<FOTXT
-    ldy #>FOTXT
-    jmp strout

@@ -1715,6 +1715,18 @@ def case_basic_vs_stock(v):
     assert not bad, "\n".join("%r\n  stock %r\n  ours  %r" % b for b in bad)
 
 
+def case_entry_vs_stock(v):
+    """The BASIC ROM entry points compiled BASIC programs call directly
+    (MOVFM, CONUPK, FCOMP, FOUT, GIVAYF, ...) give the same registers, flags,
+    zero page and screen as the stock ROM's (tools/entry_vs_stock.py; the
+    stock ROM runs locally as a black box). Starts its own VICE sessions."""
+    if not ORACLE:
+        raise Skip("no stock ROMs to compare with (set SYNTH_ORACLE_ROMS)")
+    import entry_vs_stock
+    lines = []
+    assert not entry_vs_stock.check(ORACLE, out=lines.append), "\n".join(lines)
+
+
 ACCEPTANCE = os.path.join(ROOT, "tests", "acceptance")
 
 
@@ -1785,6 +1797,7 @@ CASES = [
     case_basic_ti_string,
     case_fp_package,
     case_basic_vs_stock,
+    case_entry_vs_stock,
 ] + ACCEPTANCE_CASES
 
 # cases that need the 1541 drive: name -> VICE arguments factory
