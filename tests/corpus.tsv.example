@@ -1,0 +1,6 @@
+name	type	file	run_seconds
+# M0 corpus manifest. Copy to corpus.tsv and point --corpus-dir at your preserved-software dir.
+# type: prg (autostart), tap (autostart), d64 (attach as drive 8, then LOAD"*",8:RUN via monitor if needed)
+# example_game	prg	games/example.prg	30
+# example_demo	d64	demos/example.d64	30
+# freegeos	d64	geos/freegeos.d64	60
