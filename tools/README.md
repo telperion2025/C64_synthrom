@@ -62,7 +62,17 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   labels visible as PFX<label>; with a trailing `*` (`.import "x.asm" B_ *`)
   a name this image does not define also resolves to that image's label or
   constant. The images that import each other are assembled together until
-  their labels settle. A label defined twice is an error.
+  their labels settle. A label defined twice is an error. `.pin $ADDR, label`
+  (src/basic/entries.asm) puts a stock entry point at its stock address: the
+  layout places `label` there, or a `JMP label` when it cannot, moving whole
+  routines, data runs and BIT-skips past the pin rather than splitting them.
+  `ASM_PINLOG=1` prints what each pin cost in padding.
+- `entry_vs_stock.py` — the BASIC ROM entry points compiled BASIC (MOSpeed)
+  calls directly, probed on our ROM and on the stock ROM in VICE (local black
+  box; its results are cached in `build/`, never committed). `check` compares
+  A, X, Y, flags, FAC/ARG, the zero page each probe names and the screen;
+  `EVS_KEEP=1` also compares ARG and $22/$23, which compiled code keeps
+  values in. Runs in `make vice-test` as `case_entry_vs_stock`.
 - `vice_mon.py` — minimal VICE remote-monitor socket client (Python stdlib only).
 - `vice_headless.py` — launches `x64` headless with ROM-replacement flags, exposes memory reads.
 - `petscii.py` — screen-RAM → text grid + hashing helpers.

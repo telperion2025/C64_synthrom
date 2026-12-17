@@ -942,22 +942,76 @@ out_of_mem:
 .include "eval.asm"
 .include "get.asm"
 
+; print A (high) / X (low) as an unsigned number
+print_ax:
+    sta $63
+    txa
+    ldy #0
+    sty $62
+    jsr fac_low             ; (FAC = $00 A X)
+    jsr fp_fout
+    lda #<FOTXT
+    ldy #>FOTXT
+    jmp strout
+
+
 ; STROUT (published BASIC entry point): print the zero-terminated string
 ; whose address is in A (low) / Y (high)
 .org $AB1E
     jmp strout
+.include "entries_a.asm"
 
-.include "exec.asm"
-.include "io.asm"
-.include "fp.asm"
-.include "fp_io.asm"
+; the texts and tables go where no pinned entry point falls
 .include "texts.asm"
-.include "fp_fin.asm"
 .include "tables.asm"
+
+.include "fp_fin.asm"
+.include "fp_fout.asm"
+.include "fp.asm"
+.include "io.asm"
+.include "fp_const.asm"
+.include "fp_io.asm"
+.include "exec.asm"
 
 ; LINPRT (published BASIC entry point): print A (high) / X (low) unsigned
 .org $BDCD
     jmp print_ax
 
+; GETTIME ($AF7E jumps here): FAC = the 32-bit integer in $62-$65 (high
+; first), positive. Programs put the jiffy clock there with COPYTIME.
+e_gettime:
+    lda #$A0
+    sta FACEXP
+    lda #0
+    sta FACSGN
+    sta FACOV
+    jmp fp_norm
+
+.org $BDDD
+fp_fout:                    ; FOUT ($BDDD): the text starts at $0100 (Y = 1)
+    ldy #1
+    jmp fp_fouty            ; ($BDDF: programs call it with Y set)
+.include "entries.asm"
+
 .include "m5.asm"
 .include "stmt.asm"
+
+; (PRINT's spacing, kept here for room)
+out_spcs:
+    tax
+    beq os_done
+os_loop:
+    jsr out_spc
+    dex
+    bne os_loop
+os_done:
+    rts
+out_spc:
+    lda CHANNL
+    beq os_right
+    lda #$20
+    .byte $2C
+os_right:
+    lda #$1D
+    jmp CHROUT
+

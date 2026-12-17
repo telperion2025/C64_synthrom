@@ -446,22 +446,6 @@ ef_go:
     pha
     rts
 
-fn_sgn:
-    jsr fp_sign
-    tay
-; Y = 0 / 1 / $FF -> FAC
-fp_from_ay_sx:
-    tya
-    bpl fy_pos
-    lda #$FF
-    .byte $2C
-fy_pos:
-    lda #0
-    jmp fp_from_ay
-fn_abs:
-    lda #0
-    sta FACSGN
-    rts
 fn_fre:
     lda VALTYP              ; FRE(x): free bytes after a collection, as a
     bpl ff_num              ; signed 16-bit number (stock's quirk)
@@ -477,14 +461,6 @@ ff_num:
     lda FRETOP+1
     sbc STREND+1
     jmp fp_from_ay
-fn_pos:
-    lda $D3
-    jmp fac_byte
-fn_peek:
-    jsr facadr
-    ldy #0
-    lda (LINNUM),y
-    jmp fac_byte
 fn_len:
     jsr str_free
     jmp fac_byte
@@ -506,13 +482,14 @@ facint16:
     bne fi_illq
     cmp $63
     bne fi_illq
+    clc                     ; (C clear, as stock)
     lda $64
     ldy $65
     rts
 fi_illq:
     jmp illq_err
 
-; address 0-65535 -> LINNUM
+; address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)
 getadr:
     jsr frmnum
 facadr:
@@ -524,8 +501,9 @@ facadr:
     jsr fp_qint
     lda $64
     sta LINNUM+1
-    lda $65
-    sta LINNUM
+    clc                     ; (C clear and the flags from Y, as stock)
+    ldy $65
+    sty LINNUM
     rts
 
 ; byte 0-255 -> X (and A)

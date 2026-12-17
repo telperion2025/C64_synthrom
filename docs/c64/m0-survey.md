@@ -62,9 +62,22 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
   $A68E (TXTPTR to start) and $A7AE (NEWSTT), which a cruncher's run stub uses. It also
   found that PLOT read the carry the wrong way round and swapped row and column, and
   that RND used our own generator (programs that seed RND get the stock sequence now).
-- Still open after the survey: compiled BASIC (three programs) calls about 20 of the
-  stock floating-point routines directly ($B7F7, $BC5B, $BBA2, ...); TinyBubbles (two
-  disk images) and one BASIC loader chain do not run yet; demos that race the raster
-  differ in the frame captured, not in what they draw.
+- Compiled BASIC: MOSpeed-compiled programs call about 30 of the stock BASIC ROM's
+  internal routines directly (MOVFM $BBA2, CONUPK $BA8C, FCOMP $BC5B, GETADR $B7F7,
+  FOUT $BDDF, GIVAYF $B391, TI at $AF7E/$AF87, PRINTSTRS $AB25, AND/OR, the error
+  exits, ...; MOSpeed's public-domain runtime names them). These are now pinned at the
+  stock addresses (`src/basic/entries.asm`, `.pin` in `tools/asm6502.py`), with the
+  register, flag and zero-page results compiled code relies on: CONUPK returns A = FAC
+  exponent and sets $6F (ARG sign xor FAC sign), which MOSpeed's own add routine reads;
+  FCOMP keeps $22/$23; FOUT with Y puts the sign at $00FF+Y. `tools/entry_vs_stock.py`
+  (`case_entry_vs_stock` in the VICE suite) runs 340 probes of these entries on ours and
+  on the stock ROM (local black box) and all agree. ball-and-paddle went from 39% to 98%
+  of the stock pixels, MineCave from 91% to 100%, and uberswap now draws its board right
+  (its board is shuffled from the raster, so it differs from stock in every run).
+- Still open: TinyBubbles (two disk images) and one BASIC loader chain do not run yet;
+  demos that race the raster differ in the frame captured, not in what they draw. The
+  rest of MOSpeed's entries (SIN/COS/TAN/ATN, SQR, power, EXP, VAL, INPUT, ...) are not
+  pinned; no program in the corpus calls them, and the BASIC image has under 30 bytes
+  left.
 - Oracle similarity scan (`make similarity ORACLE=<VICE data/C64>`): 0 unexplained runs
   for KERNAL, BASIC and character generator.

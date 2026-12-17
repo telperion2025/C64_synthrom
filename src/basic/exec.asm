@@ -626,15 +626,13 @@ pr_tab:
     cmp #$29
     bne pr_syn
     pla
-    cmp #$A6
-    beq pr_spc
+    cmp #$A6                ; carry set for SPC(
     txa
+    bcs pr_spc
     sec
     sbc $D3                 ; TAB: to column n, if it is still ahead
     bcc pr_semi
-    tax
 pr_spc:
-    txa
     jsr out_spcs
     beq pr_semi             ; (always: X = 0 after it)
 pr_syn:
@@ -650,34 +648,17 @@ pc_done:
     rts
 
 ; A cursor-rights (spaces to a file)
-out_spcs:
-    tax
-    beq os_done
-os_loop:
-    jsr out_spc
-    dex
-    bne os_loop
-os_done:
-    rts
-out_spc:
-    lda CHANNL
-    beq os_right
-    lda #$20
-    .byte $2C
-os_right:
-    lda #$1D
-    jmp CHROUT
 
 ; print A characters from (INDEX)
 str_print:
-    sta CNT
     ldy #0
-sp_loop:
-    cpy CNT
+    tax
     beq sp_done
+sp_loop:
     lda (INDEX),y
-    jsr CHROUT
+    jsr CHROUT              ; (keeps X)
     iny
+    dex
     bne sp_loop
 sp_done:
     rts
@@ -721,3 +702,12 @@ is_end:
     iny
 is_skip:
     jmp add_txtptr
+
+; end of CONUPK ($BA8C): $6F = sign of ARG xor sign of FAC (bit 7), which
+; compiled BASIC's own add routines read; A = the FAC's exponent
+fp_ldarg_sgn:
+    lda ARGSGN
+    eor FACSGN
+    sta $6F
+    lda FACEXP
+    rts
