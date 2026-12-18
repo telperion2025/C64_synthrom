@@ -63,10 +63,16 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   a name this image does not define also resolves to that image's label or
   constant. The images that import each other are assembled together until
   their labels settle. A label defined twice is an error. `.pin $ADDR, label`
-  (src/basic/entries.asm) puts a stock entry point at its stock address: the
-  layout places `label` there, or a `JMP label` when it cannot, moving whole
-  routines, data runs and BIT-skips past the pin rather than splitting them.
-  `ASM_PINLOG=1` prints what each pin cost in padding.
+  (src/basic/entries.asm) puts a stock entry point at its stock address.
+  Layout: the code right after each `.org` stays there (and a run of single
+  JMPs after it, a jump table); every other routine (code ending in
+  rts/rti/jmp, or a table nothing falls into, together with the routines
+  its branches reach) is a block the assembler may place anywhere. A pinned
+  label's routine is placed at the pin when it fits (with any other pin it
+  covers at its own label); otherwise a `JMP label` sits there. The rest
+  fills the space between the fixed points in source order, later blocks
+  fill gaps the next block does not fit, and what a region cannot hold goes
+  wherever room is left. `ASM_LAYOUT=1` prints the bytes left free.
 - `entry_vs_stock.py` — the BASIC ROM entry points compiled BASIC (MOSpeed)
   calls directly, probed on our ROM and on the stock ROM in VICE (local black
   box; its results are cached in `build/`, never committed). `check` compares

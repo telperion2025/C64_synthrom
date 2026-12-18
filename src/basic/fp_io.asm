@@ -139,6 +139,9 @@ fp_div10:
     jsr fp_ldfac
     jmp fp_div
 
+; ARG = FAC rounded (MOVAF, $BC0C)
+fp_movaf:
+    jsr fp_round
 ; ARG = FAC (rounding byte 0)
 fp_facarg:
     ldx #5

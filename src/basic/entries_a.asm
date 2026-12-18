@@ -3,6 +3,8 @@
 e_prstr:                    ; PRINTSTRS ($AB25): print X characters from (INDEX)
     txa
     jmp str_print
+e_ti2fac:                   ; ($AF84) the jiffy clock into FAC's mantissa
+    jsr $FFDE
 e_copyt:                    ; COPYTIME ($AF87): $63-$65 = Y X A, $62 = 0
     sta $65
     stx $64

@@ -154,8 +154,8 @@ ERR_BREAK  = 30
 
 ; --- cold start -------------------------------------------------------------
 cold:
-    ldx #STKTOP
-    txs
+    ldx #STKTOP+1           ; (stock leaves one more byte free after a cold
+    txs                     ; start; a load over the stack relies on it)
     ldx #28                 ; CHRGET into zero page, then RND's seed
 c_chrget:
     lda chrget_rom,x

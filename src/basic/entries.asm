@@ -34,3 +34,21 @@
 .pin $BB0F, fp_divmem       ; FAC = (A/Y) / FAC
 .pin $BB14, fp_div          ; FAC = ARG / FAC
 .pin $BC58, fn_abs          ; FAC = ABS(FAC)
+; The rest of MOSpeed's entries: the math functions and the arithmetic
+; around them, VAL, INPUT, ?EXTRA IGNORED and TI$
+.pin $AED4, fac_not         ; FAC = NOT FAC
+.pin $B850, fp_submem       ; FAC = (A/Y) - FAC
+.pin $B853, fp_sub          ; FAC = ARG - FAC
+.pin $B86A, fp_add          ; FAC = ARG + FAC
+.pin $BA28, fp_mulmem       ; FAC = (A/Y) * FAC
+.pin $BC0C, fp_movaf        ; ARG = FAC, rounded
+.pin $BC39, K_fn_sgn        ; FAC = SGN(FAC)
+.pin $B9EA, K_fn_log        ; FAC = LOG(FAC)
+.pin $BF71, K_fn_sqr        ; FAC = SQR(FAC)
+.pin $BF7B, K_m_pow         ; FAC = ARG ^ FAC
+.pin $BFED, K_fn_exp        ; FAC = EXP(FAC)
+.pin $B7B5, K_fn_vals       ; FAC = VAL of A characters at (INDEX)
+.pin $A560, read_line       ; INLIN: a line into BUF ($0200), ending in 0
+.pin $ACF4, e_extra         ; print ?EXTRA IGNORED
+.pin $AF84, e_ti2fac        ; the jiffy clock into FAC's mantissa
+.pin $BE68, e_getti         ; GETTI: TI$ digits of the clock in FAC at $00FF

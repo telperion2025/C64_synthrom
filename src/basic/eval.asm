@@ -284,6 +284,7 @@ et_not:
     lda #3
     jsr ev_prec
     jsr chknum
+fac_not:                    ; NOT ($AED4): FAC = NOT FAC
     jsr facint16
     eor #$FF
     pha

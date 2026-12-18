@@ -810,6 +810,12 @@ t_break:
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
 ; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape
 ; header follows when SA bit 1 is set
+; header A: build it, start the motor and write it (C set: stopped)
+t_hdr_go:
+    jsr t_mkhdr
+    jsr t_begin
+    jmp t_whdr
+
 t_mkhdr:                    ; A = type
     sta TAPE_BUF
     lda STAL
@@ -857,9 +863,7 @@ ts_go:
     and #1
     asl a
     ora #1
-    jsr t_mkhdr
-    jsr t_begin
-    jsr t_whdr
+    jsr t_hdr_go
     bcs ts_stop
     lda STAL
     sta T_BEG

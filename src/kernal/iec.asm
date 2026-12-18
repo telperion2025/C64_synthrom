@@ -73,13 +73,9 @@ iec_tx_eoi:
 iec_tx:
     clc
 iec_tx_go:
+    php                     ; X and Y are not touched (CIOUT and friends
+    sei                     ; keep them)
     sta IECBYT
-    txa                     ; CIOUT and friends keep X and Y
-    pha
-    tya
-    pha
-    php
-    sei
     ror IECEOI              ; bit 7 = send with EOI
     jsr data_hi
     jsr lines_in
@@ -120,13 +116,12 @@ tx_bit_set:
     jsr data_hi
     dec IECCNT
     bne tx_bit
-    ldy #0                  ; frame handshake: DATA low within 1 ms
-tx_ack:
-    jsr lines_in
+tx_ack:                     ; frame handshake: DATA low within 1 ms
+    jsr lines_in            ; (IECCNT is 0 here: 256 tries)
     bcc tx_done
     lda #3
     jsr delay
-    dey
+    dec IECCNT
     bne tx_ack
     lda #$03                ; write timeout
 tx_error:
@@ -136,21 +131,13 @@ tx_error:
     jsr atn_hi
 tx_done:
     plp
-    pla
-    tay
-    pla
-    tax
     rts
 
 ; --- receive one byte (ACPTR) ------------------------------------------
 ; Entry: talker holds CLK low, we hold DATA low. Exit: A = byte, DATA low.
 iec_acptr:
-    tya
-    pha
-    txa
-    pha
-    php
-    sei
+    php                     ; (interrupts off before anything is pushed;
+    sei                     ; X and Y are not touched)
     lda #0
     sta IECEOI
 rx_wait_talker:
@@ -158,11 +145,12 @@ rx_wait_talker:
     bpl rx_wait_talker      ; talker releases CLK: ready to send
 rx_ready:
     jsr data_hi             ; we are ready
-    ldy #24                 ; ~250 us before the talker must pull CLK
+    lda #22                 ; the hold-off before the talker must pull CLK
+    sta IECCNT
 rx_wait_clk:
     jsr lines_in
     bpl rx_clk_low
-    dey
+    dec IECCNT
     bne rx_wait_clk
     bit IECEOI
     bmi rx_timeout          ; second hold-off: the talker is gone
@@ -203,10 +191,6 @@ rx_bit_end:
 rx_done:
 rx_exit:
     plp
-    pla
-    tax
-    pla
-    tay
     lda IECBYT
     clc
     rts
@@ -225,12 +209,15 @@ iflush_done:
 
 ; send A under ATN, leaving ATN asserted
 iec_atn_cmd:
+    php
+    sei
+    bit C3PO
+    bpl ac_go               ; (nothing pushed when nothing is held back)
     pha
     jsr iec_flush
     pla
+ac_go:
     sta BSOUR
-    php
-    sei
     jsr data_hi
     jsr atn_lo
     jsr clk_lo
@@ -370,13 +357,13 @@ fl_none:
     rts
 
 ; X = slot: copy its LA/FA/SA into LFN/FA/SA
-slot_params:
+slot_params:                ; (ends with A = FA, Z from it)
     lda SAT,x
     sta SA
-    lda FAT,x
-    sta FA
     lda LAT,x
     sta LFN
+    lda FAT,x
+    sta FA
     rts
 
 ; OPEN: LFN/FA/SA from SETLFS, name from SETNAM
@@ -435,8 +422,12 @@ fa_listen:
     jmp do_second
 
 ; LISTEN FA, SECOND A (a CLOSE), UNLISTEN
-fa_close:
-    jsr fa_listen
+fa_close:                   ; (fa_listen inline: one call level less)
+    pha
+    lda FA
+    jsr iec_listen
+    pla
+    jsr do_second
     jmp iec_unlsn
 
 ; LISTEN FA, SECOND A (an OPEN), the SETNAM name, UNLISTEN. C set (and the
@@ -467,7 +458,6 @@ do_close:
     txa
     pha
     jsr slot_params
-    lda FA
     cmp #1
     bne close_not_tape
     jsr tape_close
@@ -502,13 +492,7 @@ close_done:
 
 ; CHKIN: X = logical file number
 do_chkin:
-    txa
-    jsr find_lfn
-    beq chkin_found
-    jmp err_not_open
-chkin_found:
-    jsr slot_params
-    lda FA
+    jsr chk_lfn
     beq chkin_set           ; keyboard
     cmp #3
     beq chkin_set           ; screen
@@ -543,13 +527,7 @@ chkin_set:
 
 ; CHKOUT: X = logical file number
 do_chkout:
-    txa
-    jsr find_lfn
-    beq chkout_found
-    jmp err_not_open
-chkout_found:
-    jsr slot_params
-    lda FA
+    jsr chk_lfn
     beq chkout_bad          ; keyboard
     cmp #3
     beq chkout_set
@@ -584,6 +562,18 @@ chkout_set:
     rts
 chkout_bad:
     jmp err_not_output
+
+; X = logical file number: its device and addresses, A = FA (Z from it);
+; not open: the error, to CHKIN's or CHKOUT's caller
+chk_lfn:
+    txa
+    jsr find_lfn
+    bne chk_none
+    jmp slot_params
+chk_none:
+    pla
+    pla
+    jmp err_not_open
 
 ; CLRCHN: end serial I/O, back to keyboard and screen
 do_clrchn:
@@ -755,9 +745,12 @@ load_eoi_chk:
     lda STATUS
     and #$40
     beq load_byte
-load_end:
-    jsr iec_untlk
-    jsr load_close
+load_end:                   ; no interrupt from here to the return, and
+    sei                     ; the stack no deeper than stock's ($01ED): a
+    jsr iec_untlk           ; program loaded over page 1 relies on it
+    lda #$E0
+    jsr fa_close
+    cli
     ldx EAL
     ldy EAL+1
     clc

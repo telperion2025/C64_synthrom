@@ -174,6 +174,7 @@ rc_end:
     beq rc_done
     lda CHANNL
     bne rc_done
+e_extra:                    ; ($ACF4) print ?EXTRA IGNORED
     lda #<extra_txt
     ldy #>extra_txt
     jmp strout

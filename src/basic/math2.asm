@@ -51,12 +51,11 @@ pw_done:
     rts
 
 ; COS(x), SIN(x), TAN(x)
-fn_cos:
+fn_cos:                     ; ($E264, seven bytes before SIN, as stock)
 m_cos:
     lda #<c_pi2
     ldy #>c_pi2
     jsr fp_addmem
-    jmp m_sin
 fn_sin:
 m_sin:
     lda #<c_r2pi
