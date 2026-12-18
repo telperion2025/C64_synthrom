@@ -95,7 +95,7 @@ cart_sig:                   ; "CBM80" as cartridges carry it: the letters
 .zp on
 .include "../basic/array.asm"
 .include "../basic/strfn.asm"
-.include "../basic/fileio.asm"
+.include "../basic/math2.asm"   ; (SIN, COS, TAN and ATN sit at their stock addresses)
 .zp on
 
 ; CIA 1 timer A for 60 interrupts a second: $4025 cycles on PAL, $4295 on
@@ -179,7 +179,7 @@ scr_home:                   ; cursor to row 0, column 0
     sta PNTR
     sta ROW
     jmp set_line_ptrs
-.include "../basic/math2.asm"
+.include "../basic/fileio.asm"
 .zp on
 
 vec_defaults:
@@ -377,7 +377,8 @@ scn_next:
     inx
     cpx #8
     bne scn_col
-    jsr stop_row            ; (column 7 selected again)
+    lda #$7F                ; column 7 selected again (inline: the IRQ
+    sta $DC00               ; stays as shallow on the stack as stock's)
     lda SHFLAG              ; SHIFT + C= pressed together: switch the
     cmp LSTSHF              ; character set, unless locked by CHR$(8)
     beq scn_keys
@@ -1134,9 +1135,6 @@ chk_direct:
     jmp basic_error
 cd_ok:
     rts
-fn_pos:
-    lda $D3
-    jmp fac_byte
 
 .org $FE43
 nmi_entry:
@@ -1192,6 +1190,9 @@ fn_abs:
     lda #0
     sta FACSGN
     rts
+fn_pos:
+    lda $D3
+    jmp fac_byte
 
 ; default IRQ handler at the standard chained address
 ; hardware IRQ enters here via $FFFE: preserve A/X/Y, check BRK flag in the

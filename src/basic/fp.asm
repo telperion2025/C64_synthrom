@@ -201,6 +201,8 @@ fn_done:
 ; FAC = (A/Y) - FAC
 fp_submem:
     jsr fp_ldarg
+; FAC = ARG - FAC
+fp_sub:
     jsr fp_neg
     jmp fp_add
 

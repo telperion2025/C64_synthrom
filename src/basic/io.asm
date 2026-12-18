@@ -114,12 +114,34 @@ lc_no:
 ; --- TI$ --------------------------------------------------------------------------
 ; TI$ as a value: the jiffy clock as "hhmmss" in a new temporary string
 ti_term:
+    lda #6
+    jsr str_alloc
     jsr $FFDE               ; RDTIM: A low, X middle, Y high
+    jsr ti_digits
+    lda #6
+    jmp str_made
+
+; GETTI ($BE68, compiled BASIC's TI$): the six digits of the clock that
+; TI to FAC ($AF84) left in $63-$65, at $00FF, ending in 0
+e_getti:
+    lda #$FF
+    sta FRESPC
+    lda #0
+    sta FRESPC+1
+    lda $65
+    ldx $64
+    ldy $63
+    jsr ti_digits
+    lda #0
+    ldy #6
+    sta (FRESPC),y
+    rts
+
+; the clock in A (low) X Y as HHMMSS at (FRESPC)
+ti_digits:
     sta M5A0
     stx M5A1
     sty M5A2
-    lda #6
-    jsr str_alloc
     lda #60
     jsr div24               ; jiffies -> seconds
     lda #60
@@ -132,9 +154,7 @@ ti_term:
     jsr put2                ; mm
     lda M5A0
     ldy #0
-    jsr put2                ; hh
-    lda #6
-    jmp str_made
+    jmp put2                ; hh
 
 ; A (0-99) -> two digits at (FRESPC),y
 put2:

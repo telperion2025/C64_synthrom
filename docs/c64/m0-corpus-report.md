@@ -110,8 +110,8 @@ The four compiled-BASIC programs (MOSpeed: ball-and-paddle, MineCave, moscriptio
 | sidchoudhuri/sidviz_u64/koalavideo.prg | GPL-3.0 | 0 | 100.0% |
 | sidchoudhuri/sidviz_u64/sidviz.prg | GPL-3.0 | 0 | 100.0% |
 | simopa/RONINO/ronino.prg | BSD-3-Clause | 1 | 100.0% |
-| SPixs/TinyBubbles/bin/Bubble.d64 | GPL-3.0 | 0 | 0.5% |
-| SPixs/TinyBubbles/disk.d64 | GPL-3.0 | 0 | 0.6% |
+| SPixs/TinyBubbles/bin/Bubble.d64 | GPL-3.0 | 0 | 100.0% |
+| SPixs/TinyBubbles/disk.d64 | GPL-3.0 | 0 | 100.0% |
 | stefanpn/balloonflight/main.prg | GPL-3.0 | 1 | 100.0% |
 | szerintedmi/claude-opus-c64-demo/dist/claude-opus.prg | MIT | 0 | 77.5% |
 | troydtaylor/c64-matrix-rain/dist/matrix.d64 | MIT | 1 | 94.0% |

@@ -37,9 +37,7 @@ to_write:
     jsr t_button
     bcs to_stop
     lda #4
-    jsr t_mkhdr
-    jsr t_begin
-    jsr t_whdr
+    jsr t_hdr_go
     php
     jsr t_end
     plp
@@ -169,9 +167,7 @@ tape_close:
     cmp #2
     bne tcl_read
     lda #5
-    jsr t_mkhdr
-    jsr t_begin
-    jsr t_whdr
+    jsr t_hdr_go
     jsr t_end
 tcl_read:
     lda #0
