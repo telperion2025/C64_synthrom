@@ -1,3 +1,4 @@
+.timing                 ; cycle-counted: asm6502 warns if a routine here moves across a page
 ; Clean-room datasette driver (M4). Written from the documented tape format
 ; (format notes in tools/tape.py; tape buffer and $01 port lines per the PRG).
 ;

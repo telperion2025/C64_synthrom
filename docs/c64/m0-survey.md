@@ -78,7 +78,7 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
   FADDT $B86A, FMULT $BA28, MOVAF $BC0C, SGN $BC39, NOT $AED4, LOG $B9EA, SQR $BF71,
   power $BF7B, EXP $BFED, COS $E264, SIN $E26B, TAN $E2B4, ATN $E30E, VAL of a string
   $B7B5, INLIN $A560, ?EXTRA IGNORED $ACF4, TI to FAC $AF84 and the TI$ digits
-  $BE68 (482 probes now; the math functions are our own series, so they are compared
+  $BE68 (485 probes now; the math functions are our own series, so they are compared
   to within 1e-7 rather than bit for bit). To make room the assembler now packs routines around the pinned
   addresses (tools/README.md). That covers every ROM call in MOSpeed's C64 runtime.
 - TinyBubbles (both disk images) now ends on the stock screen (100% and 99.98% of the
@@ -86,7 +86,13 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
   the stack at $0120 and starts by overwriting the KERNAL LOAD's return address, so it
   needs BASIC's main loop at stock's stack depth ($FB after a cold start) and a LOAD
   that uses no more stack than stock's: the IEC byte routines now keep no registers on
-  the stack and mask interrupts first, as stock does.
+  the stack and mask interrupts first, as stock does. `tests/test_stack.py` (in
+  `make test`) holds both: the main loop's SP after a cold start, the SP the LOAD
+  statement calls LOAD with, and the worst-case stack use of the serial LOAD loop
+  with an interrupt, worked out from the assembled bytes.
+- INLIN ($A560) took 80 characters and dropped the rest; like stock it now takes 88
+  (BUF to $0258) and a longer line is ?STRING TOO LONG. INPUT# of an 88- and an
+  89-character disk line prints the same as stock (`case_disk_input_long_line`).
 - Still open: one BASIC loader chain does not run yet; demos that race the raster
   differ in the frame captured, not in what they draw.
 - Oracle similarity scan (`make similarity ORACLE=<VICE data/C64>`): 0 unexplained runs

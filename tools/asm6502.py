@@ -82,6 +82,9 @@ def parse(path, base=None, top=None):
                 inc = re.search(r'"([^"]+)"', text).group(1)
                 lines.extend(parse(os.path.join(base, inc), base, top))
                 continue
+            if text.lower() == ".timing":
+                TIMING.add(os.path.normpath(os.path.abspath(path)))
+                continue
             if text.lower().startswith(".import"):
                 inc = re.search(r'"([^"]+)"', text).group(1)
                 words = text[text.rindex('"') + 1:].split()
@@ -128,6 +131,7 @@ def classify(op, arg):
 LAST_LABELS = {}
 LAST_CONSTS = {}        # constants (name = value) of the last assemble()
 IMPORTS = {}            # file -> [(imported top-level file, prefix)]
+TIMING = set()          # files marked .timing (cycle-counted code)
 UNRESOLVED = 0xFFFF     # stand-in for an imported label in the first round
 
 
@@ -401,6 +405,7 @@ def _layout(seq, info, lenient):
             off += info[p][1]
         g["offs"], g["id"] = offs, gi
         r = [r for r in regions if r["line"] < g["start"]][-1]
+        g["region"], g["region_end"] = r["addr"], r["end"]
         if g["first"]:
             r["heads"].append(g)
         elif g["movable"]:
@@ -449,6 +454,7 @@ def _layout(seq, info, lenient):
             if any(at <= a2 < end and g["offs"].get(t2) != a2 - at for a2, t2 in pins):
                 break
             fixed.append((at, g["size"], g, None))
+            g["moved"] = "pin"
             pinned.add(g["id"])
             done = True
             break
@@ -479,11 +485,13 @@ def _layout(seq, info, lenient):
         q = r["queue"]
         for b in r["bins"]:
             while q and q[0]["size"] <= free(b):
+                q[0]["moved"] = False
                 b["groups"].append(q.pop(0))
             if free(b) > 0 and (q or pool):
                 cands = q + pool
                 for i in _fill([g["size"] for g in cands], free(b)):
                     g = cands[i]
+                    g["moved"] = True
                     b["groups"].append(g)
                     (q if g in q else pool).remove(g)
         pool += q
@@ -496,6 +504,7 @@ def _layout(seq, info, lenient):
             break
         pool.sort(key=lambda g: (-g["size"], g["id"]))
         g = pool.pop(0)
+        g["moved"] = True
         fit = [b for b in allbins if free(b) >= g["size"]]
         if fit:
             min(fit, key=free)["groups"].append(g)
@@ -542,9 +551,53 @@ def _layout(seq, info, lenient):
     return groups_at, jmps
 
 
-def assemble(path, externs=None, lenient=False, fallback=None):
+def _report_moves(path, seq, info, groups_at, value, out=sys.stderr):
+    """Say how many routines the layout took out of source order and how
+    many page crossings they pay: a branch to another page (one more cycle
+    when taken) or a table that spans a page (one more cycle for an indexed
+    read past the boundary). Each one in a file marked .timing (cycle-
+    counted code) is a warning; ASM_LAYOUT=1 lists them all."""
+    moved = sorted((at, g) for at, g in groups_at if g.get("moved"))
+    full = bool(os.environ.get("ASM_LAYOUT"))
+    lines, crossings, warned = [], 0, 0
+    for at, g in moved:
+        name = next((seq[p][0] for p in range(g["start"], g["end"] + 1) if seq[p][0]), "?")
+        how = "at its pin" if g["moved"] == "pin" else (
+            "out of order" if g["region"] <= at < g["region_end"]
+            else "from the $%04X region" % g["region"])
+        timed = os.path.normpath(os.path.abspath(seq[g["start"]][2])) in TIMING
+        pages = []
+        a = at
+        for p in range(g["start"], g["end"] + 1):
+            if info[p][0] in ("flow", "end") and seq[p][1].split()[0].lower() in BRANCHES:
+                arg = seq[p][1].split(None, 1)[1].strip()
+                if not arg.startswith("*"):
+                    t = value(arg)
+                    if (a + 2) >> 8 != t >> 8:
+                        pages.append("page crossing: %s at $%04X to $%04X (+1 cycle taken)"
+                                     % (seq[p][1].split()[0].lower(), a, t))
+            a += info[p][1]
+        if g["data"] and at >> 8 != (at + g["size"] - 1) >> 8:
+            pages.append("page crossing: the table spans $%04X" % ((at + g["size"]) & 0xFF00))
+        crossings += len(pages)
+        if full or (timed and pages):
+            warned += timed and bool(pages)
+            lines.append("  %s$%04X %-14s %3d bytes, %s (%s)" % (
+                "WARNING " if timed and pages else "", at, name, g["size"], how,
+                os.path.basename(seq[g["start"]][2])))
+            lines += ["        " + x for x in pages]
+    if moved:
+        print("%s: %d routines out of source order, %d page crossings in them%s"
+              % (os.path.basename(path), len(moved), crossings,
+                 "" if full else " (ASM_LAYOUT=1 lists them)"), file=out)
+    for ln in lines:
+        print(ln, file=out)
+
+
+def assemble(path, externs=None, lenient=False, fallback=None, report=False):
     """fallback: names (labels and constants) of images imported with "*";
-    a name this image does not define resolves to them."""
+    a name this image does not define resolves to them. report: list the
+    routines the layout moved (see _report_moves)."""
     seq = parse(path)
     local = {lb for lb, _, _ in seq if lb}
     local |= {m.group(1) for _, t, _ in seq for m in [CONST_RE.match(t or "")] if m}
@@ -680,6 +733,8 @@ def assemble(path, externs=None, lenient=False, fallback=None):
             w = value(a2)
             bs += [w & 0xFF, (w >> 8) & 0xFF]
         put(addr, bs)
+    if report and not lenient:
+        _report_moves(path, seq, info, groups_at, value)
     LAST_LABELS.clear()
     LAST_LABELS.update({k: v for k, v in labels.items() if k in local and k not in exprs})
     LAST_CONSTS.clear()
@@ -706,7 +761,7 @@ def link(path):
         files.append(f)
         todo += [g for g, _, _ in imports_of(f)]
     if len(files) == 1:
-        return assemble(path)
+        return assemble(path, report=True)
     deps = {f: imports_of(f) for f in files}
     labs = {f: None for f in files}
     consts = {f: {} for f in files}
@@ -732,7 +787,7 @@ def link(path):
                 out = data
         if new == labs:
             ext, fb = env(path)
-            assemble(path, ext, fallback=fb)
+            assemble(path, ext, fallback=fb, report=True)
             return out
         labs = new
     raise SyntaxError("cross-image labels do not settle")

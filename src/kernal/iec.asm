@@ -1,3 +1,4 @@
+.timing                 ; cycle-counted: asm6502 warns if a routine here moves across a page
 ; Clean-room IEC serial bus (M3), rewritten against the documented bus
 ; protocol (bug 4). Lines on CIA 2 port A, $DD00:
 ;   outputs (through inverters): bit 3 ATN, bit 4 CLK, bit 5 DATA.

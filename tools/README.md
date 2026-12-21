@@ -72,7 +72,12 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   covers at its own label); otherwise a `JMP label` sits there. The rest
   fills the space between the fixed points in source order, later blocks
   fill gaps the next block does not fit, and what a region cannot hold goes
-  wherever room is left. `ASM_LAYOUT=1` prints the bytes left free.
+  wherever room is left. Each build says how many routines went out of source
+  order and how many page crossings they pay (a taken branch to another page
+  costs a cycle, so does an indexed read past a page in a table). `.timing`
+  marks a file of cycle-counted code (the IEC, tape and RS-232 drivers): a
+  moved routine from it with a page crossing is a WARNING. `ASM_LAYOUT=1`
+  lists every moved routine and the bytes left free.
 - `entry_vs_stock.py` — the BASIC ROM entry points compiled BASIC (MOSpeed)
   calls directly, probed on our ROM and on the stock ROM in VICE (local black
   box; its results are cached in `build/`, never committed). `check` compares

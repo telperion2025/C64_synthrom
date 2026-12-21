@@ -22,7 +22,7 @@ import asm6502  # noqa: E402
 from cbm_float import CbmFloat  # noqa: E402
 
 RES = 0x6000        # per probe: A X Y P, then zero page, then 40 screen bytes
-SLOT = 0x150
+SLOT = 0x160
 BASE = 0x5000       # zero page as the ROM left it before the probes
 
 
@@ -157,6 +157,13 @@ for t in ("123", "-4.5E3", " 12 ", "1E", "ABC", "3.25X"):
     probe("VALS %s" % t, "    lda #<msg\n    sta $22\n    lda #>msg\n    sta $23\n    lda #%d\n" % len(t),
           0xB7B5, [FAC], 'msg: .text "%s"\n' % t)
 probe("ERREI", "    jsr $E544\n", 0xACF4, ["screen"])
+# INLIN from the keyboard: the keys are in the keyboard buffer
+for keys in ("HI", "A,B 7", "123456789"):
+    setup = "    jsr $E544\n    lda #$FF\n" + "".join("    sta $%04X\n" % (0x200 + j) for j in range(16))
+    for j, ch in enumerate(keys + "\r"):
+        setup += "    lda #$%02X\n    sta $%04X\n" % (ord(ch), 0x277 + j)
+    setup += "    lda #%d\n    sta $C6\n" % (len(keys) + 1)
+    probe("INLIN %r" % keys, setup, 0xA560, ["X", "Y", "inbuf", "screen", (0xD3, 0xD3), (0xD6, 0xD6)])
 probe("GETTI", "    sei\n    lda #$56\n    ldx #$34\n    ldy #$12\n    jsr $FFDB\n    jsr $AF84\n"
       "    ldy #0\n    sty $5E\n    dey\n    sty $71\n    ldy #6\n    sty $5D\n    ldy #$24\n",
       0xBE68, [(0xFF, 0xFF), "p1"])
@@ -206,6 +213,11 @@ def build(probes):
         src.append("    sta $%04X,x" % (RES + i * SLOT + 0x13C))
         src.append("    dex")
         src.append("    bpl %sm3" % p)
+        src.append("    ldx #15")
+        src.append(p + "ib: lda $0200,x")
+        src.append("    sta $%04X,x" % (RES + i * SLOT + 0x144))
+        src.append("    dex")
+        src.append("    bpl %sib" % p)
         for ln in d.splitlines():
             data.append(ln.replace("n1:", p + "n1:").replace("n2:", p + "n2:").replace("tis", p + "tis")
                         .replace("msg", p + "msg"))
@@ -292,6 +304,8 @@ def pick(r, what):
         return "buf=" + r[0x12C:0x13C].split(b"\0")[0].decode("latin1")
     if what == "p1":                    # (TI$ digits end at $0105)
         return "p1=" + r[0x12C:0x132].hex()       # $0100-$0105
+    if what == "inbuf":
+        return "inbuf=" + r[0x144:0x154].split(b"\0")[0].hex()
     if what == "m340":
         return "m340=" + r[0x13C:0x144].hex()
     lo, hi = what

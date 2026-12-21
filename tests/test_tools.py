@@ -3,6 +3,7 @@
 import os
 import sys
 
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 import petscii
@@ -70,6 +71,44 @@ def test_diff_traces_pass_and_fail():
     other = dict(base, full_ram_sha256="z", screen_text="A\nC")
     out = diff_traces(base, other)
     assert "FAIL" in out and "full_ram_sha256" in out and "line 2" in out
+
+
+def _asm(files, main="main.asm", env=None):
+    """Assemble files {name: text} with tools/asm6502.py; (image, stderr)."""
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp()
+    for name, text in files.items():
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "asm6502.py"),
+                        os.path.join(d, main), "-o", os.path.join(d, "out.bin")],
+                       capture_output=True, text=True, env=dict(os.environ, **(env or {})))
+    assert r.returncode == 0, r.stderr
+    return open(os.path.join(d, "out.bin"), "rb").read(), r.stderr
+
+
+# a big routine that does not fit before the pin at $1102, a small timed one
+# that the layout moves into the gap (its branch then crosses into $1100)
+LAYOUT_SRC = {
+    "main.asm": ".org $10F8\n    jmp big\nbig:\n" + "    nop\n" * 200 + "    rts\n"
+                '.include "t.asm"\n.pin $1102, pinned\npinned: rts\n',
+    "t.asm": ".timing\nwait: ldx #5\nwl: dex\n    bne wl\n    rts\n",
+}
+
+
+def test_asm_layout_fills_gap_before_pin():
+    img, _ = _asm(LAYOUT_SRC)
+    at = lambda a: img[a - 0x10F8]
+    assert bytes(img[3:9]) == bytes([0xA2, 5, 0xCA, 0xD0, 0xFD, 0x60]), img[:16].hex()
+    assert at(0x1102) == 0x60 and at(0x1103) == 0xEA, img[8:16].hex()
+
+
+def test_asm_warns_timed_routine_page_crossing():
+    _, err = _asm(LAYOUT_SRC)
+    assert "WARNING" in err and "wait" in err and "bne at $10FE to $10FD" in err, err
+    _, err = _asm(dict(LAYOUT_SRC, **{"t.asm": LAYOUT_SRC["t.asm"].replace(".timing\n", "")}))
+    assert "WARNING" not in err and "1 page crossings" in err, err
 
 
 def main():
