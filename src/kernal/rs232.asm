@@ -1,3 +1,4 @@
+.timing                 ; cycle-counted: asm6502 warns if a routine here moves across a page
 ; Clean-room RS-232 (M5), written from the documented interface (PRG,
 ; "RS-232 interface description"; user-port pin-out).
 ;

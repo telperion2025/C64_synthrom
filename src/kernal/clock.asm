@@ -22,7 +22,7 @@ do_udtim:
     bne udt_stop
     inc $A0
 udt_stop:
-    jsr stop_row
+    lda $DC01               ; (SCNKEY left column 7 selected)
     sta $91
     lda $A0                 ; 24 hours is $4F1A00 jiffies: the clock
     cmp #$4F                ; goes back to 0 when it passes that

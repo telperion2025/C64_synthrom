@@ -40,6 +40,7 @@ str_made:
 ; program text: the byte after the string is 0 while it is read
 fn_val:
     jsr str_free
+fn_vals:                    ; ($B7B5) A = length, the text at INDEX
     tay
     lda (INDEX),y
     pha                     ; the byte after the string, and its address

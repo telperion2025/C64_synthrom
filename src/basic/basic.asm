@@ -103,7 +103,7 @@ FODIG  = $0110      ; FOUT's nine digits before they are laid out
 FOTXT  = $0101      ; the text after the sign column
 BUF    = $0200      ; input buffer
 BUFM1  = $01FF      ; BUF - 1
-BUFLEN = 80
+BUFLEN = 88         ; the longest line INLIN takes (BUF runs to $0258)
 STKTOP = $FA        ; empty BASIC stack
 STKMIN = $40        ; below this: out of memory
 
@@ -154,8 +154,8 @@ ERR_BREAK  = 30
 
 ; --- cold start -------------------------------------------------------------
 cold:
-    ldx #STKTOP
-    txs
+    ldx #STKTOP+1           ; (stock leaves one more byte free after a cold
+    txs                     ; start; a load over the stack relies on it)
     ldx #28                 ; CHRGET into zero page, then RND's seed
 c_chrget:
     lda chrget_rom,x
@@ -323,19 +323,22 @@ main_line:
 crunch:
     jmp (ICRNCH)
 
-; read a line into BUF, ending in 0: CHRIN up to RETURN (from the keyboard
-; that is the screen editor, which also echoes; a file's line also ends
-; when its status is not 0)
+; INLIN ($A560): read a line into BUF, ending in 0: CHRIN up to RETURN (from
+; the keyboard that is the screen editor, which also echoes; a file's line
+; also ends when its status is not 0). A line longer than BUFLEN is
+; ?STRING TOO LONG, as stock. Returns X/Y = BUF - 1 (for TXTPTR).
 read_line:
     ldy #0
 rl_loop:
     jsr CHRIN
     cmp #$0D
     beq rl_done
-    cpy #BUFLEN
-    bcs rl_next
     sta BUF,y
     iny
+    cpy #BUFLEN+1
+    bcc rl_next
+    ldx #ERR_LONG
+    jmp basic_error
 rl_next:
     ldx CHANNL
     beq rl_loop
@@ -344,6 +347,8 @@ rl_next:
 rl_done:
     lda #0
     sta BUF,y
+    ldx #<BUFM1
+    ldy #>BUFM1
     rts
 
 ; --- crunching (the ICRNCH default) -------------------------------------------

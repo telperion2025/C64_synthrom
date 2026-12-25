@@ -70,14 +70,30 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
   register, flag and zero-page results compiled code relies on: CONUPK returns A = FAC
   exponent and sets $6F (ARG sign xor FAC sign), which MOSpeed's own add routine reads;
   FCOMP keeps $22/$23; FOUT with Y puts the sign at $00FF+Y. `tools/entry_vs_stock.py`
-  (`case_entry_vs_stock` in the VICE suite) runs 340 probes of these entries on ours and
+  (`case_entry_vs_stock` in the VICE suite) ran 340 probes of these entries on ours and
   on the stock ROM (local black box) and all agree. ball-and-paddle went from 39% to 98%
   of the stock pixels, MineCave from 91% to 100%, and uberswap now draws its board right
   (its board is shuffled from the raster, so it differs from stock in every run).
-- Still open: TinyBubbles (two disk images) and one BASIC loader chain do not run yet;
-  demos that race the raster differ in the frame captured, not in what they draw. The
-  rest of MOSpeed's entries (SIN/COS/TAN/ATN, SQR, power, EXP, VAL, INPUT, ...) are not
-  pinned; no program in the corpus calls them, and the BASIC image has under 30 bytes
-  left.
+- The rest of MOSpeed's runtime entries are pinned too: FSUB $B850, FSUBT $B853,
+  FADDT $B86A, FMULT $BA28, MOVAF $BC0C, SGN $BC39, NOT $AED4, LOG $B9EA, SQR $BF71,
+  power $BF7B, EXP $BFED, COS $E264, SIN $E26B, TAN $E2B4, ATN $E30E, VAL of a string
+  $B7B5, INLIN $A560, ?EXTRA IGNORED $ACF4, TI to FAC $AF84 and the TI$ digits
+  $BE68 (485 probes now; the math functions are our own series, so they are compared
+  to within 1e-7 rather than bit for bit). To make room the assembler now packs routines around the pinned
+  addresses (tools/README.md). That covers every ROM call in MOSpeed's C64 runtime.
+- TinyBubbles (both disk images) now ends on the stock screen (100% and 99.98% of the
+  pixels; the rest is one border line caught on another frame). It loads over
+  the stack at $0120 and starts by overwriting the KERNAL LOAD's return address, so it
+  needs BASIC's main loop at stock's stack depth ($FB after a cold start) and a LOAD
+  that uses no more stack than stock's: the IEC byte routines now keep no registers on
+  the stack and mask interrupts first, as stock does. `tests/test_stack.py` (in
+  `make test`) holds both: the main loop's SP after a cold start, the SP the LOAD
+  statement calls LOAD with, and the worst-case stack use of the serial LOAD loop
+  with an interrupt, worked out from the assembled bytes.
+- INLIN ($A560) took 80 characters and dropped the rest; like stock it now takes 88
+  (BUF to $0258) and a longer line is ?STRING TOO LONG. INPUT# of an 88- and an
+  89-character disk line prints the same as stock (`case_disk_input_long_line`).
+- Still open: one BASIC loader chain does not run yet; demos that race the raster
+  differ in the frame captured, not in what they draw.
 - Oracle similarity scan (`make similarity ORACLE=<VICE data/C64>`): 0 unexplained runs
   for KERNAL, BASIC and character generator.

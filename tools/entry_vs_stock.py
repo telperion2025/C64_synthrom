@@ -22,7 +22,7 @@ import asm6502  # noqa: E402
 from cbm_float import CbmFloat  # noqa: E402
 
 RES = 0x6000        # per probe: A X Y P, then zero page, then 40 screen bytes
-SLOT = 0x150
+SLOT = 0x160
 BASE = 0x5000       # zero page as the ROM left it before the probes
 
 
@@ -35,6 +35,24 @@ def fbytes(x):
 # "A" "X" "Y" "C" "Z" "N", zero page ranges (lo, hi), "screen".
 FAC = "FAC"         # $61-$65 and the sign bit of $66 (its other bits are scratch)
 ARG = "ARG"
+NEAR = "FAC~"       # FAC's value to within 1e-7 (the math functions are our own
+                    # series: they need not round the last bits as stock does)
+
+
+class Near:
+    def __init__(self, v):
+        self.v = v
+
+    def __eq__(self, other):
+        return abs(self.v - other.v) <= 1e-7 * max(abs(self.v), abs(other.v), 1e-30)
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __str__(self):
+        return "FAC~%.9g" % self.v
+
+    __repr__ = __str__
 
 
 def num(x, at="n1"):
@@ -110,6 +128,48 @@ probe("TI copy+get", "    sei\n    lda #$56\n    ldx #$34\n    ldy #$12\n    jsr
 probe("TI$ write", "    sei\n    lda #<tis\n    sta $22\n    lda #>tis\n    sta $23\n", "n2", ["X", "Y"],
       'tis: .text "012345"\nn2: jsr $A9E7\n    jmp $FFDE\n')
 
+# the entries pinned for MOSpeed's runtime: arithmetic with ARG or memory,
+# the math functions (FAC = f(FAC)), VAL of a string, ?EXTRA IGNORED, TI
+for x in (0, 1, -1, 0.5, 3.75, -3.75, 255, 1e9, -1e-3, 123.456):
+    d = "n1: .byte %s\nn2: .byte %s\n" % (fbytes(x), fbytes(-2.5))
+    ld2 = "    lda #<n2\n    ldy #>n2\n"
+    probe("MEMMUL %g" % x, num(x) + ld2, 0xBA28, [FAC], d) if abs(x) < 1e30 else None
+    probe("MEMSUB %g" % x, num(x) + ld2, 0xB850, [FAC], d)
+    probe("FACSUB %g" % x, num(x) + ld2 + "    jsr $BA8C\n", 0xB853, [FAC], d)
+    probe("ARGADD %g" % x, num(x) + ld2 + "    jsr $BA8C\n", 0xB86A, [FAC], d)
+    probe("FACARG %g" % x, num(x) + "    lda #$C0\n    sta $70\n", 0xBC0C, [FAC, ARG], d)
+    probe("SGN %g" % x, num(x), 0xBC39, [FAC], d)
+    if abs(x) < 32768:
+        probe("NOT %g" % x, num(x), 0xAED4, [FAC], d)
+    if x > 0:
+        probe("LOG %g" % x, num(x), 0xB9EA, [NEAR], d)
+    if x >= 0:
+        probe("SQR %g" % x, num(x), 0xBF71, [NEAR], d)
+    if x < 80:
+        probe("EXP %g" % x, num(x), 0xBFED, [NEAR], d)
+    for ent, nm in ((0xE264, "COS"), (0xE26B, "SIN"), (0xE2B4, "TAN"), (0xE30E, "ATN")):
+        if abs(x) < 1000 or nm == "ATN":        # (no digits left after reduction)
+            probe("%s %g" % (nm, x), num(x), ent, [NEAR], d)
+for b, e in ((2, 10), (2, 0.5), (10, -2), (3.75, 3), (0, 2), (5, 0), (-2, 3)):
+    probe("POW %g^%g" % (b, e), num(e, "n2") + "    lda #<n1\n    ldy #>n1\n    jsr $BA8C\n",
+          0xBF7B, [NEAR], "n1: .byte %s\nn2: .byte %s\n" % (fbytes(b), fbytes(e)))
+for t in ("123", "-4.5E3", " 12 ", "1E", "ABC", "3.25X"):
+    probe("VALS %s" % t, "    lda #<msg\n    sta $22\n    lda #>msg\n    sta $23\n    lda #%d\n" % len(t),
+          0xB7B5, [FAC], 'msg: .text "%s"\n' % t)
+probe("ERREI", "    jsr $E544\n", 0xACF4, ["screen"])
+# INLIN from the keyboard: the keys are in the keyboard buffer
+for keys in ("HI", "A,B 7", "123456789"):
+    setup = "    jsr $E544\n    lda #$FF\n" + "".join("    sta $%04X\n" % (0x200 + j) for j in range(16))
+    for j, ch in enumerate(keys + "\r"):
+        setup += "    lda #$%02X\n    sta $%04X\n" % (ord(ch), 0x277 + j)
+    setup += "    lda #%d\n    sta $C6\n" % (len(keys) + 1)
+    probe("INLIN %r" % keys, setup, 0xA560, ["X", "Y", "inbuf", "screen", (0xD3, 0xD3), (0xD6, 0xD6)])
+probe("GETTI", "    sei\n    lda #$56\n    ldx #$34\n    ldy #$12\n    jsr $FFDB\n    jsr $AF84\n"
+      "    ldy #0\n    sty $5E\n    dey\n    sty $71\n    ldy #6\n    sty $5D\n    ldy #$24\n",
+      0xBE68, [(0xFF, 0xFF), "p1"])
+probe("TI2FAC", "    sei\n    lda #$56\n    ldx #$34\n    ldy #$12\n    jsr $FFDB\n    lda #$9A\n    sta $70\n",
+      0xAF84, ["A", "X", "Y", (0x62, 0x65)])
+
 
 def build(probes):
     src = [".zp on", ".org $2000",
@@ -153,6 +213,11 @@ def build(probes):
         src.append("    sta $%04X,x" % (RES + i * SLOT + 0x13C))
         src.append("    dex")
         src.append("    bpl %sm3" % p)
+        src.append("    ldx #15")
+        src.append(p + "ib: lda $0200,x")
+        src.append("    sta $%04X,x" % (RES + i * SLOT + 0x144))
+        src.append("    dex")
+        src.append("    bpl %sib" % p)
         for ln in d.splitlines():
             data.append(ln.replace("n1:", p + "n1:").replace("n2:", p + "n2:").replace("tis", p + "tis")
                         .replace("msg", p + "msg"))
@@ -229,11 +294,18 @@ def pick(r, what):
         return "scr=" + r[0x104:0x12C].hex()
     if what == "ARGZ":
         return "ARG=" + zp[0x69:0x6F].hex()
+    if what == NEAR:
+        b = bytes([zp[0x61], (zp[0x62] & 0x7F) | (zp[0x66] & 0x80)]) + zp[0x63:0x66]
+        return Near(CbmFloat.from_bytes(b).to_float())
     if what in ("FAC", "ARG"):
         at = 0x61 if what == "FAC" else 0x69
         return "%s=%s/%d" % (what, zp[at:at + 5].hex(), zp[at + 5] >> 7)
     if what == "buf":
         return "buf=" + r[0x12C:0x13C].split(b"\0")[0].decode("latin1")
+    if what == "p1":                    # (TI$ digits end at $0105)
+        return "p1=" + r[0x12C:0x132].hex()       # $0100-$0105
+    if what == "inbuf":
+        return "inbuf=" + r[0x144:0x154].split(b"\0")[0].hex()
     if what == "m340":
         return "m340=" + r[0x13C:0x144].hex()
     lo, hi = what
@@ -257,9 +329,9 @@ def check(stock, names=(), show=False, out=print):
             wo += [pick(o[p[0]], w) for w in KEEP]
         if ws != wo or show:
             bad += ws != wo
-            out("%s %-24s stock %s" % ("ok  " if ws == wo else "DIFF", p[0], " ".join(ws)))
+            out("%s %-24s stock %s" % ("ok  " if ws == wo else "DIFF", p[0], " ".join(map(str, ws))))
             if ws != wo:
-                out("     %-24s ours  %s" % ("", " ".join(wo)))
+                out("     %-24s ours  %s" % ("", " ".join(map(str, wo))))
     out("%d/%d probes agree" % (len(probes) - bad, len(probes)))
     return bad
 

@@ -539,6 +539,35 @@ def case_disk_basic_save_load(v):
     assert out[1].strip() == "DISK" and out[2].strip() == "42", "\n".join(out)
 
 
+LONG_LINE_PROG = [
+    '10 A$="' + "A" * 40 + '"',
+    '20 OPEN2,8,2,"LONG,S,W"',
+    '21 PRINT#2,A$;A$;"12345678"',
+    '22 PRINT#2,A$;A$;"123456789":CLOSE2',
+    '30 OPEN2,8,2,"LONG,S,R":INPUT#2,B$:PRINT LEN(B$)',
+    '35 INPUT#2,B$:PRINT LEN(B$)',
+    '40 CLOSE2',
+]
+
+
+def _long_line_run(v):
+    v.type_keys("\r".join(LONG_LINE_PROG) + "\r", run_s=2.0)
+    out = [ln.rstrip() for ln in _basic(v, "RUN", timeout_s=240)]
+    return out[:out.index("READY.") + 1]
+
+
+def case_disk_input_long_line(v):
+    """INPUT# takes a line of up to 88 characters (INLIN, $A560, fills BUF to
+    $0258); the 89th is ?STRING TOO LONG. Same screen as the stock ROMs."""
+    out = _long_line_run(v)
+    assert out[1].strip() == "88" and "STRING TOO LONG" in " ".join(out[2:4]), "\n".join(out)
+    if ORACLE:
+        with Vice(extra_args=drive_args(), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
+                  basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
+            want = _long_line_run(s)
+        assert out == want, "ours:\n%s\nstock:\n%s" % ("\n".join(out), "\n".join(want))
+
+
 def case_disk_device_not_present(v):
     """No drive on the bus: LOAD fails with error 5 instead of hanging."""
     res = run_stub(v, load_stub("TESTFILE"), timeout_s=20)
@@ -1809,6 +1838,7 @@ DISK_CASES = [
     (case_disk_command_channel, drive_args),
     (case_disk_directory, drive_args),
     (case_disk_basic_save_load, drive_args),
+    (case_disk_input_long_line, drive_args),
     (case_disk_wild_game, lambda: drive_args(disk=False)),
     (case_disk_device_not_present, lambda: []),
 ]
