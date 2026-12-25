@@ -1609,6 +1609,87 @@ def case_fp_package(v):
             _fp_check(s, FP_STOCK_EP, "stock")
 
 
+def _cart_start(v, body):
+    """Dirty zero page and pages 2-7, run a cartridge's start-up calls with
+    interrupts off, and return zero page and pages 2-7 as they left them."""
+    start_stub(v, """
+    sei
+    ldx #$FF
+    txs
+    ldx #2
+cs_zp:
+    lda #$5A
+    sta $0000,x
+    inx
+    bne cs_zp
+cs_pages:
+    lda #$5A
+    sta $0200,x
+    sta $0300,x
+    sta $0400,x
+    sta $0500,x
+    sta $0600,x
+    sta $0700,x
+    sta $D800,x
+    inx
+    bne cs_pages
+""" + body)
+    wait_stub(v)
+    return v.mem(0x0000, 0x07FF)
+
+
+def _check_cart_start(m):
+    word = lambda a: m[a] | m[a + 1] << 8
+    assert word(0x0314) == 0xEA31, "IRQ vector $%04X" % word(0x0314)
+    assert m[0x0282] == 0x08 and word(0x0283) == 0xA000 and m[0x0288] == 0x04, m[0x0281:0x0289].hex()
+    assert m[0x02A6] == 1, "PAL machine not seen ($02A6 = %d)" % m[0x02A6]
+    assert m[0x0400:0x07E8] == b" " * 1000, "screen not cleared"
+    assert m[0x0286] == 0x0E and m[0x0289] == 10, "text colour, keyboard buffer size"
+    assert m[0x00CC] != 0, "the cursor would flash over the cartridge's screen"
+    assert word(0x00D1) == 0x0400 and word(0x00F3) == 0xD800 and m[0xD3] == m[0xD6] == 0, "cursor not home"
+    assert all(0xA0 <= hi < 0xC0 or hi >= 0xE0 for hi in m[0x0301:0x030C:2]), m[0x0300:0x030C].hex()
+    assert m[0x0310] == 0x4C, "USR jump"
+    assert word(0x2B) == 0x0801 and word(0x37) == word(0x33) == 0xA000, "BASIC memory bounds"
+    assert m[0x73:0x75] == bytes([0xE6, 0x7A]), "CHRGET not in zero page"
+
+
+def case_cart_start_entries(v):
+    """An autostart cartridge sets the machine up itself, and many call the
+    ROM's start-up routines at their published internal addresses, not the
+    jump table: first the calls Impossible Mission's cartridge release makes
+    (entering RAMTAS and CINT part way), then the usual whole-routine
+    sequence, which ends in a working BASIC."""
+    m = _cart_start(v, """
+    jsr $FDA3
+    lda #0
+    sta $0281
+    ldx #$00
+    ldy #$A0
+    jsr $FD8C
+    jsr $FD15
+    jsr $E51B
+    jsr $FF5E
+    jsr $E453
+    jsr $E3BF
+""")
+    _check_cart_start(m)
+    m = _cart_start(v, """
+    jsr $FDA3
+    jsr $FD50
+    jsr $FD15
+    jsr $FF5B
+    jsr $E453
+    jsr $E3BF
+""")
+    _check_cart_start(m)
+    start_stub(v, "    jsr $E518\n    jsr $E422\n    lda #$AA\n    sta $C100\n    jmp ($A002)")
+    v.resume(1.5)
+    v.type_keys("PRINT 6*7\r")
+    scr = v.screen()
+    assert any("BASIC V2" in ln for ln in scr), "no banner\n" + "\n".join(scr)
+    assert " 42" in scr, "BASIC does not answer\n" + "\n".join(scr)
+
+
 def case_restore_cartridge(v):
     """With an autostart cartridge signature (CBM80 at $8004) RESTORE goes
     through the cartridge's NMI vector $8002."""
@@ -1818,6 +1899,7 @@ CASES = [
     case_brk_warm_start,
     case_restore_cartridge,
     case_reset_cartridge,
+    case_cart_start_entries,
     case_basic_break_in,
     case_basic_poke_peek,
     case_basic_sys_registers,
