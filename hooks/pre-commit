@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Reject staged files whose hash matches a known Commodore ROM dump.
+# Hashes are public identifiers of dumps, not ROM content. Stock C64 ROM
+# hashes are public (VICE/TOSEC); extend hooks/known_rom_hashes.txt locally
+# with your privately-held oracle dump hashes. Activate with: make setup
+set -e
+ROOT=$(git rev-parse --show-toplevel)
+LIST="$ROOT/hooks/known_rom_hashes.txt"
+[ -f "$LIST" ] || exit 0
+md5_stdin() {
+    if command -v md5sum >/dev/null 2>&1; then
+        md5sum | cut -d' ' -f1
+    else
+        md5 -q
+    fi
+}
+git diff --cached --name-only --diff-filter=ACM -z | while IFS= read -r -d '' f; do
+    [ -f "$f" ] || continue
+    h=$(git show ":$f" | md5_stdin)
+    if grep -qi "$h" "$LIST"; then
+        echo "pre-commit: rejecting $f: staged content matches a known Commodore ROM dump hash" >&2
+        exit 1
+    fi
+done
+exit 0
