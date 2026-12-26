@@ -763,8 +763,7 @@ load_stop:
     jmp t_break             ; A = 0, C set
 load_close:
     jsr iec_untlk
-    lda #$E0
-    jmp fa_close
+    jmp ser_close           ; channel 0 (SA is $60)
 
 ; LOAD and SAVE: STATUS cleared; Z set for the tape; a serial device with a
 ; name returns Z clear; anything else leaves with the error
@@ -843,8 +842,6 @@ save_byte:
     bne save_byte           ; (always)
 save_end:
     jsr iec_unlsn
-    lda #$E1                ; CLOSE channel 1
-    jsr fa_close
-    clc
+    jmp ser_close           ; channel 1 (SA is $61); C clear
 save_ret:
     rts

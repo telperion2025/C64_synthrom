@@ -1277,12 +1277,8 @@ kc_out:
 kc_nopi:
     rts
 kc_done:
-    lda #0
-    sta CRSW
-    lda #$0D
-    jsr chrout_screen       ; the cursor to the row after the line
-    lda #$0D
-    rts
+    lda #$0D                ; the cursor to the row after the line; ends CRSW
+    jmp scr_chrout          ; and keeps A
 kc_run:
     ldx #9
     stx NDX
