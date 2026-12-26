@@ -275,6 +275,9 @@ clr_vars:
 .pin $A57C, crunch_def
 .pin $A71A, qplop_def
 .pin $A7E4, gone_def
+.pin $A7B1, ns_go
+.pin $A7E7, gone_go
+.pin $A7ED, exec_stmt
 .pin $AE86, eval_def
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement

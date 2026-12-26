@@ -21,7 +21,7 @@ do_udtim:
     inc $A1
     bne udt_stop
     inc $A0
-udt_stop:
+udt_stop:                   ; ($F6BC)
     lda $DC01               ; (SCNKEY left column 7 selected)
     sta $91
     lda $A2                 ; 24 hours is $4F1A00 jiffies: the clock

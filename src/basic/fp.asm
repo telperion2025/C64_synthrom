@@ -672,14 +672,15 @@ fc_big:
 fp_from_ay:
     sta $62
     sty $63
-    sta FACSGN
+    ldx #$90
+fp_int16:                   ; the same from $62/$63, exponent in X ($BC49)
+    stx FACEXP
     lda #0
     sta $64
     sta $65
     sta FACOV
-    lda #$90
-    sta FACEXP
-    lda FACSGN
+    lda $62
+    sta FACSGN
     bpl ffa_pos
     sec
     lda #0

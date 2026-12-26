@@ -495,17 +495,19 @@ getadr:
     jsr frmnum
 facadr:
     lda FACSGN
-    bmi fi_illq
+    bmi fa_illq
     lda FACEXP
     cmp #$91
-    bcs fi_illq
-    jsr fp_qint
-    lda $64
+    bcs fa_illq
+    jsr fp_qint             ; ($B801: without the checks)
+    lda $64                 ; ($B804)
     sta LINNUM+1
     clc                     ; (C clear and the flags from Y, as stock)
     ldy $65
     sty LINNUM
     rts
+fa_illq:
+    jmp illq_err
 
 ; byte 0-255 -> X (and A)
 com_byte:                   ; ",byte" -> X

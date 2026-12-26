@@ -13,6 +13,7 @@ only the named input is written. Imported labels are never zero page.
 """
 
 import os
+import random
 import re
 import sys
 
@@ -370,6 +371,43 @@ def _cover(sizes, need):
     return best[min(ok)] if ok else None
 
 
+def _repack(rooms, groups):
+    """Pack all the groups anew into rooms of the given sizes, for an image
+    so full that filling the rooms in order leaves something over: the big
+    groups go where they fit best, then each room is filled as exactly as
+    it can be. Tries fixed pseudo-random orders until one works; returns
+    the groups of each room, or None."""
+    if sum(rooms) < sum(g["size"] for g in groups):
+        return None
+    for seed in range(400):
+        rng = random.Random(seed)
+        gap = list(rooms)
+        out = [[] for _ in rooms]
+        rest = sorted(groups, key=lambda g: (-g["size"], g["id"]))
+        big = rng.choice((25, 40, 60, 90))
+        ok = True
+        while rest and rest[0]["size"] > big:
+            g = rest.pop(0)
+            fit = sorted((gap[i], i) for i in range(len(gap)) if gap[i] >= g["size"])
+            if not fit:
+                ok = False
+                break
+            i = fit[0 if rng.random() < .7 else rng.randrange(len(fit))][1]
+            out[i].append(g)
+            gap[i] -= g["size"]
+        if not ok:
+            continue
+        for i in sorted(range(len(gap)), key=lambda i: gap[i] * rng.uniform(.5, 1)):
+            rng.shuffle(rest)
+            for j in reversed(_fill([g["size"] for g in rest], gap[i])):
+                g = rest.pop(j)
+                out[i].append(g)
+                gap[i] -= g["size"]
+        if not rest:
+            return out
+    return None
+
+
 def _layout(seq, info, lenient):
     """Lay the image out. Each .org starts a region that runs up to the next
     .org above it (or the end of the 8K image). The routine (or table) right
@@ -533,6 +571,14 @@ def _layout(seq, info, lenient):
         b["groups"].append(g)
         pool += out_
     left += pool
+    if left:
+        packed = _repack([(b["end"] - b["start"]) for b in allbins],
+                         [g for b in allbins for g in b["groups"]] + left)
+        if packed:
+            for b, gs in zip(allbins, packed):
+                b["groups"], left = gs, []
+                for g in gs:
+                    g["moved"] = True
     if left and not lenient:
         raise SyntaxError("out of room: %d bytes of code left over, %d bytes free "
                           "in pieces too small (largest block %d bytes)"

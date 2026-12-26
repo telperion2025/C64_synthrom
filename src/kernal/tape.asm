@@ -534,10 +534,9 @@ trb2_ret:
 ; --- messages (only when MSGFLG bit 7 is set: direct mode) ---------------
 t_msgs:                     ; bit 7 marks each one's last character
     .byte $0D
-    .text "PRESS PLAY ON TAP"
-    .byte $C5
-    .byte $0D
-    .text "PRESS RECORD & PLAY ON TAP"
+    .text "PRESS"
+    .byte $A0
+    .text "RECORD & PLAY ON TAP"
     .byte $C5
     .byte $0D
     .text "O"
@@ -624,6 +623,12 @@ t_button:
     lda $01
     and #$10
     beq tbt_ok
+    txa
+    pha
+    ldx #0                  ; "PRESS "
+    jsr t_msg
+    pla
+    tax
     jsr t_msg
 tbt_wait:
     jsr $FFE1               ; STOP (vectored): Z set when pressed
@@ -773,11 +778,6 @@ tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
 ; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape
 ; header follows when SA bit 1 is set
-; header A: build it, start the motor and write it (C set: stopped)
-t_hdr_go:
-    jsr t_mkhdr
-    jsr t_begin
-    jmp t_whdr
 
 t_mkhdr:                    ; A = type
     sta TAPE_BUF
@@ -802,6 +802,10 @@ tmh_put:
     bne tmh_loop
     rts
 
+; header A: build it, start the motor and write it (C set: stopped)
+t_hdr_go:
+    jsr t_mkhdr
+    jsr t_begin
 t_whdr:                     ; the tape buffer as a block after a header leader
     lda #$6A
     .byte $2C               ; BIT abs: skip the next two bytes

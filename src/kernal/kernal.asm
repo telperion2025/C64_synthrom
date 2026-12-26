@@ -772,11 +772,11 @@ ch_del_end:
 ch_lower:
     lda $D018
     ora #$02
-    sta $D018
-    rts
+    bne ch_set              ; (always)
 ch_upper:
     lda $D018
     and #$FD
+ch_set:
     sta $D018
     rts
 ch_lock:
@@ -1340,6 +1340,13 @@ nmi_exit:
 .pin $FCE2, reset
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
+.pin $FD30, vec_defaults
+.pin $E9FF, blank_row       ; clear screen row X
+.pin $F6BC, udt_stop
+.pin $E130, B_sys_go        ; SYS with the address in LINNUM
+.org $E59A                  ; the screen registers, then the cursor home
+    jsr vic_regs
+    jmp scr_home0
 .pin $FCCA, tape_motor_off
 .pin $FE47, nmi_handler
 .pin $E9F0, slp_x           ; PNT = the start of screen row X

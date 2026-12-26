@@ -64,12 +64,12 @@ T_AVG    = $02AD        ; leader: running average of the pulse length
 T_TMP    = $02AF        ; scratch
 
 ; offsets of the tape prompts in t_msgs (tape.asm)
-m_play = 0
-m_rec = 19
-m_ok = 47
-m_search = 50
-m_for = 61
-m_found = 65
-m_load = 72
-m_verify = 80
-m_save = 90
+m_play = 16
+m_rec = 7
+m_ok = 28
+m_search = 31
+m_for = 42
+m_found = 46
+m_load = 53
+m_verify = 61
+m_save = 71

@@ -42,6 +42,13 @@ fd_zero:
 .pin $BC58, fn_abs          ; FAC = ABS(FAC)
 .pin $AD8A, frmnum          ; a numeric expression
 .pin $AEFD, chkcom          ; the comma, or ?SYNTAX ERROR
+.pin $B79E, getbyt          ; a byte -> X
+.pin $B7A1, conint          ; FAC -> X, a byte
+.org $B7EB                  ; an address -> LINNUM, a comma, a byte -> X
+    jsr getadr
+    jmp com_byte
+.pin $B827, poke_x          ; X into (LINNUM)
+.pin $BC49, fp_int16        ; FAC = the signed integer in $62/$63, exponent X
 .pin $B7F1, com_byte        ; a comma, then a byte -> X
 .pin $BC0F, fp_facarg       ; ARG = FAC, not rounded
 .pin $BBD0, fac_forpnt      ; (FORPNT) = FAC

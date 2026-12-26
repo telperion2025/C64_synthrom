@@ -4,6 +4,7 @@
 ; SYS address: A, X, Y and P come from $030C-$030F and go back there
 do_sys:
     jsr getadr
+sys_go:
     lda #>sys_back+$FFFF    ; the routine's RTS lands on sys_back
     pha
     lda #<sys_back+$FFFF
@@ -36,6 +37,7 @@ do_poke:
     sta LINNUM+1
     pla
     sta LINNUM
+poke_x:                     ; ($B827)
     txa
     ldy #0
     sta (LINNUM),y

@@ -7,7 +7,7 @@ newstt:
     jsr STOP
     bne ns_go
     jmp do_break
-ns_go:
+ns_go:                      ; ($A7B1)
     lda #TEMPST             ; no temporary strings outlive a statement
     sta TEMPPT
     ldy #0
@@ -40,6 +40,7 @@ ns_ready:
 ; IGONE default: fetch the statement and run it
 gone_def:
     jsr CHRGET
+gone_go:                    ; ($A7E7: A = the character, flags as from CHRGET)
     jsr exec_stmt
     jmp newstt
 
