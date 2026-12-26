@@ -98,7 +98,9 @@ tx_eoi_end:
     bpl tx_eoi_end
 tx_noeoi:
     jsr clk_lo
-    lda #8
+    lda #6                  ; the first CLK low phase as long as the others: a
+    jsr delay               ; drive that also times the EOI looks at CLK only
+    lda #8                  ; every 60 us, and would miss a short one
     sta IECCNT
 tx_bit:
     lda IEC_PORT
