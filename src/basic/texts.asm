@@ -147,18 +147,6 @@ kwtab:
     .byte $C7
     .text "O"
     .byte 0
-banner:
-    .byte $93
-    .text "**** SYNTH C64 BASIC V2 ****"
-    .byte $0D,0
-ready_txt:
-    .byte $0D
-    .text "READY."
-    .byte $0D,0
-brk_txt:
-    .byte $0D
-    .text "BREAK"
-    .byte 0
 in_q:
     .text "? "
     .byte 0
@@ -244,4 +232,18 @@ err_word:
     .byte 0
 err_in:
     .text " IN "
+    .byte 0
+.include "tables.asm"
+; (last, so that READY. is in page $A3: programs find $A3 in $23)
+banner:
+    .byte $93
+    .text "**** SYNTH C64 BASIC V2 ****"
+    .byte $0D,0
+ready_txt:
+    .byte $0D
+    .text "READY."
+    .byte $0D,0
+brk_txt:
+    .byte $0D
+    .text "BREAK"
     .byte 0

@@ -156,6 +156,10 @@ rom_head:
     .word $E37B             ; warm start
     .text "CBMBASIC"
 
+; the keywords and messages: the long stretch no published entry point is in
+.org $A00C
+.include "texts.asm"
+
 ; --- cold start (its steps are at $E394, kernal.asm) -------------------------
 ; The three parts of a cold start return, because cartridges call them (at
 ; $E453, $E3BF and $E422, pinned in kernal.asm).
@@ -275,7 +279,8 @@ tt_m1:
 ; stay; output back to the screen
 warm:
     jsr chan_off
-    jmp err_ready
+    ldx #$80                ; (through the error vector: programs take the
+    jmp basic_error         ; warm start over there)
 
 ; output and input back to the screen and keyboard; A = 0
 chan_off:
@@ -959,9 +964,6 @@ print_ax:
     jmp strout
 .include "entries_a.asm"
 
-; the texts and tables go where no pinned entry point falls
-.include "texts.asm"
-.include "tables.asm"
 
 .include "fp_fin.asm"
 .include "fp_fout.asm"

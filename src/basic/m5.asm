@@ -25,24 +25,6 @@ sys_back:
     sta $030F
     rts
 
-; POKE address, value
-do_poke:
-    jsr getadr
-    lda LINNUM
-    pha
-    lda LINNUM+1
-    pha
-    jsr com_byte
-    pla
-    sta LINNUM+1
-    pla
-    sta LINNUM
-poke_x:                     ; ($B827)
-    txa
-    ldy #0
-    sta (LINNUM),y
-    rts
-
 ; WAIT address, mask [, xor]: until ((PEEK(address) EOR xor) AND mask) <> 0
 do_wait:
     jsr getadr

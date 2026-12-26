@@ -42,13 +42,51 @@ fd_zero:
     jmp basic_error
 .pin $BC58, fn_abs          ; FAC = ABS(FAC)
 .pin $AD8A, frmnum          ; a numeric expression
-.pin $AEFD, chkcom          ; the comma, or ?SYNTAX ERROR
+.pin $AEF7, chkcls          ; the ), or ?SYNTAX ERROR
+.pin $AEFA, chkopn          ; the (
+.pin $AEFD, chkcom          ; the comma
 .pin $B79E, getbyt          ; a byte -> X
 .pin $B7A1, conint          ; FAC -> X, a byte
 .org $B7EB                  ; an address -> LINNUM, a comma, a byte -> X
     jsr getadr
     jmp com_byte
-.pin $B827, poke_x          ; X into (LINNUM)
+; ($B7F4) address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)
+.org $B7F4
+getadr:
+    jsr frmnum
+facadr:
+    lda FACSGN
+    bmi fa_illq
+    lda FACEXP
+    cmp #$91
+    bcs fa_illq
+    jsr fp_qint             ; ($B801: without the checks)
+    lda $64                 ; ($B804)
+    sta LINNUM+1
+    clc                     ; (C clear and the flags from Y, as stock)
+    ldy $65
+    sty LINNUM
+    rts
+fa_illq:
+    jmp illq_err
+.org $B815                  ; (its end is $B827, X into (LINNUM), and $B828, A)
+; POKE address, value
+do_poke:
+    jsr getadr
+    lda LINNUM
+    pha
+    lda LINNUM+1
+    pha
+    jsr com_byte
+    pla
+    sta LINNUM+1
+    pla
+    sta LINNUM
+poke_x:                     ; ($B827)
+    txa
+    ldy #0
+    sta (LINNUM),y
+    rts
 .pin $BC49, fp_int16        ; FAC = the signed integer in $62/$63, exponent X
 .pin $B7F1, com_byte        ; a comma, then a byte -> X
 .pin $BC0F, fp_facarg       ; ARG = FAC, not rounded

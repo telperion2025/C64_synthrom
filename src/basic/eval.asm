@@ -503,25 +503,6 @@ facint16:
 fi_illq:
     jmp illq_err
 
-; address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)
-getadr:
-    jsr frmnum
-facadr:
-    lda FACSGN
-    bmi fa_illq
-    lda FACEXP
-    cmp #$91
-    bcs fa_illq
-    jsr fp_qint             ; ($B801: without the checks)
-    lda $64                 ; ($B804)
-    sta LINNUM+1
-    clc                     ; (C clear and the flags from Y, as stock)
-    ldy $65
-    sty LINNUM
-    rts
-fa_illq:
-    jmp illq_err
-
 ; byte 0-255 -> X (and A)
 com_byte:                   ; ",byte" -> X
     jsr chkcom
