@@ -16,7 +16,6 @@
 .import "../kernal/kernal.asm" K_ *
 
 ; --- zero page (the documented BASIC locations) ---------------------------
-EVOP   = $02        ; evaluator: operator being pushed
 ADRAY1 = $03        ; vector: FAC to integer in A (high) / Y (low)
 ADRAY2 = $05        ; vector: integer in A / Y to FAC
 SCR1   = $07        ; scratch: evaluator operator, crunch output index
@@ -93,6 +92,8 @@ FPRES  = $26
 FPCNT  = $67
 FPTMP  = $71
 FPCUT  = $72
+EVOP   = $5D        ; evaluator: operator being pushed (never $02: it is the
+                    ; one byte stock leaves alone, and interrupts use it)
 FODEXP = $5D        ; decimal exponent while a number is converted
 FOIDX  = $5E        ; FIN: digits after the point; FOUT: output index
 FOFLAG = $5F        ; FIN: bit 7 point seen, bit 6 minus sign
@@ -217,14 +218,12 @@ clr_ptrs:
 .pin $A474, ready
 .pin $A81D, do_restore      ; RESTORE
 .pin $A871, do_run          ; RUN (flags as from CHRGET)
+.pin $A8BC, goto_line        ; GOTO the line in LINNUM
 .pin $A483, main_def        ; the defaults of the vectors $0302-$030A
 .pin $A57C, crunch_def
 .pin $A71A, qplop_def
-.pin $A7E4, gone_def
 .pin $A7B1, ns_go
-.pin $A7E7, gone_go
 .pin $A7ED, exec_stmt
-.pin $AE86, eval_def
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement
 
@@ -414,9 +413,10 @@ cr_copy:
     inc TXTPTR+1
     bne cr_next
 cr_end:
+    ldx #4                  ; (what stock leaves in $0F: a program sets
+    stx CNT                 ; $D011 from it)
     ldx SCR1
     sta BUF,x
-    sta BUF+1,x
     sta BUF+2,x
 txt_buf:                    ; TXTPTR = BUF - 1
     lda #<BUFM1

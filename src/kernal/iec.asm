@@ -1,3 +1,4 @@
+.above $E500              ; see tools/README.md
 .timing                 ; cycle-counted: asm6502 warns if a routine here moves across a page
 ; Clean-room IEC serial bus (M3), rewritten against the documented bus
 ; protocol (bug 4). Lines on CIA 2 port A, $DD00:
@@ -144,7 +145,8 @@ iec_acptr:
     sei                     ; X and Y are not touched)
     lda #0
     sta IECEOI
-rx_wait_talker:
+    jsr clk_hi              ; (a program that holds CLK itself would wait for
+rx_wait_talker:             ; ever; so it gets a read timeout)
     jsr lines_in
     bpl rx_wait_talker      ; talker releases CLK: ready to send
 rx_ready:

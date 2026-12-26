@@ -1,3 +1,4 @@
+.above $E500              ; see tools/README.md
 ; Clean-room C64 KERNAL skeleton (M1). Written from documented behaviour only.
 
 PNTR   = $D3
@@ -93,20 +94,21 @@ cart_sig:                   ; "CBM80" as cartridges carry it: the letters
 
 ; CIA 1 timer A for 60 interrupts a second: $4025 cycles on PAL, $4295 on
 ; NTSC ($02A6)
-jiffy_timer:
-    ldx $02A6
-    beq jt_set              ; (any value but 0 is PAL: cartridges call IOINIT
-    ldx #1                  ; before anything has set it)
-jt_set:
-    lda jt_lo,x
-    sta $DC04
-    lda jt_hi,x
+jiffy_timer:                ; (X and Y kept)
+    lda $02A6
+    beq jt_ntsc             ; (any value but 0 is PAL: cartridges call IOINIT
+    lda #$40                ; before anything has set it)
     sta $DC05
-    rts
-; programs enter IOINIT's end at these two published addresses
+    lda #$25
+    bne jt_go               ; (always)
+; programs enter at these two published addresses
 jt_ntsc:                    ; ($FDEC) the 60 Hz timer value for an NTSC clock,
-    ldx #0
-    jsr jt_set
+    lda #$42
+    sta $DC05
+    lda #$95
+jt_go:
+    sta $DC04
+    jmp timer_on
 timer_on:                   ; ($FF6E) and the timer A interrupt on
     lda #$81
     sta $DC0D
@@ -117,11 +119,6 @@ timer_on:                   ; ($FF6E) and the timer A interrupt on
     jmp clk_lo              ; (the serial bus: the computer holds CLK)
 .pin $FDEC, jt_ntsc
 .pin $FF6E, timer_on
-jt_lo:
-    .byte $95,$25
-jt_hi:
-    .byte $42,$40
-
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
 
@@ -838,9 +835,12 @@ scr_page:
     rts
 
 ; scroll the screen and colour RAM up one line; blank the bottom line
-scroll_up:
-    ldx #0
+.pin $E8EA, scroll_up       ; (scroll up a line)
+.org $E8F6                  ; (in place: programs that run a copy of the KERNAL
+scroll_up:                  ; in RAM set the first row that moves in $E8F7)
+    ldx #$FF
 su_row:
+    inx
     jsr slp_x
     lda linelo+1,x
     sta SCRTMP
@@ -871,9 +871,9 @@ su_col:
     ora #$80
 su_link:
     sta LDTB1,x
-    inx
-    cpx #24
+    cpx #23
     bne su_row
+    inx
     lda LDTB1+24            ; the new bottom row starts a line
     ora #$80
     sta LDTB1+24
@@ -953,7 +953,8 @@ do_scinit:
 ; PAL or NTSC: the raster compare is line 311 (vic_init), which only a PAL
 ; VIC-II has: its flag in $D019 is up if that line has gone by since the
 ; registers were set (over a frame ago). $02A6 = 1 PAL, 0 NTSC; the jiffy
-; timer is set for 60 Hz on that clock. Waiting for a raster line whose low
+; timer is set for 60 Hz on that clock and started (programs that masked its
+; interrupt count on CINT for that). Waiting for a raster line whose low
 ; byte is 0 (256 or 0) makes this end where stock does: some programs start
 ; their raster interrupts right after it.
 pal_detect:
@@ -1045,14 +1046,13 @@ do_ioinit:
     stx $DD00
     ldx #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
     stx $DD02
-    jsr jiffy_timer
     ldx #0
     stx $D418               ; SID volume off
     stx $DD03
     stx $DC03               ; port B (keyboard rows) all inputs
     dex                     ; ($FF stays in X: programs use it)
     stx $DC02               ; port A (keyboard columns) all outputs
-    jmp timer_on
+    jmp jiffy_timer
 
 ; RAMTAS: clear zero page, pages 2 and 3; set the tape buffer pointer,
 ; MEMBOT ($0800) and MEMTOP ($A000) and the screen page

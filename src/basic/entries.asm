@@ -48,6 +48,21 @@ fd_zero:
 .pin $AEFD, chkcom          ; the comma
 .pin $B79E, getbyt          ; a byte -> X
 .pin $B7A1, conint          ; FAC -> X, a byte
+; Programs that add to CHRGET find out who called it from the return address:
+; the statement loop ($A7E6) or the evaluator ($AE8C). So the first CHRGET of
+; both stays in place.
+.org $A7E4                  ; IGONE default: fetch the statement and run it
+gone_def:
+    jsr CHRGET
+gone_go:                    ; ($A7E7: A = the character, flags as from CHRGET)
+    jsr exec_stmt
+    jmp newstt
+.org $AE86                  ; IEVAL default: TXTPTR before the term
+eval_def:
+    ldx #0
+    stx VALTYP
+    jsr CHRGET
+    jmp et_have
 .org $B7EB                  ; an address -> LINNUM, a comma, a byte -> X
     jmp adr_byte
 ; ($B7F4) address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)

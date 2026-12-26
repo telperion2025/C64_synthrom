@@ -76,7 +76,10 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   order and how many page crossings they pay (a taken branch to another page
   costs a cycle, so does an indexed read past a page in a table). `.timing`
   marks a file of cycle-counted code (the IEC, tape and RS-232 drivers): a
-  moved routine from it with a page crossing is a WARNING. `ASM_LAYOUT=1`
+  moved routine from it with a page crossing is a WARNING. `.above $ADDR`
+  keeps a file's routines above an address as far as they fit (the KERNAL's
+  above $E500: programs that run a copy of the KERNAL in RAM copy it from
+  there, and leave out BASIC's part of the image below). `ASM_LAYOUT=1`
   lists every moved routine and the bytes left free.
 - `entry_vs_stock.py` — the BASIC ROM entry points compiled BASIC (MOSpeed)
   calls directly, probed on our ROM and on the stock ROM in VICE (local black

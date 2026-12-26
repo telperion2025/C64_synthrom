@@ -37,13 +37,6 @@ ns_end:                     ; the program ran out: as END
 ns_ready:
     jmp ready
 
-; IGONE default: fetch the statement and run it
-gone_def:
-    jsr CHRGET
-gone_go:                    ; ($A7E7: A = the character, flags as from CHRGET)
-    jsr exec_stmt
-    jmp newstt
-
 ; A = the statement's first character (flags from CHRGET)
 exec_stmt:
     beq es_done             ; empty statement

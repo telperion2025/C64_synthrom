@@ -1,3 +1,4 @@
+.above $E500              ; see tools/README.md
 ; Clean-room jiffy clock (M5): TI is a 24-bit little-endian jiffy count at
 ; $A2 (low) / $A1 / $A0 (high), rolling over at 5,184,000 ($4F1A00, 24 h).
 ; UDTIM also samples the STOP key column into $91 on every tick.

@@ -86,6 +86,9 @@ def parse(path, base=None, top=None):
             if text.lower() == ".timing":
                 TIMING.add(os.path.normpath(os.path.abspath(path)))
                 continue
+            if text.lower().startswith(".above"):
+                ABOVE[os.path.normpath(os.path.abspath(path))] = _org_addr(text)
+                continue
             if text.lower().startswith(".import"):
                 inc = re.search(r'"([^"]+)"', text).group(1)
                 words = text[text.rindex('"') + 1:].split()
@@ -133,6 +136,8 @@ LAST_LABELS = {}
 LAST_CONSTS = {}        # constants (name = value) of the last assemble()
 IMPORTS = {}            # file -> [(imported top-level file, prefix)]
 TIMING = set()          # files marked .timing (cycle-counted code)
+RAISED = {}             # results of _raise
+ABOVE = {}              # file -> address its blocks go above if they can (.above)
 UNRESOLVED = 0xFFFF     # stand-in for an imported label in the first round
 
 
@@ -438,6 +443,38 @@ def _improve(rooms, out, rest):
     return None
 
 
+def _raise(rooms, starts, out, floor):
+    """Move blocks that are to go above an address (floor(group), or None)
+    out of the rooms below it: such a room and one to three others are
+    emptied and filled anew, as long as everything still fits."""
+    rng = random.Random(2)
+    size = lambda gs: sum(g["size"] for g in gs)
+
+    def low(i, gs):
+        return sum(g["size"] for g in gs if starts[i] < (floor(g) or 0))
+
+    for _ in range(60000):
+        bad = [i for i in range(len(rooms)) if low(i, out[i])]
+        if not bad:
+            break
+        i = rng.choice(bad)
+        some = [i] + rng.sample([j for j in range(len(rooms)) if j != i],
+                                min(rng.choice((1, 2, 3)), len(rooms) - 1))
+        pool = [g for j in some for g in out[j]]
+        was, new = sum(low(j, out[j]) for j in some), {}
+        for j in some:
+            rng.shuffle(pool)
+            pool.sort(key=lambda g: low(j, [g]) > 0)    # those that may stay first
+            mine = [g for g in pool if not low(j, [g])]
+            if rng.random() < .5:
+                mine = pool
+            new[j] = [mine[k] for k in _fill([g["size"] for g in mine], rooms[j])]
+            pool = [g for g in pool if not any(g is h for h in new[j])]
+        if not pool and sum(low(j, new[j]) for j in some) <= was:
+            for j in some:
+                out[j] = new[j]
+
+
 def _layout(seq, info, lenient):
     """Lay the image out. Each .org starts a region that runs up to the next
     .org above it (or the end of the 8K image). The routine (or table) right
@@ -614,6 +651,20 @@ def _layout(seq, info, lenient):
                           "in pieces too small (largest block %d bytes)"
                           % (sum(x["size"] for x in left), sum(free(b) for b in allbins),
                              max(x["size"] for x in left)))
+    floor = lambda g: ABOVE.get(os.path.normpath(os.path.abspath(seq[g["start"]][2])))
+    if ABOVE and not left:
+        out = [b["groups"] for b in allbins]
+        was = {id(g): i for i, gs in enumerate(out) for g in gs}
+        rooms, starts = [b["end"] - b["start"] for b in allbins], [b["start"] for b in allbins]
+        key = (tuple(rooms), tuple(tuple((g["id"], g["size"]) for g in gs) for gs in out))
+        if key not in RAISED:       # (each pass of an image asks the same again)
+            _raise(rooms, starts, out, floor)
+            RAISED[key] = [[g["id"] for g in gs] for gs in out]
+        out = [[groups[i] for i in ids] for ids in RAISED[key]]
+        for i, (b, gs) in enumerate(zip(allbins, out)):
+            b["groups"] = gs
+            for g in gs:
+                g["moved"] = g["moved"] or was[id(g)] != i
     placed = []
     for b in allbins:
         a = b["start"]

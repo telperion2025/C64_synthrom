@@ -390,5 +390,6 @@ so_loop:
     iny
     bne so_loop
 so_done:
+    tax                     ; (X = 0: programs that print count on it)
     rts
 

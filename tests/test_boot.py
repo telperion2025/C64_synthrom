@@ -53,6 +53,27 @@ def test_stop_key():
             assert cpu.pc == 0xC004 and not mem[0x1F0] & 2, "STOP vector $%04X" % at
 
 
+def test_cint_starts_the_jiffy_interrupt():
+    """CINT sets timer A of CIA 1 for the video standard, starts it and lets
+    it interrupt: programs that masked it call CINT to get it back."""
+    test_boot_shows_banner_and_ready()
+    from sim6502 import boot
+    cpu, mem = boot("/tmp/boot-kernal.bin", "/tmp/boot-basic.bin", max_steps=100000)
+    for entry in (0xFF81, 0xFF5E, 0xFF84):
+        mem[0xC000:0xC006] = bytes([0x20, entry & 0xFF, entry >> 8, 0x4C, 3, 0xC0])
+        for a in (0xDC04, 0xDC05, 0xDC0D, 0xDC0E):
+            mem[a] = 0
+        cpu.pc, cpu.sp = 0xC000, 0xF0
+        for _ in range(60000):
+            if cpu.pc == 0xC003:
+                break
+            mem[0xD012] = (mem[0xD012] + 1) & 0xFF
+            cpu.step()
+        assert cpu.pc == 0xC003, "$%04X did not return" % entry
+        assert (mem[0xDC04], mem[0xDC05]) in ((0x25, 0x40), (0x95, 0x42))
+        assert mem[0xDC0D] == 0x81 and mem[0xDC0E] & 1, "$%04X: timer off" % entry
+
+
 def test_load_save_through_vectors():
     """LOAD and SAVE leave the address in $C3/$C4, and the range in $C1/$C2
     and $AE/$AF, before they go through $0330/$0332: a loader hooked there

@@ -230,12 +230,10 @@ frm_nam:
 ev_term:
     jmp (IEVAL)
 
-; IEVAL default: TXTPTR before the term
-eval_def:
-    ldx #0
-    stx VALTYP
+; IEVAL default, after its first CHRGET (eval_def in entries.asm)
 et_next:
-    jsr CHRGET
+    jmp eval_def
+et_have:
     bcs et_nd
 et_num:
     jmp fp_fin

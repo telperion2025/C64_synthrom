@@ -122,6 +122,23 @@ def test_strings_are_collected():
     assert m.line("RUN") == ["99"]
 
 
+def test_free_zero_page_is_left_alone():
+    """$02 and $FB-$FE belong to programs (interrupt routines count in $02
+    while BASIC runs: Rescue 17)."""
+    free = [0x02, 0xFB, 0xFC, 0xFD, 0xFE]
+    m = Machine()
+    for a in free:
+        m.mem[a] = 0xA5
+    m.line('10 A$="X":DIM B(3,2),C$(4):FOR I=1 TO 3:B(I,1)=RND(1)*7+1:NEXT')
+    m.line('20 C$(2)=LEFT$(A$+STR$(SIN(2)^2/3-1),4):DEF FNA(X)=X*2 AND 255:PRINT FNA(4)')
+    m.line('30 IF A$<"Y" AND NOT I=2 THEN POKE 1024+I*2,PEEK(1024)OR 1:READ Q:DATA 1.5E3')
+    m.line("RUN")
+    m.line("LIST")
+    m.line("PRINT FRE(0);TI$;VAL(\"12\")")
+    for a in free:
+        assert m.mem[a] == 0xA5, "$%02X was written" % a
+
+
 def test_stop_and_cont():
     m = Machine()
     for ln in ('10 PRINT "A":STOP', '20 PRINT "B"'):
