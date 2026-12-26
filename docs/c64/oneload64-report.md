@@ -29,8 +29,8 @@ The games found much that our own tests had not. By kind:
   program can use without depending on stock's own code around it are now fixed in place in the
   sources (`.pin` and `.org`), with those the tape and disk loaders use.
 - **Values left behind.** Programs count on what stock leaves in zero page and in the vectors:
-  `$F5/$F6` on the key table, `$50` at 0, `$FF` a space after the start-up banner, `$A8`-`$AA` after a tape load, the saved IRQ vector at
-  `$029F`, the USR vector at `$B248`. `$02` and `$FB`-`$FE` are never written by the ROM.
+  `$F5/$F6` on the key table, `$50` at 0, `$FF` a space after the start-up banner, `$A8`-`$AA` after a
+  tape load, the saved IRQ vector at `$029F`, the USR vector at `$B248`. `$02` and `$FB`-`$FE` are never written by the ROM.
 - **The STOP vector.** Stock calls it for each byte of a tape and serial LOAD, with known registers.
   Many tapes and disks start or run their own loader through it.
 - **The serial bus.** Our ROM sent bytes to the drive at about half the stock speed, and a copy
@@ -42,6 +42,11 @@ The games found much that our own tests had not. By kind:
   typed in a line is dropped; CLR, and LOAD in a program, reset DATA (a plain bug of ours).
 - **What LOAD, SAVE and OPEN leave.** The secondary address is `$60` after a LOAD and `$61` after a
   SAVE, and X survives OPEN on the drive: some loaders load their next file on the strength of that.
+- **Compiled BASIC.** A compiler's runtime (Bouncing Ball) keeps its own data in `$07`-`$11` and
+  `$16`-`$21`, where our `^`, LOG, SIN and SQR had their temporaries. They now use the places stock
+  uses. `$BC1D`, `$AF7B` (TI) and `$A9E9` (TI$) are new entry points.
+- **LOAD typed or in a program.** Stock tells the two apart by the text pointer, not by the current
+  line; a loader that starts itself from a typed LOAD (Aquanaut) counts on that.
 - **Tape loaders.** They load over `$02A7`-`$0313` and beyond, over the vectors, and over the
   variables that our tape code kept in page 2. Those moved to the addresses stock uses.
 - **Single bytes in the ROM.** Programs read `$E000` (we have the stock value `$85` there now), jump to
@@ -114,10 +119,11 @@ Not covered:
 
 ## Faults of my own that the tests caught
 
-Three changes made for games had broken something else along the way: SAVE to tape wrote pulses of the
-wrong length, SAVE to disk the wrong bytes, and a typed π was dropped. No game run showed it, because
-none saves or types. The project's VICE suite did. All three are fixed, and `tests/test_entries.py` and
-`tests/test_basic_rom.py` now check what SAVE sends to the drive and the π.
+Four changes made for games had broken something else along the way: tape LOAD had lost its tolerance
+for tapes that run fast (it now follows each byte's long pulse, 0.70x to 1.30x in the worn-tape test);
+SAVE to tape wrote pulses of the wrong length, SAVE to disk the wrong bytes, and a typed π was dropped.
+No game run showed it, because none saves or types. The project's VICE suite did. All four are fixed,
+and the tests now check what SAVE sends to the drive, the π and a tape 25 % too fast.
 
 ## For review
 

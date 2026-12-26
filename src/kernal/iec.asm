@@ -225,21 +225,28 @@ ac_go:
     jsr data_hi
     jsr atn_lo
     jsr clk_lo
-    jsr delay_1ms           ; devices answer ATN by pulling DATA
-    lda BSOUR
-    jsr iec_tx
+    jsr cmd_wait            ; devices answer ATN by pulling DATA
     plp
     rts
 
+; a byte under ATN, 1 ms after the one before, as from stock: a drive that is
+; talked to in the middle of its own transfer needs the time
+cmd_tx:
+    sta BSOUR
+cmd_wait:
+    jsr delay_1ms
+    lda BSOUR
+    jmp iec_tx
+
 ; SECOND: A is sent unchanged under ATN after LISTEN, then ATN released
 do_second:
-    jsr iec_tx
+    jsr cmd_tx
     jmp atn_hi
 
 ; TKSA: A sent unchanged after TALK, then turn the bus around: we pull
 ; DATA, release ATN and CLK, and wait for the device to take CLK
 do_tksa:
-    jsr iec_tx
+    jsr cmd_tx
     bit STATUS
     bmi tksa_ret            ; nobody answered: do not wait for a talker
     php
@@ -394,10 +401,10 @@ open_absent:                ; give the table entry back (A = the error, C set)
 
 ; LISTEN FA, then SECOND A
 fa_listen:
-    tay                     ; (kept by LISTEN; the stack stays shallow, and
-    lda FA                  ; X is what the caller of $F3D5 put there)
+    sta T_TICK              ; (free here; the stack stays shallow, and X and Y
+    lda FA                  ; are what the caller of $F3D5 or $F642 put there)
     jsr iec_listen
-    tya
+    lda T_TICK
     jmp do_second
 
 ; LISTEN FA, SECOND A (a CLOSE), UNLISTEN

@@ -269,12 +269,12 @@ def test_save_sends_the_range():
     assert mem[0xCF81] == 0x22 and cpu.c == 0
 
 
-def test_open_on_the_drive_keeps_x():
+def test_open_and_close_on_the_drive_keep_x_and_y():
     def setup(mem):
         for a in (label("iec_listen"), label("do_second")):
             mem[a:a + 4] = bytes([0xA9, 0, 0x60, 0])
-    cpu, mem = call(label("fa_listen"), a=0xF0, x=0x5A, setup=setup)
-    assert cpu.x == 0x5A
+    cpu, mem = call(label("fa_listen"), a=0xF0, x=0x5A, y=0xA7, setup=setup)
+    assert (cpu.x, cpu.y) == (0x5A, 0xA7)
 
 
 def test_open_and_close_on_the_drive():
