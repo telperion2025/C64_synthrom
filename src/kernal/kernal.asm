@@ -990,10 +990,10 @@ scr_colour:                 ; ($E536: programs come in with their colour in A)
 ; output to the screen, input from the keyboard, and all VIC-II registers
 ; ($E5A0; the light-pen and collision registers ignore writes)
 vic_regs:
-    lda #3
-    sta $9A                 ; DFLTO
     lda #0
     sta $99                 ; DFLTN
+    lda #3
+    sta $9A                 ; DFLTO
     ldx #$2F                ; ($E5A8; $E5AA with a smaller count in X)
 vr_vic:
     lda vic_init+$FFFF,x
