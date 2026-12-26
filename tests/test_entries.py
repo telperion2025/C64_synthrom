@@ -336,6 +336,66 @@ def test_read_timeout_status():
     assert mem[0x90] == 0x42
 
 
+def test_maths_leaves_the_memory_of_compiled_programs_alone():
+    # their runtime keeps its own pointers in $07-$11 and $13-$21
+    for name, addr in (("SIN", 0xE26B), ("COS", 0xE264), ("TAN", 0xE2B4), ("ATN", 0xE30E),
+                       ("LOG", 0xB9EA), ("EXP", 0xBFED), ("SQR", 0xBF71), ("^", 0xBF7B)):
+        want = bytes(range(0x81, 0x81 + 0x1B))
+
+        def setup(mem):
+            mem[0x07:0x22] = want
+            mem[0x61:0x67] = bytes([0x82, 0xA0, 0, 0, 0, 0])        # 2.5
+            mem[0x69:0x6F] = bytes([0x82, 0xC0, 0, 0, 0, 0])        # 3
+            mem[0x70] = 0
+        _, mem = call(addr, a=0x82, setup=setup)
+        bad = [0x07 + i for i in range(0x1B) if mem[0x07 + i] != want[i] and i != 0x0B]
+        assert not bad, "%s writes %s" % (name, " ".join("$%02X" % b for b in bad))
+
+
+def test_round_with_the_exponent_loaded():
+    def setup(mem):
+        mem[0x61:0x67] = bytes([0x88, 0x80, 0, 0, 0, 0])
+        mem[0x70] = 0x80
+    _, mem = call(0xBC1D, a=0x88, setup=setup)
+    assert bytes(mem[0x61:0x66]) == bytes([0x88, 0x80, 0, 0, 1])
+
+
+def test_clock_of_compiled_programs():
+    def setup(mem):
+        mem[0x1000:0x1006] = b"000102"
+        mem[0x22], mem[0x23] = 0x00, 0x10
+    _, mem = call(0xA9E9, setup=setup)
+    assert bytes(mem[0xA0:0xA3]) == (62 * 60).to_bytes(3, "big")
+
+    def clock(mem):
+        mem[0xA0:0xA3] = bytes(3)
+        mem[0xA2] = 3
+        mem[0x0D] = 0x55
+    _, mem = call(0xAF7B, setup=clock)
+    assert bytes(mem[0x61:0x67]) == bytes([0x82, 0xC0, 0, 0, 0, 0])
+    assert mem[0x0D] == 0x55
+
+
+def test_end_of_load_goes_by_the_text_pointer():
+    # a loader started through $0302 after a typed LOAD: the current line still
+    # says direct mode, but the text pointer is at the program, not in the buffer
+    def setup(mem):
+        mem[0xC010:0xC014] = bytes([0x18, 0x4C, 0x7A, 0xE1])
+        mem[0x7A], mem[0x7B], mem[0x3A], mem[0x0A], mem[0x90] = 0x00, 0x08, 0xFF, 0, 0
+        mem[0x0800:0x0804] = bytes(4)
+    call(0xC010, x=0x03, y=0x08, setup=setup)
+
+
+def test_text_pointer_after_a_typed_load():
+    cpu, mem = sim6502.boot(KERNAL, BASIC)
+    mem[0x0302], mem[0x0303] = 0x00, 0xC0
+    mem[0xC000:0xC003] = bytes([0x4C, 0x00, 0xC0])
+    mem[0x7A], mem[0x7B] = 0x04, 0x02
+    cpu.pc, cpu.sp = label("load_ready", "basic"), 0xF0
+    cpu.run(20000)
+    assert cpu.pc == 0xC000 and (mem[0x7A], mem[0x7B]) == (0x00, 0x08)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

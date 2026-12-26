@@ -36,8 +36,8 @@ lsv_loaded:                 ; ($E17A)
 lsv_ok:
     lda LSVTOK
     bne lsv_verified
-    ldx CURLIN+1
-    inx
+    ldx TXTPTR+1            ; typed in, so that the text is in the input buffer?
+    cpx #2                  ; (Aquanaut's loader comes back only if it is not)
     bne lsv_prog
     lda PTRA                ; direct mode: the program ends where the data did
     sta VARTAB
@@ -132,9 +132,8 @@ e_getti:
     lda $65
     ldx $64
     ldy $63
-    jsr ti_digits
+    jsr ti_digits           ; (Y = 6)
     lda #0
-    ldy #6
     sta (FRESPC),y
     rts
 

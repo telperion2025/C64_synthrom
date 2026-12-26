@@ -29,7 +29,7 @@ The games found much that our own tests had not. By kind:
   program can use without depending on stock's own code around it are now fixed in place in the
   sources (`.pin` and `.org`), with those the tape and disk loaders use.
 - **Values left behind.** Programs count on what stock leaves in zero page and in the vectors:
-  `$F5/$F6` on the key table, `$50` at 0, `$A8`-`$AA` after a tape load, the saved IRQ vector at
+  `$F5/$F6` on the key table, `$50` at 0, `$FF` a space after the start-up banner, `$A8`-`$AA` after a tape load, the saved IRQ vector at
   `$029F`, the USR vector at `$B248`. `$02` and `$FB`-`$FE` are never written by the ROM.
 - **The STOP vector.** Stock calls it for each byte of a tape and serial LOAD, with known registers.
   Many tapes and disks start or run their own loader through it.
@@ -44,6 +44,8 @@ The games found much that our own tests had not. By kind:
   SAVE, and X survives OPEN on the drive: some loaders load their next file on the strength of that.
 - **Tape loaders.** They load over `$02A7`-`$0313` and beyond, over the vectors, and over the
   variables that our tape code kept in page 2. Those moved to the addresses stock uses.
+- **Single bytes in the ROM.** Programs read `$E000` (we have the stock value `$85` there now), jump to
+  `$F6E6` to switch STOP off, or set the warm start vector to `$A47B` for a quiet return.
 - **Interrupt timing.** The key scan and CHROUT are as short and as interruptible as stock's.
 - **Plain bugs**: LOAD, SAVE and VERIFY without a name passed a name one or two characters long; the
   end-of-file pulse on the serial bus was missed when the screen was on; the text screen did not
@@ -75,7 +77,8 @@ These do not work as on stock:
 | Spider | loads and shows its intro; its BASIC extension is a patched copy of the stock BASIC ROM |
 | Rainbow Walker, Necromancer, Galaga v1.05 | decode themselves with, or take a memory setting from, bytes of the stock ROMs |
 | Bomb Mania, Pro Boxing | compiled BASIC, see below |
-| Krystals of Zong, Fast Break | stock itself showed only an empty screen here, so nothing to compare |
+| Krystals of Zong, Fast Break, Minit Man | stock itself showed only an empty screen here, so nothing to compare |
+| Mission on Thunderhead | the reverse: garbled on stock in this rig, plays on ours |
 
 ## What cannot match
 
@@ -84,8 +87,8 @@ These depend on the stock code itself, not on a documented entry point, and we d
 - Games that read the BASIC or KERNAL ROM as data: 282 read it in bulk, 699 a few bytes. They play
   with other bytes, apart from the ones named in this report.
 - A family of games made with one BASIC compiler, whose runtime jumps into the middle of some 30
-  routines of the stock interpreter (Tetris (Mirrorsoft), Causes of Chaos, Pro Boxing, Bomb Mania). Others made with
-  it now work.
+  routines of the stock interpreter (Tetris (Mirrorsoft), Causes of Chaos, Pro Boxing, Bomb Mania).
+  Others made with it now work.
 - Programs that copy the BASIC ROM to RAM and patch it at fixed places (Critical Mass, Galaga
   (Orlasoft), Lazer-Force, Red Alert).
 - The cartridges Q-Game, Slime Deluxe and Jagten Pa Bubbers Badekar.
@@ -98,8 +101,8 @@ ROMs too.
 M6 asks for games from disk and tape, demos, our BASIC tests and a private GEOS 2.0 boot, with 95 % or
 more visually identical and the failures sorted.
 
-Covered: the games as single files and cartridges, and a sample of original tapes and disks, with every
-failure found above explained.
+Covered: the games as single files and cartridges, a sample of the original tapes and nearly
+all original disks. Every failure found is explained above.
 
 Not covered:
 
@@ -111,9 +114,10 @@ Not covered:
 
 ## Faults of my own that the tests caught
 
-Two changes made for games had broken SAVE along the way: the one to tape wrote pulses of the wrong
-length, the one to disk the wrong bytes. No game run showed it, because none saves. The project's VICE
-suite did; both are fixed, and `tests/test_entries.py` now checks what SAVE sends to the drive.
+Three changes made for games had broken something else along the way: SAVE to tape wrote pulses of the
+wrong length, SAVE to disk the wrong bytes, and a typed π was dropped. No game run showed it, because
+none saves or types. The project's VICE suite did. All three are fixed, and `tests/test_entries.py` and
+`tests/test_basic_rom.py` now check what SAVE sends to the drive and the π.
 
 ## For review
 

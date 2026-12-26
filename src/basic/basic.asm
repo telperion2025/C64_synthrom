@@ -260,6 +260,7 @@ run_reset:
 txt_top:
     lda #0
     sta CURLIN+1
+txt_first:
     jsr tt_m1
     stx TXTPTR
     sta TXTPTR+1
@@ -299,6 +300,7 @@ ready_msg:
 load_ready:
     jsr ready_msg
     jsr relink
+    jsr txt_first           ; (seen by a program that comes in through IMAIN)
     jsr clr_stack
     beq rdy_main            ; (always)
 ready:
@@ -982,16 +984,6 @@ print_ax:
 ; LINPRT (published BASIC entry point): print A (high) / X (low) unsigned
 .org $BDCD
     jmp print_ax
-
-; GETTIME ($AF7E jumps here): FAC = the 32-bit integer in $62-$65 (high
-; first), positive. Programs put the jiffy clock there with COPYTIME.
-e_gettime:
-    lda #$A0
-    sta FACEXP
-    lda #0
-    sta FACSGN
-    sta FACOV
-    jmp fp_norm
 
 .org $BDDD
 fp_fout:                    ; FOUT ($BDDD): the text starts at $0100 (Y = 1)

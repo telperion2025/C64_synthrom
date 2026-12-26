@@ -28,9 +28,9 @@ sys_back:
 ; WAIT address, mask [, xor]: until ((PEEK(address) EOR xor) AND mask) <> 0
 do_wait:
     jsr adr_byte
-    stx M5D
+    stx FORPNT+1
     lda #0
-    sta M5T0
+    sta FORPNT
     jsr lsv_comma
     bne dw_go
     lda LINNUM
@@ -42,13 +42,13 @@ do_wait:
     sta LINNUM+1
     pla
     sta LINNUM
-    stx M5T0
+    stx FORPNT
 dw_go:
     ldy #0
 dw_loop:
     lda (LINNUM),y
-    eor M5T0
-    and M5D
+    eor FORPNT
+    and FORPNT+1
     beq dw_loop
     rts
 
@@ -58,7 +58,9 @@ usr_default:
 
 ; TI$ = "hhmmss" (LET with RSVD = 2). As in stock only the length is
 ; checked: a digit is its character minus "0", and the clock wraps hours
-; past 23 itself.
+; past 23 itself. Compiled programs come in at $A9E7 and $A9E9, with the six
+; digits at (INDEX).
+.org $A9D8
 ti_let:
     lda #$B2
     jsr synchr
@@ -67,11 +69,11 @@ ti_let:
     beq tl_ok
     jmp illq_err
 tl_ok:
-    lda #0
-    sta M5A0
-    sta M5A1
-    sta M5A2
-    tay
+    ldy #0
+    ldy #0                  ; ($A9E9)
+    sty M5A0
+    sty M5A1
+    sty M5A2
 tl_digit:                   ; each digit: its unit that many times
     lda (INDEX),y
     sec

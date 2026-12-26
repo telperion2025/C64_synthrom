@@ -4,10 +4,12 @@
 ; address; the assembler keeps the surrounding code flowing past it. The
 ; contracts (registers in and out) were checked against the stock ROM as
 ; a black box (tools/entry_vs_stock.py).
-.pin $A9E7, tl_ok           ; TI$ = the six digits at (INDEX)
 .pin $AB25, e_prstr         ; print X characters from (INDEX)
 .pin $AB3B, out_spc         ; cursor right (a space to a file)
-.pin $AF7E, e_gettime       ; FAC = the integer COPYTIME left
+.org $AF7B                  ; FAC = TI; $AF7E: FAC = the integer COPYTIME left
+et_ti:
+    jsr e_ti2fac
+.pin $AF7E, e_gettime
 .pin $AF87, e_copyt         ; Y X A (high .. low) into FAC's mantissa
 .pin $AFE9, op_and          ; FAC = ARG AND FAC
 .pin $B113, isletter        ; C set if A is a letter; A kept
@@ -21,7 +23,6 @@
 .pin $BBD4, fp_stfac        ; (X/Y) = FAC, rounded
 .pin $BBD7, fp_stfac
 .pin $BBFC, fp_argfac       ; FAC = ARG
-.pin $BC1B, fp_round        ; fold the rounding byte into FAC
 .pin $BC2B, fp_sign         ; A = FAC's sign: 0, 1 or $FF
 .pin $BC5B, fp_cmpmem        ; compare FAC with (A/Y)
 .pin $BC9B, fp_qint         ; FAC -> 32-bit integer in $62-$65
@@ -31,6 +32,11 @@
 .pin $AF08, syntax_err      ; ?SYNTAX ERROR
 .pin $B248, illq_err        ; ?ILLEGAL QUANTITY ERROR
 .pin $AFE6, op_or           ; FAC = ARG OR FAC
+; fold the rounding byte into FAC; $BC1D with A = FACEXP and Z from it (one
+; BASIC compiler's runtime)
+.org $BC1B
+    lda FACEXP
+.pin $BC1D, fr_loaded
 ; $BB0F: FAC = (A/Y) / FAC; $BB12 with the operand loaded, Z = FAC is zero
 .org $BB0F
 fp_divmem:

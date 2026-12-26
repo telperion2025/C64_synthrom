@@ -14,7 +14,9 @@
 ;   ATN: 1/x above 1, then an odd polynomial on [0, 1]
 ;   RND: the documented multiply-add-and-shuffle law, seed at RNDX
 ;   x^y: e^(y ln x); x < 0 only with a whole y
-; Temporaries: MT1 MT2 (polynomials), MT3 MT4, MSGN, POLYP, POLYN.
+; Temporaries: MT1 MT2 (polynomials), MT4, MSGN, POLYP, POLYN. Compiled BASIC
+; programs keep their own data in $07-$11 and $16-$21 and call these routines,
+; so that nothing here may touch those (stock does not).
 ; This part: the helpers, the polynomials, LOG, EXP and the constants;
 ; math2.asm and math3.asm fill two more gaps.
 
@@ -25,20 +27,16 @@ FACSGN = $66
 FACOV  = $70
 MT1    = $57            ; five-byte packed temporaries
 MT2    = $5C
-MT3    = $4B
-MT4    = $07
+MT4    = $4E
 MSGN   = $12            ; flags
-POLYP  = $17            ; polynomial: coefficient pointer
-POLYN  = $0C            ; and count
+POLYP  = $4B            ; polynomial: coefficient pointer
+POLYN  = $4D            ; and count
 RNDX   = $8B            ; RND: the seed, a packed float ($8B-$8F)
 
 ; FAC -> the zero-page temporary at X / FAC = the one at A
-mst3:
-    ldx #MT3
-    .byte $2C               ; (BIT abs: skips the next LDX)
 mst4:
     ldx #MT4
-    .byte $2C
+    .byte $2C               ; (BIT abs: skips the next LDX)
 mst1:
     ldx #MT1
 mst:
@@ -137,7 +135,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     lda #<log_tab
     ldy #>log_tab
     jsr poly_odd            ; 2 atanh(t)
-    jsr mst3
+    jsr mst1
     pla
     eor #$80
     tay
@@ -145,7 +143,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     lda #<c_ln2
     ldy #>c_ln2
     jsr fp_mulmem
-    lda #MT3
+    lda #MT1
     ldy #0
     jmp fp_addmem
 ml_illq:

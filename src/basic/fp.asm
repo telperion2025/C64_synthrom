@@ -87,6 +87,7 @@ fst_loop:
 ; fold the rounding byte into the mantissa (bit 7 set: one up)
 fp_round:
     lda FACEXP
+fr_loaded:
     beq fr_done
     asl FACOV
     bcc fr_done

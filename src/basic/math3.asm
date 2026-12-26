@@ -7,7 +7,7 @@ fn_sqr:
     jsr fp_sign
     beq msq_done
     bmi msq_illq
-    jsr mst3
+    jsr mst1
     lda FACEXP              ; first guess: the exponent halved
     clc
     adc #$80
@@ -17,7 +17,7 @@ fn_sqr:
     sta MSGN
 msq_loop:
     jsr mst4
-    lda #MT3
+    lda #MT1
     ldy #0
     jsr fp_divmem           ; x / g
     lda #MT4

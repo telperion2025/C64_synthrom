@@ -349,11 +349,7 @@ et_rsvd:
 et_tist:
     cmp #1
     bne et_st
-    jsr $FFDE               ; TI: the jiffy clock (A low, X middle, Y high)
-    sta $64
-    stx $63
-    sty $62
-    jmp fac_norm
+    jmp et_ti
 et_st:
     lda $90                 ; ST: the I/O status
 ; FAC = A, unsigned byte
@@ -367,11 +363,19 @@ fac_low:
 fac_norm:
     lda #0
     sta $65
-    sta FACSGN
-    sta FACOV
     sta VALTYP
     lda #$98
+    bne fac_exp
+; GETTIME ($AF7E jumps here): FAC = the 32-bit integer in $62-$65 (high
+; first), positive. Programs put the jiffy clock there with COPYTIME, and may
+; keep something of their own in VALTYP.
+e_gettime:
+    lda #$A0
+fac_exp:
     sta FACEXP
+    lda #0
+    sta FACSGN
+    sta FACOV
     jmp fp_norm
 
 ; --- functions ($B4-$CA): token ( argument ) ---------------------------------
@@ -630,7 +634,9 @@ vf_next:
     bne vf_loop
 vf_none:
     plp
-    bcs vf_new
+    bcc vf_nil
+    jmp vf_new
+vf_nil:
     lda #<zero5
     sta VARPNT
     lda #>zero5

@@ -417,7 +417,7 @@ def _repack(rooms, groups):
         left = sum(g["size"] for g in rest)
         if best is None or left < best[0]:
             best = (left, out, rest)
-    for seed in (2, 3, 1, 4) if best else ():
+    for seed in range(1, 13) if best else ():
         found = _improve(rooms, [list(gs) for gs in best[1]], best[2], seed)
         if found:
             return found
@@ -452,7 +452,7 @@ def _improve(rooms, out, rest, seed):
             gs = [g for k, g in enumerate(pool) if k in picks]
             pool = [g for k, g in enumerate(pool) if k not in picks]
             new.append((i, gs, rooms[i] - size(gs)))
-        worse = size(pool) - size(rest) + sum(g ** .5 - gap[i] ** .5 for i, _, g in new)
+        worse = size(pool) - size(rest) + sum(g ** .5 - gap[i] ** .5 for i, _, g in new) * .3
         if worse <= 0 or rng.random() < 2.718 ** -worse:
             rest = pool
             for i, gs, g in new:

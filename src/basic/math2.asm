@@ -20,7 +20,7 @@ pw_y:
     bpl pw_pos
     lda #0                  ; x < 0: y must be whole; odd y: negative
     sta FACSGN
-    jsr mst3
+    jsr mst1
     lda #MT4
     jsr mld
     jsr fp_int
@@ -32,7 +32,7 @@ pw_y:
     lda $65
     lsr a
     ror MSGN
-    lda #MT3
+    lda #MT1
     jsr mld
 pw_pos:
     jsr m_log
@@ -85,12 +85,14 @@ ms_fold:
 fn_tan:
     jsr mst4
     jsr m_sin
-    jsr mst3
+    ldx #<$0100             ; the sine: where STR$ puts its digits
+    ldy #>$0100
+    jsr fp_stfac
     lda #MT4
     jsr mld
     jsr m_cos
-    lda #MT3
-    ldy #0
+    lda #<$0100
+    ldy #>$0100
     jmp fp_divmem
 
 ; ATN(x): 1/x above 1, then an odd polynomial on [0, 1]
