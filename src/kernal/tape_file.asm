@@ -1,4 +1,3 @@
-.above $E500              ; see tools/README.md
 ; Clean-room datasette data files (M4); the block layer is in tape.asm.
 
 ; --- data files: OPEN 1,1,sa,"name" ----------------------------------------

@@ -450,11 +450,24 @@ def _improve(rooms, out, rest):
 
 
 def _raise(rooms, starts, out, floor):
+    """The best of a few tries of _raise_once, from different random orders."""
+    best = None
+    for seed in (1, 3, 4, 5):
+        new = [list(gs) for gs in out]
+        cost = _raise_once(rooms, starts, new, floor, seed)
+        if best is None or cost < best[0]:
+            best = (cost, new)
+        if not cost:
+            break
+    out[:] = best[1]
+
+
+def _raise_once(rooms, starts, out, floor, seed):
     """Move blocks that are to go above an address (floor(group), or None)
     out of the rooms below it: such a room and one to three others are
     emptied and filled anew, as long as everything still fits. A block more
     than a page too low counts four times: it goes first."""
-    rng = random.Random(2)
+    rng = random.Random(seed)
     size = lambda gs: sum(g["size"] for g in gs)
 
     above = {g["id"]: floor(g) or 0 for gs in out for g in gs}
@@ -488,6 +501,7 @@ def _raise(rooms, starts, out, floor):
         if not pool and sum(low(j, new[j]) for j in some) <= was:
             for j in some:
                 out[j], now[j] = new[j], low(j, new[j])
+    return sum(now)
 
 
 def _layout(seq, info, lenient):
