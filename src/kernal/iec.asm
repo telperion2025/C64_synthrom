@@ -394,10 +394,10 @@ open_absent:                ; give the table entry back (A = the error, C set)
 
 ; LISTEN FA, then SECOND A
 fa_listen:
-    tax                     ; (kept by LISTEN; the stack stays shallow)
-    lda FA
+    tay                     ; (kept by LISTEN; the stack stays shallow, and
+    lda FA                  ; X is what the caller of $F3D5 put there)
     jsr iec_listen
-    txa
+    tya
     jmp do_second
 
 ; LISTEN FA, SECOND A (a CLOSE), UNLISTEN
@@ -684,6 +684,9 @@ load_absent:
     rts
 load_serial:
     jsr t_srch              ; (direct mode only, as on tape)
+    ldx SA                  ; (X is kept until the address is known: programs
+    lda #$60                ; load the next file without SETLFS, and then
+    sta SA                  ; count on SA being $60)
     lda #$F0                ; OPEN channel 0 (load)
     jsr fa_open
     bcs load_absent
@@ -702,12 +705,12 @@ load_hdr_hi:
     jsr t_lmsg
     jsr iec_acptr
     sta EAL+1
-    lda SA
+    txa                     ; the SA given
     bne load_data
+    ldy MEMUSS+1
     lda MEMUSS
+    sty EAL+1
     sta EAL
-    lda MEMUSS+1
-    sta EAL+1
 load_data:
     lda STATUS
     and #$42
@@ -821,6 +824,7 @@ save_serial:
     jsr fa_open
     bcs save_ret            ; not present
     lda #$61                ; data on channel 1
+    sta SA
     jsr fa_listen
     lda STAL
     jsr iec_ciout

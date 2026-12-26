@@ -353,10 +353,7 @@ tm_err:
 ; --- CLR, NEW ----------------------------------------------------------------------
 do_clr:
     bne cl_rts
-    jsr clr_vars
-    ldx #STKTOP             ; (frames and return address dropped)
-    txs
-    jmp newstt
+    jmp clr_stack           ; (also RESTORE, and an empty stack)
 cl_rts:
     rts
 

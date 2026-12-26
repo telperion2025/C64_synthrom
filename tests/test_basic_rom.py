@@ -171,6 +171,13 @@ def test_run_with_a_line_number_restores():
     assert m.line("RUN 10") == ["7"]                # not ?OUT OF DATA
 
 
+def test_clr_restores_the_data_pointer():
+    m = Machine()
+    m.line("10 READ A:CLR:READ B:PRINT A;B")
+    m.line("20 DATA 7,8")
+    assert m.line("RUN") == ["0  7"]
+
+
 def test_messages_are_off_while_a_program_runs():
     m = Machine()
     assert m.mem[0x9D] == 0x80

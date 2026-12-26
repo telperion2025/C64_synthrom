@@ -65,7 +65,10 @@ fc_half = B_fc_half
 basic_error = B_basic_error
 ERR_DIV0 = 20
 
-.org $E000
+.org $E000                  ; ($85 here is how one game knows the KERNAL)
+do_setmsg:
+    sta MSGFLG
+    rts
 
 ; Z set when an autostart cartridge's signature is at $8004
 cart_check:
@@ -331,10 +334,6 @@ do_setnam:
     sta FNLEN
     stx FNADR
     sty FNADR+1
-    rts
-
-do_setmsg:
-    sta MSGFLG
     rts
 
 .pin $EA71, irq_keys        ; (a game's handler ends here: keys, no cursor)
@@ -1132,6 +1131,9 @@ cold_msg:
     lda TXTTAB
     ldy TXTTAB+1
     jsr $A408
+cold_blank:
+    lda #$20                ; the blank before the number of free bytes, which
+    sta $FF                 ; stock's banner prints (a loader takes SP from it)
     jmp B_init_msg
 .pin $E422, cold_msg
 
@@ -1354,13 +1356,16 @@ nmi_done:
 .include "../basic/deffn.asm"
 .zp on
 ; STOP ($F6ED) and what programs reach by changing only the low byte of its
-; vector to switch the RUN/STOP key off (POKE 808,223 / 225 / 234 / 251 /
+; vector to switch the RUN/STOP key off (POKE 808,223 / 225 / 230 / 234 / 251 /
 ; 252 / 254): each of those must return "not pressed" (Z clear)
 ; (223 comes in two bytes sooner)
 .org $F6DF
     nop
     nop
     lda #1                  ; $F6E1
+    rts
+.org $F6E6
+    lda #1
     rts
 .org $F6EA
     lda #1
@@ -1457,7 +1462,7 @@ no_cart:
 .org $E394
     jsr init_vec
     jsr $E3BF
-    jsr B_init_msg
+    jsr cold_blank
     ldx #$FB                ; ($E39D)
     txs
     .byte $D0, $E6          ; bne $E388 (always; the assembler would keep a

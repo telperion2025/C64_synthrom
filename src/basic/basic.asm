@@ -210,6 +210,7 @@ clr_ptrs:
 .pin $A533, relink          ; rebuild the line links
 .pin $A3BF, blk_up          ; move a block up in memory
 .pin $A474, ready
+.pin $A47B, rdy_quiet
 .pin $A81D, do_restore      ; RESTORE
 .pin $A82C, stop_stmt       ; the STOP key, asked between statements
 .pin $A871, do_run          ; RUN (flags as from CHRGET)
@@ -302,6 +303,7 @@ load_ready:
     beq rdy_main            ; (always)
 ready:
     jsr ready_msg
+rdy_quiet:                  ; ($A47B: programs come in without the READY.)
     lda #$80                ; the KERNAL's messages: on from READY. to RUN
     jsr $FF90
 rdy_main:

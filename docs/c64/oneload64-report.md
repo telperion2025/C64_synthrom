@@ -25,14 +25,21 @@ was therefore not compared with the stock one here** (that is M7).
 
 The games found much that our own tests had not. By kind:
 
-- **Entry points.** The 2,145 games enter the stock ROMs at 232 different addresses. All that a
+- **Entry points.** Games call many addresses inside the stock ROMs that no manual lists. Those a
   program can use without depending on stock's own code around it are now fixed in place in the
-  sources (`.pin` and `.org`), 222 addresses in all with those of the tape and disk loaders.
+  sources (`.pin` and `.org`), with those the tape and disk loaders use.
 - **Values left behind.** Programs count on what stock leaves in zero page and in the vectors:
   `$F5/$F6` on the key table, `$50` at 0, `$A8`-`$AA` after a tape load, the saved IRQ vector at
   `$029F`, the USR vector at `$B248`. `$02` and `$FB`-`$FE` are never written by the ROM.
-- **The STOP vector.** Stock calls it for each byte of a tape and serial LOAD. Many tapes start their
-  own loader through it.
+- **The STOP vector.** Stock calls it for each byte of a tape and serial LOAD, with known registers.
+  Many tapes and disks start or run their own loader through it.
+- **The serial bus.** Our ROM sent bytes to the drive at about half the stock speed, and a copy
+  protection that reads two different sectors by the disk's turning noticed (Puzzle Panic). OPEN and
+  CLOSE on the drive (`$F3D5`, `$F642`) are where stock has them, and the status after a read timeout
+  is `$42`.
+- **BASIC around a loader.** READY. is printed before the program is relinked; the KERNAL's messages
+  go on at READY. and off at RUN, not in LOAD; RUN with a line number resets DATA; a SHIFT + space
+  typed in a line is dropped.
 - **Tape loaders.** They load over `$02A7`-`$0313` and beyond, over the vectors, and over the
   variables that our tape code kept in page 2. Those moved to the addresses stock uses.
 - **Interrupt timing.** The key scan and CHROUT are as short and as interruptible as stock's.
@@ -43,22 +50,20 @@ The games found much that our own tests had not. By kind:
 ## The original tapes and disks
 
 The single-file games are repacked, so they do not test LOAD. The collection also has the original
-media: 1,794 tapes and 309 disks. I ran 66 of them (50 tapes, 16 disks) with true drive emulation
-and no traps, chosen so that each kind of loader is there.
+media: 1,794 tapes and 309 disks. I ran 328 of them with true drive emulation and no traps: 50 tapes,
+chosen so that each kind of loader is there, and 278 disks, which is all but further sides and
+duplicates.
 
 I also read the first two files of all 1,794 tapes to see what their loaders use:
 
 | | Tapes |
 |---|---|
 | load over the IRQ vector `$0314` | 503 |
-| ... of these, put stock's tape interrupt `$F92C` there again | most |
 | STOP vector `$0328` in those files: `$F6EA` / `$02ED` / `$F6ED` / `$E68E` | 271 / 72 / 56 / 37 |
 | load over the error vector `$0300`, leaving it at `$E38B` | 833 |
 | error vector at `$E300` or `$E302`, to come back quietly from a LOAD ERROR of their own making | 10 |
 
-Each of these now works, and was checked with at least one tape.
-
-These six do not work as on stock:
+These do not work as on stock:
 
 | Original | Why |
 |---|---|
@@ -66,17 +71,19 @@ These six do not work as on stock:
 | Henry's House | reads a return address that stock left below the stack pointer |
 | Super Tact | holds a snapshot of the stock interpreter's stack and returns into it |
 | Spider | loads and shows its intro; its BASIC extension is a patched copy of the stock BASIC ROM |
-| Krystals of Zong | stock itself showed only an empty screen here, so nothing to compare |
+| Rainbow Walker, Necromancer, Galaga v1.05 | decode themselves with, or take a memory setting from, bytes of the stock ROMs |
+| Bomb Mania, Pro Boxing | compiled BASIC, see below |
+| Krystals of Zong, Fast Break | stock itself showed only an empty screen here, so nothing to compare |
 
 ## What cannot match
 
 These depend on the stock code itself, not on a documented entry point, and we do not copy that code:
 
-- Games that read the BASIC or KERNAL ROM as data: 282 read it in bulk, 699 a few bytes. Nearly all use
-  it as noise (sound, stars, random numbers) or only save and restore it, and play normally with other
-  bytes.
-- A family of 11 games made with one BASIC compiler, whose runtime jumps into the middle of some 30
-  routines of the stock interpreter (Tetris (Mirrorsoft), Castle Dracula, Head-to-Head and others).
+- Games that read the BASIC or KERNAL ROM as data: 282 read it in bulk, 699 a few bytes. They play
+  with other bytes, apart from the ones named in this report.
+- A family of games made with one BASIC compiler, whose runtime jumps into the middle of some 30
+  routines of the stock interpreter (Tetris (Mirrorsoft), Causes of Chaos, Pro Boxing, Bomb Mania). Others made with
+  it now work.
 - Programs that copy the BASIC ROM to RAM and patch it at fixed places (Critical Mass, Galaga
   (Orlasoft), Lazer-Force, Red Alert).
 - The cartridges Q-Game, Slime Deluxe and Jagten Pa Bubbers Badekar.
@@ -94,8 +101,8 @@ failure found above explained.
 
 Not covered:
 
-- 2,037 of the 2,103 original tapes and disks; saving to tape or disk from a game;
-- 306 of the 405 other cartridges in the collection;
+- 1,744 of the 1,794 original tapes, and 31 disks (further sides, duplicates); saving from a game;
+- 77 of the 405 other cartridges in the collection;
 - anything past the first 36 seconds of a game, or past what the button, the usual start keys and a
   fixed row of joystick moves reach;
 - demos, GEOS 2.0, NTSC, a real C64.

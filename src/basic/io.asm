@@ -45,8 +45,9 @@ lsv_ok:
     sta VARTAB+1
     jmp load_ready
 lsv_prog:                   ; in a program: run the new one from its start,
-    jsr relink              ; variables kept
-    jmp run_reset
+    jsr relink              ; variables kept, DATA from its first
+    jsr run_reset
+    jmp stk_restore
 lsv_verified:
     ldx CURLIN+1
     inx

@@ -236,6 +236,32 @@ def test_small_entries_of_disk_loaders():
         assert target(rom, a) == label(name, "basic"), "$%04X" % a
 
 
+def test_byte_at_the_start_of_the_kernal():
+    assert open(KERNAL, "rb").read(1) == bytes([0x85])
+
+
+def test_load_leaves_its_channel_in_the_secondary_address():
+    for sa in (0, 1):                               # and goes by the one given
+        def setup(mem):
+            mem[label("fa_open"):label("fa_open") + 2] = bytes([0x18, 0x60])
+            for a in ("t_srch", "iec_talk", "do_tksa", "t_lmsg"):
+                mem[label(a)] = 0x60
+            mem[label("iec_acptr"):label("iec_acptr") + 3] = bytes([0xA9, 0x77, 0x60])
+            mem[label("load_data")] = 0x60
+            mem[0xB9], mem[0xC3], mem[0xC4], mem[0x90] = sa, 0x34, 0x12, 0
+        cpu, mem = call(label("load_serial"), setup=setup)
+        assert mem[0xB9] == 0x60
+        assert mem[0xAE] | mem[0xAF] << 8 == (0x7777 if sa else 0x1234)
+
+
+def test_open_on_the_drive_keeps_x():
+    def setup(mem):
+        for a in (label("iec_listen"), label("do_second")):
+            mem[a:a + 4] = bytes([0xA9, 0, 0x60, 0])
+    cpu, mem = call(label("fa_listen"), a=0xF0, x=0x5A, setup=setup)
+    assert cpu.x == 0x5A
+
+
 def test_open_and_close_on_the_drive():
     def setup(sa, name):
         def f(mem):
@@ -247,8 +273,8 @@ def test_open_and_close_on_the_drive():
             mem[0x90], mem[0xB9], mem[0xB7] = 0x40, sa, name
         return f
     for sa, name, opened in ((0x60, 1, 1), (0x60, 0, 0), (0xFF, 1, 0)):
-        cpu, mem = call(0xF3D5, setup=setup(sa, name))
-        assert (cpu.c, mem[0x90]) == (opened, 0), "OPEN %02X %d" % (sa, name)
+        cpu, mem = call(0xF3D5, x=0x5A, setup=setup(sa, name))
+        assert (cpu.c, mem[0x90], cpu.x) == (opened, 0, 0x5A), "OPEN %02X %d" % (sa, name)
         assert cpu.a == (0xF0 if opened else cpu.a)
     for addr, sa, sent in ((0xF642, 0x62, 0xE2), (0xF642, 0xFF, 0), (0xF646, 0xFF, 0xEF)):
         cpu, mem = call(addr, setup=setup(sa, 1))
@@ -258,6 +284,25 @@ def test_open_and_close_on_the_drive():
 def test_end_of_a_program_set_from_its_page():
     cpu, mem = call(0xA657, a=0x20, sp=0x80)
     assert mem[0x2E] == 0x20 and mem[0x30] == mem[0x32] == 0x20
+
+
+def test_ready_loop_without_the_message():
+    rom = open(BASIC, "rb").read()
+    at = label("rdy_quiet", "basic")
+    assert at == 0xA47B or rom[0x47B:0x47E] == bytes([0x4C, at & 0xFF, at >> 8])
+
+
+def test_stop_key_switched_off_by_the_low_byte():
+    for low in (223, 225, 230, 234, 251, 252, 254):
+        def setup(mem):
+            mem[0x91] = 0x7F
+        cpu, mem = call(0xF600 + low, setup=setup)
+        assert cpu.z == 0, "POKE 808,%d" % low
+
+
+def test_blank_left_by_the_banner():
+    _, mem = sim6502.boot(KERNAL, BASIC)
+    assert mem[0xFF] == 0x20
 
 
 def test_number_to_address():
