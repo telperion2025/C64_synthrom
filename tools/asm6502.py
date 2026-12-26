@@ -413,13 +413,16 @@ def _repack(rooms, groups):
 
 
 def _improve(rooms, out, rest):
-    """From a packing that leaves the groups in rest over: empty three rooms
-    at a time and fill them anew with their groups and those left over,
+    """From a packing that leaves the groups in rest over: empty a few rooms
+    at a time (two of them with space left) and fill them anew with their groups and those left over,
     keeping what is no worse, until all fit. None if that does not happen."""
     rng = random.Random(1)
     size = lambda gs: sum(g["size"] for g in gs)
-    for _ in range(20000):
-        some = rng.sample(range(len(rooms)), min(3, len(rooms)))
+    for _ in range(40000):
+        loose = [i for i in range(len(rooms)) if size(out[i]) < rooms[i]]
+        some = set(rng.sample(loose, min(2, len(loose))))
+        some.update(rng.sample(range(len(rooms)), min(2, len(rooms))))
+        some = sorted(some)
         pool = rest + [g for i in some for g in out[i]]
         new = {}
         for i in some:

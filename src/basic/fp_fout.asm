@@ -49,9 +49,7 @@ fo_down:
     inc FODEXP
     jmp fo_down
 fo_round:
-    lda #<fc_half
-    ldy #>fc_half
-    jsr fp_addmem
+    jsr fp_addhalf
     jsr fp_qint             ; nine digits (or exactly 10^9)
     ldx #3
 fo_e9:

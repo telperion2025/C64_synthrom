@@ -226,6 +226,15 @@ twbit_0:
     jmp t_put
 
 ; T_LEAD/T_LEADH short pulses
+; T_RUN at the block's first byte, the checksum 0; A = 0
+t_first:
+    lda T_BEG
+    sta T_RUN
+    lda T_BEG+1
+    sta T_RUN+1
+    lda #0
+    sta T_CHK
+    rts
 t_wlead:
     ldx #0
     jsr t_put
@@ -253,12 +262,7 @@ twk_cd:
     lda T_CD
     and #$0F
     bne twk_cd
-    lda #0
-    sta T_CHK
-    lda T_BEG
-    sta T_RUN
-    lda T_BEG+1
-    sta T_RUN+1
+    jsr t_first
 twk_data:
     lda T_RUN
     cmp T_END
@@ -457,14 +461,9 @@ trk_cd:
     and #$0F
     cmp #1
     bne trk_cd
-    lda #0
-    sta T_CHK
+    jsr t_first
     sta T_ERR
     sta T_XTRA
-    lda T_BEG
-    sta T_RUN
-    lda T_BEG+1
-    sta T_RUN+1
 trk_data:
     jsr tape_read_pulse
     cmp #2
@@ -667,14 +666,12 @@ t_match:
     ldy #0
 tm_loop:
     cpy FNLEN
-    beq tm_yes
+    beq tm_no               ; (Z set: all the same)
     lda (FNADR),y
     cmp TAPE_BUF+5,y
     bne tm_no
     iny
     bne tm_loop
-tm_yes:
-    lda #0
 tm_no:
     rts
 

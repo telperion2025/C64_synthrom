@@ -349,6 +349,7 @@ scnkey_impl:
     cpx #$FF                ; (and on their own KEYLOG running only for a key)
     bne scn_some
     sta LSTX
+scn_col7:
     lda #$7F
     sta $DC00
     rts
@@ -499,6 +500,8 @@ rpt_codes:
 ctrl_30:                    ; CTRL with 0-9 : ; < =
     .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F
 .pin $EB48, scn_log
+.pin $EB3B, scn_col7
+.pin $E8D0, do_rts          ; (one game only needs it to return)
 
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
@@ -724,11 +727,9 @@ ch_line:
     jmp set_line_ptrs
 ch_ret:
     rts
-ch_rvs_on:
-    lda #1
-    .byte $2C               ; (BIT abs: skips the LDA #0)
-ch_rvs_off:
-    lda #0
+ch_rvs:
+    txa                     ; (X = the code's place in ctl_codes: odd for on)
+    and #1
     sta RVS
     rts
 ch_left:
@@ -772,12 +773,12 @@ ch_del_end:
     sta (PNT),y
     rts
 
-ch_lower:
+ch_case:
+    txa                     ; (even for lower case)
+    lsr a
     lda $D018
     ora #$02
-    bne ch_set              ; (always)
-ch_upper:
-    lda $D018
+    bcc ch_set
     and #$FD
 ch_set:
     sta $D018
@@ -900,13 +901,13 @@ ctl_codes:
     .byte $14,$13,$93,$12,$92,$1D,$9D,$11,$91,$0D
     .byte $0E,$8E,$08,$09,$94,$8D
 ctl_lo:
-    .byte <ch_del+$FFFF, <scr_home+$FFFF, <do_clr+$FFFF, <ch_rvs_on+$FFFF, <ch_rvs_off+$FFFF
+    .byte <ch_del+$FFFF, <scr_home+$FFFF, <do_clr+$FFFF, <ch_rvs+$FFFF, <ch_rvs+$FFFF
     .byte <ch_right+$FFFF, <ch_left+$FFFF, <ch_down+$FFFF, <ch_up+$FFFF, <ch_cr+$FFFF
-    .byte <ch_lower+$FFFF, <ch_upper+$FFFF, <ch_lock+$FFFF, <ch_unlock+$FFFF, <ch_insert+$FFFF, <ch_cr+$FFFF
+    .byte <ch_case+$FFFF, <ch_case+$FFFF, <ch_lock+$FFFF, <ch_unlock+$FFFF, <ch_insert+$FFFF, <ch_cr+$FFFF
 ctl_hi:
-    .byte >ch_del+$FFFF, >scr_home+$FFFF, >do_clr+$FFFF, >ch_rvs_on+$FFFF, >ch_rvs_off+$FFFF
+    .byte >ch_del+$FFFF, >scr_home+$FFFF, >do_clr+$FFFF, >ch_rvs+$FFFF, >ch_rvs+$FFFF
     .byte >ch_right+$FFFF, >ch_left+$FFFF, >ch_down+$FFFF, >ch_up+$FFFF, >ch_cr+$FFFF
-    .byte >ch_lower+$FFFF, >ch_upper+$FFFF, >ch_lock+$FFFF, >ch_unlock+$FFFF, >ch_insert+$FFFF, >ch_cr+$FFFF
+    .byte >ch_case+$FFFF, >ch_case+$FFFF, >ch_lock+$FFFF, >ch_unlock+$FFFF, >ch_insert+$FFFF, >ch_cr+$FFFF
 
 ; PETSCII colour codes in VIC colour order (PRG colour table)
 colour_codes:

@@ -300,6 +300,7 @@ synchr:
     ldy #0
     cmp (TXTPTR),y
     bne sy_syn
+sy_get:
     jmp CHRGET
 sy_syn:
     jmp syntax_err

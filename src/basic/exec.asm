@@ -77,24 +77,19 @@ es_done:
 
 ; --- END, STOP, CONT, RUN/STOP ---------------------------------------------------
 do_stop:
-    bne es_done             ; something follows: ?SYNTAX from NEWSTT
-    lda #$FF
-    bne end_go
+    bne es_done             ; something follows: ?SYNTAX ERROR
+    sec
+    bcs end_go              ; (always)
 do_end:
     bne es_done
-    lda #0
+    clc
 end_go:
-    tax
-    pla                     ; back to READY. with FOR/GOSUB frames kept
+    pla                     ; back to READY. without returning to NEWSTT
     pla
-    txa
-    pha
+    php
     jsr save_cont
-    pla
-    beq ns_ready
-    bne brk_ready           ; (always)
-
-; RUN/STOP between statements: BREAK [IN <line>]
+    plp
+    bcc ns_ready
 do_break:
 brk_ready:
     jsr brk_msg
@@ -158,6 +153,7 @@ do_goto:
 goto_line:
     jsr find_line
     bcs gl_found
+gl_undef:
     ldx #ERR_UNDEF
     jmp basic_error
 gl_found:
@@ -214,10 +210,7 @@ rt_scan:
     beq rt_found
     cmp #$81
     bne rt_err
-    txa                     ; a FOR frame inside the subroutine: drop it
-    clc
-    adc #18
-    tax
+    jsr frame_up                     ; a FOR frame inside the subroutine: drop it
     txs
     bne rt_scan             ; (always)
 rt_found:
@@ -386,6 +379,13 @@ new_go:                     ; ($A644)
     jmp run_clr             ; (back to a caller as well: programs call $A644)
 
 ; --- FOR / NEXT ------------------------------------------------------------------
+; X = the stack pointer above the FOR frame at X; C clear
+frame_up:
+    txa
+    clc
+    adc #18
+    tax
+    rts
 ; FOR frame on the stack, 18 bytes, token on top:
 ;   +0 $81  +1/+2 variable  +3 step sign  +4..+8 step  +9..+13 limit
 ;   +14/+15 text pointer at the end of the FOR statement  +16/+17 line
@@ -402,10 +402,7 @@ do_for:
     pla
     jsr find_for            ; FOR on a variable already looping: that loop
     bcc for_new             ; and the ones inside it end
-    txa
-    clc
-    adc #18
-    tax
+    jsr frame_up
     txs
 for_new:
     jsr stk_check
@@ -488,16 +485,13 @@ ff_loop:
     bne ff_none
     lda FORPNT+1
     beq ff_yes
-    cmp $0103,x
+    eor $0103,x
     bne ff_next
-    lda FORPNT
-    cmp $0102,x
+    lda $0102,x
+    cmp FORPNT
     beq ff_yes
 ff_next:
-    txa
-    clc
-    adc #18
-    tax
+    jsr frame_up
     bcc ff_loop
 ff_none:
     clc
@@ -556,15 +550,10 @@ nx_back:
     bne nx_back
     jmp newstt
 nx_done:
-    txa
-    clc
-    adc #18
-    tax
+    jsr frame_up
     txs
-    jsr CHRGOT
-    cmp #$2C                ; NEXT I,J
+    jsr lsv_comma           ; NEXT I,J
     bne nx_end
-    jsr CHRGET
     jmp nx_var
 nx_end:
     jmp newstt

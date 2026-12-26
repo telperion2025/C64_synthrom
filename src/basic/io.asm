@@ -13,10 +13,10 @@ do_verify:
 do_save:
     lda #2
     sta LSVTOK
-    lda #1
-    sta LSVDEV
-    lda #0
-    sta LSVSA
+    ldx #1
+    stx LSVDEV
+    dex
+    stx LSVSA
     jsr $FFBD               ; SETNAM: no name yet (A = 0)
     jsr CHRGOT
     beq lsv_go
@@ -27,13 +27,10 @@ lsv_go:
     ldx LSVDEV
     ldy LSVSA
     jsr $FFBA               ; SETLFS
-    ldx CURLIN+1            ; messages in direct mode only
-    inx
-    beq lsv_msg
+    lda CURLIN+1            ; messages in direct mode only ($80)
+    cmp #$FF
     lda #0
-    .byte $2C
-lsv_msg:
-    lda #$80
+    ror a
     jsr $FF90
     lda LSVTOK
     cmp #2
@@ -50,7 +47,7 @@ lsv_msg:
     ldx #ERR_LOAD
     lda LSVTOK
     beq lsv_e
-    ldx #ERR_VERIFY
+    dex                     ; (ERR_VERIFY)
     bne lsv_e
 lsv_ok:
     lda LSVTOK

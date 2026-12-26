@@ -27,24 +27,23 @@ sys_back:
 
 ; WAIT address, mask [, xor]: until ((PEEK(address) EOR xor) AND mask) <> 0
 do_wait:
-    jsr getadr
-    lda LINNUM
-    pha
-    lda LINNUM+1
-    pha
-    jsr com_byte
+    jsr adr_byte
     stx M5D
     lda #0
     sta M5T0
     jsr lsv_comma
     bne dw_go
+    lda LINNUM
+    pha
+    lda LINNUM+1
+    pha
     jsr getbyt
-    stx M5T0
-dw_go:
     pla
     sta LINNUM+1
     pla
     sta LINNUM
+    stx M5T0
+dw_go:
     ldy #0
 dw_loop:
     lda (LINNUM),y

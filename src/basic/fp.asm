@@ -90,6 +90,7 @@ fp_round:
     beq fr_done
     asl FACOV
     bcc fr_done
+fr_inc:                     ; ($BC23: round up)
     jsr fp_inc32
     bne fr_done
     lda #$80                ; 1.111...1 + 1: the next power of two
@@ -463,6 +464,12 @@ fmb_shift:
     dex
     bne fmb_loop
     rts
+
+; FAC = FAC + 1/2 ($B849)
+fp_addhalf:
+    lda #<fc_half
+    ldy #>fc_half
+    jmp fp_addmem
 
 ; --- divide -------------------------------------------------------------
 

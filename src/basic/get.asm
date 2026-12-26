@@ -36,10 +36,8 @@ gt_empty:
     jsr str_mktemp
 gt_store:
     jsr assign
-    jsr CHRGOT
-    cmp #$2C
+    jsr lsv_comma
     bne gt_done
-    jsr CHRGET
     jmp gt_body
 gt_done:
     rts

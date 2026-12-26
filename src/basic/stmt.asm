@@ -28,10 +28,8 @@ in_ask:
     ldy #>in_q
     jsr in_line
     beq in_empty
-    lda #<BUFM1
-    sta INPPTR
-    lda #>BUFM1
-    sta INPPTR+1
+    stx INPPTR              ; (X/Y = BUFM1 from read_line)
+    sty INPPTR+1
     lda #0
     sta INPFLG
     jmp rd_core
@@ -161,10 +159,8 @@ rc_err:
 rc_store:
     jsr in_swap
     jsr assign
-    jsr CHRGOT
-    cmp #$2C
+    jsr lsv_comma
     bne rc_end
-    jsr CHRGET
     jmp rd_core
 rc_end:
     bit INPFLG

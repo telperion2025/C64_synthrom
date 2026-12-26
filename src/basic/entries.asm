@@ -37,6 +37,7 @@ fp_divmem:
     jsr fp_ldarg
     beq fd_zero
     jmp fp_div              ; $BB14: FAC = ARG / FAC
+    jmp fp_div              ; $BB17
 fd_zero:
     ldx #ERR_DIV0
     jmp basic_error
@@ -48,8 +49,7 @@ fd_zero:
 .pin $B79E, getbyt          ; a byte -> X
 .pin $B7A1, conint          ; FAC -> X, a byte
 .org $B7EB                  ; an address -> LINNUM, a comma, a byte -> X
-    jsr getadr
-    jmp com_byte
+    jmp adr_byte
 ; ($B7F4) address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)
 .org $B7F4
 getadr:
@@ -69,9 +69,9 @@ facadr:
     rts
 fa_illq:
     jmp illq_err
-.org $B815                  ; (its end is $B827, X into (LINNUM), and $B828, A)
-; POKE address, value
-do_poke:
+; an address -> LINNUM, a comma, a byte -> X (LINNUM survives the byte's
+; expression)
+adr_byte:
     jsr getadr
     lda LINNUM
     pha
@@ -82,7 +82,12 @@ do_poke:
     sta LINNUM+1
     pla
     sta LINNUM
-poke_x:                     ; ($B827)
+    rts
+; POKE address, value
+.org $B824
+do_poke:
+    jsr adr_byte
+poke_x:                     ; ($B827: X into (LINNUM); $B828: A)
     txa
     ldy #0
     sta (LINNUM),y
@@ -116,3 +121,22 @@ poke_x:                     ; ($B827)
 .pin $BE68, e_getti         ; GETTI: TI$ digits of the clock in FAC at $00FF
 .pin $A644, new_go          ; NEW, past the test for more text
 .pin $A408, room_ay      ; is there room up to A (low) / Y (high)?
+.pin $A613, e_fndlin        ; the line LINNUM
+.pin $A8E3, gl_undef        ; ?UNDEF'D STATEMENT ERROR
+.pin $AAA4, pr_item         ; PRINT: the item that starts with A
+.pin $B849, fp_addhalf      ; FAC = FAC + 1/2
+.pin $BAE2, fp_mul10        ; FAC = FAC * 10
+.pin $BAFE, fp_div10        ; FAC = FAC / 10
+.pin $BC23, fr_inc          ; FAC's mantissa + 1, for rounding
+; Places single games jump into the middle of something at, where all they
+; see is that it returns (with zeros in A, X and Y)
+.pin $ABA4, b_rts
+.pin $AEA0, sy_get
+.pin $B5DE, b_zero
+.pin $BD41, b_zero
+b_zero:
+    lda #0
+    tax
+    tay
+b_rts:
+    rts

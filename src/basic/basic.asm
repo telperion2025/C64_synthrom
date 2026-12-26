@@ -368,8 +368,6 @@ cr_next:
     stx MODE
     beq cr_copy
 cr_dquote:
-    cmp #$22
-    bne cr_copy
 cr_quote:
     cmp #$22
     bne cr_copy
@@ -380,11 +378,7 @@ cr_quote:
     bne cr_copy
 cr_norm:
     cmp #$22
-    bne cr_n2
-    ldx #$80
-    stx MODE
-    bne cr_copy
-cr_n2:
+    beq cr_quote
     cmp #$3F
     bne cr_n3
     lda #$99                ; ? is PRINT
@@ -403,14 +397,13 @@ cr_try:
     lda (TXTPTR),y
     bcc cr_copy             ; (always)
 cr_tok:
-    cmp #$8F                ; REM
-    bne cr_tdata
     ldx #$20
-    stx MODE
-cr_tdata:
+    cmp #$8F                ; REM
+    beq cr_mode
+    ldx #$40
     cmp #$83                ; DATA
     bne cr_copy
-    ldx #$40
+cr_mode:
     stx MODE
 cr_copy:
     ldx SCR1
@@ -531,6 +524,15 @@ lg_done:
     rts
 lg_syn:
     jmp syntax_err
+
+; the same, with the line's address in $5F/$60 (FNDLIN, $A613)
+e_fndlin:
+    jsr find_line
+    lda PTRA
+    sta $5F
+    lda PTRA+1
+    sta $60
+    rts
 
 ; the line LINNUM: C set and PTRA at it; else C clear and PTRA at the first
 ; line after it (or the end of the program)
@@ -1045,8 +1047,7 @@ fn_peek:
     lda (LINNUM),y
     jmp fac_byte
 fn_abs:
-    lda #0
-    sta FACSGN
+    lsr FACSGN              ; (bit 7 is the sign)
     rts
 fn_pos:
     lda $D3
@@ -1054,6 +1055,10 @@ fn_pos:
 
 do_restore:
     jsr tt_m1
-    stx DATPTR
-    sta DATPTR+1
+    tay
+    txa
+    nop
+    nop
+    sta DATPTR              ; ($A824: DATA from A (low) / Y (high))
+    sty DATPTR+1
     rts
