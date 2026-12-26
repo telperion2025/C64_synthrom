@@ -5,7 +5,8 @@ NDX    = $C6
 SFDX   = $CB        ; matrix index of the key down now, 64 = none
 LSTX   = $C5        ; matrix index seen on the previous scan
 SHFLAG = $028D      ; bit 0 SHIFT, bit 1 C=, bit 2 CTRL
-KBTMP  = $F5        ; keyboard scan scratch (row bits, row count)
+KEYTAB = $F5        ; -> the key table of the last scan that saw a key
+KBTMP  = KEYTAB     ; (its low byte holds the row bits during the scan)
 ROW    = $D6        ; TBLX, cursor row
 PNT    = $D1        ; $D1/$D2 start of the cursor's screen line
 USER   = $F3        ; $F3/$F4 start of the cursor's colour line
@@ -396,7 +397,7 @@ scn_ctrl:
     ora SHFLAG
     sta SHFLAG
     lda KBTMP
-    jmp scn_next
+    bne scn_next            ; (always: the 1 that ends the bits)
 scn_end:
     lda #$7F                ; column 7 selected again (inline: the IRQ
     sta $DC00               ; stays as shallow on the stack as stock's)
@@ -415,24 +416,26 @@ scn_log:                    ; the default, at $EB48
     sta $D018
 scn_keys:
     ldy SFDX
-    cpy #64
-    beq scn_idle
     ldx SHFLAG              ; CTRL over C= over SHIFT: the table 65 bytes
     cpx #4                  ; apart from keytab
     bcs scn_ctl_key
-    tya
-    adc scn_sel,x           ; (C clear)
-    tay
-    lda keytab,y
+    lda scn_tlo,x           ; programs look keys up through this pointer
+    sta KEYTAB              ; themselves after calling us
+    lda scn_thi,x
+    sta KEYTAB+1
+    lda (KEYTAB),y
+    cpy #64
+    beq scn_idle
 scn_have:                   ; A = the key's PETSCII code, 0 for none
+    tay
     ldx SFDX
     cpx LSTX
     beq scn_same
     stx LSTX                ; a new key: typed now, repeats after 16 scans
     ldx #16
     stx DELAY
-scn_put:
-    tay
+scn_put:                    ; (the code in Y)
+    tya
     beq scn_none
 scn_store:                  ; ($EB35) A into the keyboard buffer
     ldx NDX
@@ -442,13 +445,31 @@ scn_store:                  ; ($EB35) A into the keyboard buffer
     inc NDX
 scn_none:
     rts
+; CTRL: a letter (and @ [ \ ] ^) gives its code - $40; digits and : ; =
+; from the table; anything else nothing
+scn_ctl_key:
+    lda keytab,y
+    cmp #$30
+    bcc scn_cno
+    cmp #$3E
+    bcc scn_cdig
+    cmp #$5F
+    bcs scn_cno
+    and #$1F
+    bpl scn_have            ; (always)
+scn_cdig:
+    tax
+    lda ctrl_30+$FFD0,x     ; (ctrl_30 - $30)
+    bne scn_have
+scn_cno:
+    lda #0
+    beq scn_have            ; (always)
 scn_idle:
     sty LSTX
     rts
 ; the same key still down: it repeats every 4 scans once DELAY has run
 ; out, while the program keeps up (the buffer is empty)
 scn_same:
-    tay
     bit RPTFLG
     bmi scn_rpt
     bvs scn_none
@@ -471,40 +492,22 @@ sr_count:
     lda #4
     sta KOUNT
     lda NDX
-    bne scn_none
-    tya
-    jmp scn_put
+    beq scn_put
+    rts
 rpt_codes:
     .byte $14,$20,$1D,$11   ; DEL, space, cursor right and down
-; CTRL: a letter (and @ [ \ ] ^) gives its code - $40; digits and : ; =
-; from the table; anything else nothing
-scn_ctl_key:
-    lda keytab,y
-    cmp #$30
-    bcc scn_cno
-    cmp #$40
-    bcc scn_cdig
-    cmp #$5F
-    bcs scn_cno
-    and #$1F
-    bpl scn_have            ; (always)
-scn_cno:
-    lda #0
-    beq scn_have            ; (always)
-scn_cdig:
-    tax
-    lda ctrl_30+$FFD0,x     ; (ctrl_30 - $30)
-    jmp scn_have
-ctrl_30:                    ; CTRL with 0-9 : ; < = > ?
-    .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F,$00,$00
+ctrl_30:                    ; CTRL with 0-9 : ; < =
+    .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F
 .pin $EB48, scn_log
 
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
     .byte $FF               ; none: "key" 64, no key, when a joystick in port 1
                             ; is up. So up types nothing, as on the stock ROM
-scn_sel:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
-    .byte 0,65,130,0        ; (SHIFT and C= together: the plain character)
+scn_tlo:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
+    .byte <keytab,<keytab_shift,<keytab_cbm,<keytab
+scn_thi:                    ; (SHIFT and C= together: the plain character)
+    .byte >keytab,>keytab_shift,>keytab_cbm,>keytab
 ; PETSCII for each matrix position, index = column*8 + row (column = the
 ; $DC00 bit driven low, row = the $DC01 bit read low). 0 = no character
 ; (SHIFT, C=, CTRL). Matrix positions are from the Programmer's Reference Guide.
@@ -801,11 +804,11 @@ ch_ins_loop:
     dey
     jmp ch_ins_loop
 ch_ins_gap:
+    inc INSRT
     lda #$20
     sta (PNT),y
     lda COLOR
     sta (USER),y
-    inc INSRT
 ch_ins_done:
     rts
 ; PNT ($D1) and USER ($F3) point at the cursor row's screen and colour line
