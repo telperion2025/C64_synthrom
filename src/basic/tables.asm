@@ -35,9 +35,10 @@ rel_bits:
 rsvd_names:
     .byte $54,$54,$53,$49,$C9,$54
 vec_init:
-    .word err_def, main_def, crunch_def, qplop_def, gone_def, eval_def
+    .word $E38B, $A483, $A57C, $A71A, $A7E4, $AE86  ; (pinned: programs that
+                            ; save page 3 with their code bring these back)
 adray_init:
-    .word facint16, fp_from_ay
+    .word $B1AA, $B391
 zero5:
     .byte 0,0,0,0,0
 

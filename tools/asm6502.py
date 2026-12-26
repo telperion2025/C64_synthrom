@@ -244,6 +244,8 @@ def find_blocks(seq, info):
             cur, need_new, after_org = None, True, True
             continue
         if k == "pin":
+            if cur is not None and cur["data"]:
+                need_new = True         # (a table ends at a pin: the next may be pinned)
             if cur is not None:
                 bstart[p] = cur["start"]
             continue
@@ -459,6 +461,10 @@ def _layout(seq, info, lenient):
             done = True
             break
         if not done:
+            at_label = [p for p in range(n) if seq[p][0] == target]
+            if at_label and next((info[p][0] for p in range(at_label[0], n)
+                                  if info[p][0] is not None), None) == "data":
+                raise SyntaxError("no room for the table %s at its pin $%04X" % (target, at))
             if at + 3 > r["end"] or any(f[0] < at + 3 and at < f[0] + f[1] for f in fixed):
                 raise SyntaxError("no room for the JMP of pin $%04X (%s)" % (at, target))
             fixed.append((at, 3, None, target))

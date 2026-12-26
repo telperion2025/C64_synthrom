@@ -4,9 +4,9 @@
 ; SYS address: A, X, Y and P come from $030C-$030F and go back there
 do_sys:
     jsr getadr
-    lda #>sys_pre           ; the routine's RTS lands on sys_back
+    lda #>sys_back+$FFFF    ; the routine's RTS lands on sys_back
     pha
-    lda #<sys_pre
+    lda #<sys_back+$FFFF
     pha
     ldy $030E
     ldx $030D
@@ -15,8 +15,6 @@ do_sys:
     lda $030C
     plp
     jmp (LINNUM)
-sys_pre:
-    .byte $EA
 sys_back:
     php
     sty $030E

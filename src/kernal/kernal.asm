@@ -6,7 +6,6 @@ SFDX   = $CB        ; matrix index of the key down now, 64 = none
 LSTX   = $C5        ; matrix index seen on the previous scan
 SHFLAG = $028D      ; bit 0 SHIFT, bit 1 C=, bit 2 CTRL
 KBTMP  = $F5        ; keyboard scan scratch (row bits, row count)
-KBCNT  = $F6
 ROW    = $D6        ; TBLX, cursor row
 PNT    = $D1        ; $D1/$D2 start of the cursor's screen line
 USER   = $F3        ; $F3/$F4 start of the cursor's colour line
@@ -14,6 +13,7 @@ SCRTMP = $AC        ; $AC/$AD scratch pointer for scrolling
 DATA   = $D7        ; last character through CHROUT
 RVS    = $C7        ; reverse-on flag
 QTSW   = $D4
+LNMX   = $D5
 INSRT  = $D8
 CRSW   = $D0        ; nonzero: CHRIN is handing out a line read from the screen
 INDX   = $C8        ; end (exclusive) of that line
@@ -360,6 +360,10 @@ scnkey_impl:
     ldy #0
     lda #64
     sta SFDX
+    stx $DC00               ; all columns at once: mostly no key is down, and
+    lda $DC01               ; programs count on the interrupt being short then
+    cmp #$FF
+    beq scn_end
 scn_col:
     lda cols,x
     sta $DC00
@@ -367,12 +371,11 @@ scn_settle:
     lda $DC01
     cmp $DC01
     bne scn_settle
-    sta KBTMP
-    lda #8
-    sta KBCNT
+    sec                     ; the row bits stay in A (an interrupt's scan
+    ror a                   ; may come between), a 1 above them ends them
 scn_row:
-    lsr KBTMP
     bcs scn_next            ; bit high: key up
+    sta KBTMP
     cpy #15                 ; left SHIFT
     beq scn_shift
     cpy #52                 ; right SHIFT
@@ -382,7 +385,17 @@ scn_row:
     cpy #58                 ; CTRL
     beq scn_ctrl
     sty SFDX
-    jmp scn_next
+scn_next:
+    iny
+    cpy #65
+    beq scn_end
+    cmp #1
+    beq scn_coldone
+    lsr a
+    bpl scn_row             ; (always)
+scn_coldone:
+    inx
+    bne scn_col             ; (always)
 scn_shift:
     lda #1
     .byte $2C               ; (BIT abs: skips the next LDA)
@@ -391,16 +404,11 @@ scn_cbm:
     .byte $2C
 scn_ctrl:
     lda #4
-scn_mod:
     ora SHFLAG
     sta SHFLAG
-scn_next:
-    iny
-    dec KBCNT
-    bne scn_row
-    inx
-    cpx #8
-    bne scn_col
+    lda KBTMP
+    jmp scn_next
+scn_end:
     lda #$7F                ; column 7 selected again (inline: the IRQ
     sta $DC00               ; stays as shallow on the stack as stock's)
     jmp (KEYLOG)            ; (programs hook this to filter keys)
@@ -497,15 +505,17 @@ scn_cno:
 scn_cdig:
     tax
     lda ctrl_30+$FFD0,x     ; (ctrl_30 - $30)
-    bcc scn_have            ; (always)
+    jmp scn_have
 ctrl_30:                    ; CTRL with 0-9 : ; < = > ?
     .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F,$00,$00
 .pin $EB48, scn_log
 
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
+    .byte $FF               ; none: "key" 64, no key, when a joystick in port 1
+                            ; is up. So up types nothing, as on the stock ROM
 scn_sel:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
-    .byte 0,65,130,130
+    .byte 0,65,130,0        ; (SHIFT and C= together: the plain character)
 ; PETSCII for each matrix position, index = column*8 + row (column = the
 ; $DC00 bit driven low, row = the $DC01 bit read low). 0 = no character
 ; (SHIFT, C=, CTRL). Matrix positions are from the Programmer's Reference Guide.
@@ -568,6 +578,7 @@ scr_chrout:
     pla
     tax
     pla
+    cli                     ; (as stock leaves it: programs count on it)
     clc
     rts
 
@@ -579,33 +590,31 @@ chrout_screen:
 ch_cr_far:
     jmp ch_cr
 ch_not_cr:
+    tax                     ; the characters first: they are what programs
+    and #$7F                ; print most
+    cmp #$20
+    txa
+    bcs ch_printable
     ldx QTSW                ; quote mode or pending inserts: control codes
     bne ch_quoted           ; are shown as reversed characters
     ldx INSRT
     beq ch_live
 ; quote mode / insert mode: $00-$1F show as reversed screen codes $80-$9F,
-; $80-$9F as reversed $C0-$DF (PETSCII code minus $40). DEL still deletes
-; in quote mode, but not while inserts are pending.
+; $80-$9F as reversed $C0-$DF. DEL still deletes in quote mode, but not
+; while inserts are pending.
 ch_quoted:
     cmp #$14
     bne ch_q_ctl
     ldx INSRT
     beq ch_live
 ch_q_ctl:
-    cmp #$20
-    bcc ch_q_low
     cmp #$80
-    bcc ch_q_print
-    cmp #$A0
-    bcs ch_q_print
-    and #$7F
-    ora #$C0                ; $80-$9F -> $C0-$DF
-    bmi ch_store            ; (always)
-ch_q_low:
+    bcs ch_q_high
     ora #$80
     bmi ch_store            ; (always)
-ch_q_print:
-    jmp ch_printable
+ch_q_high:
+    ora #$40
+    bmi ch_store            ; (always)
 ch_live:
     ldx #15
 ch_colour_find:
@@ -623,18 +632,14 @@ ch_ctl_find:
 ch_ctl_next:
     dex
     bpl ch_ctl_find
-    bmi ch_printable        ; always (X wrapped to $FF)
+    rts                     ; the rest do nothing
 ch_ctl_go:                  ; the handler's address - 1, then RTS to it
     lda ctl_hi,x
     pha
     lda ctl_lo,x
     pha
     rts
-ch_ret_near:
-    rts
 ch_printable:
-    cmp #$20
-    bcc ch_ret_near
     cmp #$22
     bne ch_not_quote
     pha
@@ -645,8 +650,6 @@ ch_printable:
 ch_not_quote:
     cmp #$80
     bcc ch_low
-    cmp #$A0
-    bcc ch_ret_near         ; other $80-$9F control codes: ignored
     cmp #$FF
     beq ch_pi
     cmp #$C0
@@ -963,6 +966,8 @@ si_vars:
     sta HIBASE,x
     dex
     bpl si_vars
+    lda #39                 ; (programs read the line length, $D5)
+    sta LNMX
     lda #0
     sta NDX
     sta RVS
@@ -1340,6 +1345,7 @@ nmi_exit:
 .pin $E9F0, slp_x           ; PNT = the start of screen row X
 .pin $EB35, scn_store
 .pin $E394, B_cold
+.pin $E38B, B_err_def       ; the default of the vector $0300
 ; the serial bus lines, for programs with their own transfer code
 .pin $EE85, clk_hi          ; release CLK
 .pin $EE8E, clk_lo

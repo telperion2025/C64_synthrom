@@ -271,6 +271,11 @@ clr_vars:
 .pin $A474, ready
 .pin $A81D, do_restore      ; RESTORE
 .pin $A871, do_run          ; RUN (flags as from CHRGET)
+.pin $A483, main_def        ; the defaults of the vectors $0302-$030A
+.pin $A57C, crunch_def
+.pin $A71A, qplop_def
+.pin $A7E4, gone_def
+.pin $AE86, eval_def
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement
 
@@ -289,6 +294,7 @@ stk_init:                   ; ($A67A) empty BASIC stack
     pha
     tya
     pha
+    lda #0                  ; (Z set, as programs that go on to $A871 need)
     rts
 
 ; run from the program's start (TXTPTR on the 0 before it)
