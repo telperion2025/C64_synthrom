@@ -86,6 +86,7 @@ eval_def:
 ; 0-65535
 .org $B7F4
     jmp getbyt
+.org $B7F7
 facadr:
     lda FACSGN
     bmi fa_illq

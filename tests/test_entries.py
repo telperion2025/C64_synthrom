@@ -203,12 +203,12 @@ def test_stop_call_of_the_serial_load():
         mem[label("load_end")] = 0x60
         mem[0x0328], mem[0x0329] = 0x80, 0xCF
         mem[0x90] = mem[0x93] = 0
-        mem[0xAE], mem[0xAF] = 0x00, 0x20
+        mem[0xAE], mem[0xAF] = 0x26, 0x20       # (also at $2029)
     cpu, mem = call(label("load_data"), setup=setup)
     for i in range(1, 6):
         assert mem[0xCD00 + i] == 0x70 + i, "X = $%02X" % mem[0xCD00 + i]
         assert mem[0xCE00 + i] == 0 and mem[0xCF00 + i] & 3 == 2, "A and flags"
-    assert bytes(mem[0x2000:0x2005]) == bytes(range(0x71, 0x76))
+    assert bytes(mem[0x2026:0x202B]) == bytes(range(0x71, 0x76))
 
 
 def test_ready_before_the_program_is_relinked():
@@ -234,6 +234,46 @@ def test_small_entries_of_disk_loaders():
     for a, name in ((0xE12A, "do_sys"), (0xE147, "sys_back"), (0xE16F, "lsv_run"),
                     (0xE25A, "nam_str")):
         assert target(rom, a) == label(name, "basic"), "$%04X" % a
+
+
+def test_open_and_close_on_the_drive():
+    def setup(sa, name):
+        def f(mem):
+            for a in (label("iec_ciout"), label("fa_listen")):
+                mem[a] = 0x60                       # no drive: count nothing
+            mem[label("fa_open")] = 0x38            # SEC, RTS: OPEN got here
+            mem[label("fa_open") + 1] = 0x60
+            mem[label("fa_close"):label("fa_close") + 4] = bytes([0x85, 0xFB, 0x38, 0x60])
+            mem[0x90], mem[0xB9], mem[0xB7] = 0x40, sa, name
+        return f
+    for sa, name, opened in ((0x60, 1, 1), (0x60, 0, 0), (0xFF, 1, 0)):
+        cpu, mem = call(0xF3D5, setup=setup(sa, name))
+        assert (cpu.c, mem[0x90]) == (opened, 0), "OPEN %02X %d" % (sa, name)
+        assert cpu.a == (0xF0 if opened else cpu.a)
+    for addr, sa, sent in ((0xF642, 0x62, 0xE2), (0xF642, 0xFF, 0), (0xF646, 0xFF, 0xEF)):
+        cpu, mem = call(addr, setup=setup(sa, 1))
+        assert mem[0xFB] == sent and cpu.c == 0, "$%04X %02X" % (addr, sa)
+
+
+def test_end_of_a_program_set_from_its_page():
+    cpu, mem = call(0xA657, a=0x20, sp=0x80)
+    assert mem[0x2E] == 0x20 and mem[0x30] == mem[0x32] == 0x20
+
+
+def test_number_to_address():
+    def setup(mem):
+        mem[0x61:0x67] = bytes([0x8C, 0x81, 0x90, 0, 0, 0])
+    cpu, mem = call(0xB7F7, setup=setup)
+    assert (cpu.a, cpu.y, mem[0x15], mem[0x14]) == (8, 0x19, 8, 0x19)
+
+
+def test_read_timeout_status():
+    # a loader tests the end-of-file bit alone
+    cpu, mem = sim6502.boot(KERNAL, BASIC)
+    mem[0x90] = 0
+    cpu.pc, cpu.sp = label("rx_timeout"), 0xF0
+    cpu.run(200)
+    assert mem[0x90] == 0x42
 
 
 def main():

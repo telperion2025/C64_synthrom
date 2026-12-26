@@ -108,12 +108,9 @@ tx_bit:
     ora #IEC_DATA_OUT       ; DATA low = 0
 tx_bit_set:
     sta IEC_PORT
-    lda #8                  ; setup ~40 us with CLK low
-    jsr delay
-    jsr clk_hi              ; bit valid while CLK released
-    lda #12                 ; ~60 us
-    jsr delay
-    jsr clk_lo
+    jsr clk_hi              ; bit valid while CLK is released: 26 us (the
+    jsr clk_lo              ; protocol asks for 20), low for about 80. Copy
+                            ; protections count on a command's duration
     jsr data_hi
     dec IECCNT
     bne tx_bit

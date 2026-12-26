@@ -171,6 +171,19 @@ def test_run_with_a_line_number_restores():
     assert m.line("RUN 10") == ["7"]                # not ?OUT OF DATA
 
 
+def test_messages_are_off_while_a_program_runs():
+    m = Machine()
+    assert m.mem[0x9D] == 0x80
+    m.line("10 POKE 828,PEEK(157):POKE 157,64")
+    m.line("RUN")
+    assert m.mem[828] == 0 and m.mem[0x9D] == 0x80
+
+
+def test_shifted_space_in_a_line():
+    m = Machine()                                   # left out, not an error
+    assert m.line("PRINT\xa07")[-1] == "7"
+
+
 def test_screen_editor():
     """RETURN reads the line back from the screen: a listed line edited in
     place becomes a new line; a line typed past column 39 continues on the

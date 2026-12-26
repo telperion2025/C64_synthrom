@@ -79,7 +79,8 @@ see NOTICE). Nothing in `tools/` is part of the shipped ROM image.
   moved routine from it with a page crossing is a WARNING. `.above $ADDR`
   keeps a file's routines above an address as far as they fit (the KERNAL's
   above $E500: programs that run a copy of the KERNAL in RAM copy it from
-  there, and leave out BASIC's part of the image below). `ASM_LAYOUT=1`
+  there, and leave out BASIC's part of the image below). `.table` starts a
+  table that may be laid out apart from the one before it. `ASM_LAYOUT=1`
   lists every moved routine and the bytes left free.
 - `entry_vs_stock.py` — the BASIC ROM entry points compiled BASIC (MOSpeed)
   calls directly, probed on our ROM and on the stock ROM in VICE (local black
