@@ -577,18 +577,18 @@ pn_skip:
     jsr isletter
     bcs pn_skip
 pn_sfx:
-    cmp #$24                ; $
-    bne pn_int
-    lda #$FF
-    sta VALTYP
-    bne pn_hi
-pn_int:
     cmp #$25                ; %
-    bne pn_rsvd
+    bne pn_str
     lda #$80
     sta INTFLG
     ora VARNAM
     sta VARNAM
+    bne pn_hi               ; (always)
+pn_str:
+    cmp #$24                ; $
+    bne pn_rsvd
+    lda #$FF
+    sta VALTYP
 pn_hi:
     lda VARNAM+1
     ora #$80
