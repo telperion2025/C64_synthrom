@@ -111,6 +111,16 @@ def test_asm_warns_timed_routine_page_crossing():
     assert "WARNING" not in err and "1 page crossings" in err, err
 
 
+def test_asm_above_keeps_a_file_high():
+    src = {"main.asm": ".org $1000\n    jmp a\n.include \"k.asm\"\n"
+                       "a:\n" + "    nop\n" * 9 + "    rts\n.pin $1010, p\np: rts\n",
+           "k.asm": "k:\n" + "    dex\n" * 9 + "    rts\n"}
+    low, _ = _asm(src)
+    assert low[3] == 0xCA, low[:32].hex()
+    high, _ = _asm(dict(src, **{"k.asm": ".above $1010\n" + src["k.asm"]}))
+    assert high[3] == 0xEA and high[0x11] == 0xCA, high[:32].hex()
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

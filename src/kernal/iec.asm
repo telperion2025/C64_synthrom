@@ -74,7 +74,7 @@ delay_1ms:                  ; ($EEB3) with the JSR, as long as stock's
 ; Entry: we hold CLK low, DATA released. Exit: CLK low, DATA released.
 iec_tx_eoi:
     sec
-    bcs iec_tx_go
+    .byte $24               ; (BIT zp: skips the CLC)
 iec_tx:
     clc
 iec_tx_go:
@@ -167,13 +167,11 @@ rx_wait_clk:
     jsr delay
     beq rx_ready            ; (always: delay ends with A = 0)
 rx_timeout:
-    lda #$02                ; read timeout
-    ora STATUS
-    sta STATUS
     jsr data_lo
     lda #0
     sta IECBYT
-    beq rx_exit             ; (always)
+    lda #$02                ; read timeout
+    bne rx_status           ; (always)
 rx_clk_low:
     lda #8
     sta IECCNT
@@ -192,10 +190,10 @@ rx_bit_end:
     bit IECEOI
     bpl rx_done
     lda #$40                ; EOI
+rx_status:
     ora STATUS
     sta STATUS
 rx_done:
-rx_exit:
     plp
     lda IECBYT
     clc

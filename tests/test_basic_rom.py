@@ -122,6 +122,20 @@ def test_strings_are_collected():
     assert m.line("RUN") == ["99"]
 
 
+def test_shift_run_stop_loads_and_runs():
+    """SHIFT + RUN/STOP (code $83) types LOAD and RUN."""
+    m = Machine()
+    assert m.line('10 PRINT "RUNNING"') == []
+    end = m.mem[0x2D] | m.mem[0x2E] << 8
+    # a LOAD that leaves the program as it is: LDX #end / LDY #>end / CLC / RTS
+    m.mem[0x033C:0x0342] = bytes([0xA2, end & 0xFF, 0xA0, end >> 8, 0x18, 0x60])
+    m.mem[0x0330:0x0332] = bytes([0x3C, 0x03])
+    m.mem[0x0400:0x07E8] = b"\x20" * 1000
+    assert m.feed("\x83")
+    shown = [r for r in m.rows() if r]
+    assert [r for r in shown if r != "READY."] == ["LOAD", "RUN", "RUNNING"], shown
+
+
 def test_free_zero_page_is_left_alone():
     """$02 and $FB-$FE belong to programs (interrupt routines count in $02
     while BASIC runs: Rescue 17)."""

@@ -8,6 +8,7 @@
  *                k <row> <col> <0|1>       key matrix
  *                p <hex addr> <hex byte>   poke RAM
  *                s                         save the screen
+ *                t <0|1>                   datasette: STOP, or PLAY pressed
  *                x                         write the results and exit
  *   OL_PRG     program put into RAM and RUN at frame OL_PRGFRAME (default 200)
  *   OL_SYNC    a hex PC, or "cart" for the first instruction outside the ROMs:
@@ -31,6 +32,7 @@
 #include "c64mem.h"
 #include "c64memrom.h"
 #include "cia.h"
+#include "datasette.h"
 #include "joystick.h"
 #include "keyboard.h"
 #include "mem.h"
@@ -168,6 +170,7 @@ void ol_vsync(void)
                 else { keyarr[a->a] &= ~(1 << a->b); rev_keyarr[a->b] &= ~(1 << a->a); }
                 break;
             case 'p': mem_ram[a->a & 0xffff] = a->b; break;
+            case 't': datasette_control(0, a->a ? DATASETTE_CONTROL_START : DATASETTE_CONTROL_STOP); break;
             case 's': ol_shot(); break;
             case 'x': ol_frame++; ol_finish(); break;
         }

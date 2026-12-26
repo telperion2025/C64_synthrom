@@ -67,8 +67,8 @@ def test_cint_starts_the_jiffy_interrupt():
         for _ in range(60000):
             if cpu.pc == 0xC003:
                 break
-            mem[0xD012] = (mem[0xD012] + 1) & 0xFF
             cpu.step()
+            cpu.steps += 1          # (the raster counter runs on it)
         assert cpu.pc == 0xC003, "$%04X did not return" % entry
         assert (mem[0xDC04], mem[0xDC05]) in ((0x25, 0x40), (0x95, 0x42))
         assert mem[0xDC0D] == 0x81 and mem[0xDC0E] & 1, "$%04X: timer off" % entry

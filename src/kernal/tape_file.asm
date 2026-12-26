@@ -40,12 +40,9 @@ to_write:
     lda #4
     jsr t_hdr_go
     php
-    jsr t_end
+    jsr t_empty
     plp
     bcs to_stop
-    lda #1
-    sta BUFPNT
-    clc
     rts
 to_stop:
     lda #0
@@ -59,9 +56,7 @@ t_wdata:
     jsr t_begin
     jsr t_wbuf
     php
-    jsr t_end
-    lda #1
-    sta BUFPNT
+    jsr t_empty
     plp
     rts
 
@@ -81,18 +76,15 @@ t_rd_again:
 t_rd_ok:
     lda TAPE_BUF
     cmp #2
-    beq t_rd_done
-    lda #0                  ; not a data block: end of file
+    beq t_empty
+t_rd_stop:
+    lda #0                  ; not a data block (or STOP): end of file
     sta TAPE_BUF+1
-t_rd_done:
+t_empty:                    ; the motor off, the buffer at its first byte
     jsr t_end
     lda #1
     sta BUFPNT
     rts
-t_rd_stop:
-    lda #0
-    sta TAPE_BUF+1
-    beq t_rd_done
 
 ; CHROUT with DFLTO = 1
 tape_chrout:
@@ -138,6 +130,7 @@ tci_peek:
     sta STATUS
 tci_out:
     pla
+tci_ret:
     sta T_BYTE
     pla
     tay
@@ -148,11 +141,8 @@ tci_end:
     lda STATUS
     ora #$40
     sta STATUS
-    pla
-    tay
     lda #$0D
-    clc
-    rts
+    bne tci_ret             ; (always)
 
 ; CLOSE of a tape file
 tape_close:

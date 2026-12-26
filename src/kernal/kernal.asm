@@ -207,10 +207,9 @@ do_membot:
     bcc mb_set
     ldx $0281
     ldy $0282
-    rts
 mb_set:
-    stx $0281
     sty $0282
+    stx $0281
     rts
 
 
@@ -643,37 +642,25 @@ ch_ctl_go:                  ; the handler's address - 1, then RTS to it
     pha
     rts
 ch_printable:
-    cmp #$22
-    bne ch_not_quote
-    pha
-    lda QTSW
-    eor #1
-    sta QTSW
-    pla
-ch_not_quote:
+    jsr kc_got              ; a quote turns quote mode over
+    cmp #$FF                ; pi, also at $DE
+    bne ch_not_pi
+    lda #$DE
+ch_not_pi:
     cmp #$80
-    bcc ch_low
-    cmp #$FF
-    beq ch_pi
-    cmp #$C0
-    bcs ch_c0
-    sbc #$3F                ; $A0-$BF -> $60-$7F (carry clear: subtract $40)
-    bpl ch_put              ; (always)
-ch_c0:
-    and #$7F                ; $C0-$FE -> $40-$7E
-    bpl ch_put              ; (always)
-ch_pi:
-    lda #$5E
-    bne ch_put              ; (always)
-ch_low:
-    cmp #$40
-    bcc ch_put              ; $20-$3F unchanged
+    bcs ch_high
     cmp #$60
     bcs ch_60
-    and #$3F                ; $40-$5F -> $00-$1F
-    bpl ch_put              ; (always)
+    and #$3F                ; $20-$3F unchanged, $40-$5F -> $00-$1F
+    bcc ch_put              ; (always)
 ch_60:
     and #$5F                ; $60-$7F -> $40-$5F
+    bcs ch_put              ; (always)
+ch_high:
+    and #$7F                ; $C0-$FE -> $40-$7E
+    cmp #$40
+    bcs ch_put
+    ora #$40                ; $A0-$BF -> $60-$7F
 ch_put:
     ldy RVS
     beq ch_store
@@ -809,7 +796,7 @@ ch_ins_loop:
     pla
     sta (USER),y
     dey
-    jmp ch_ins_loop
+    bcs ch_ins_loop         ; (always: C from the CPY)
 ch_ins_gap:
     inc INSRT
     lda #$20
@@ -1192,6 +1179,10 @@ kc_wait:
     sei
     jsr cur_off
     jsr kbd_getin           ; (lets interrupts in again)
+    cmp #$83                ; SHIFT + RUN/STOP: as if LOAD and RUN were typed
+    bne kc_typed
+    jmp kc_run
+kc_typed:
     cmp #$0D
     beq kc_ret
     jsr chrout_screen
@@ -1257,11 +1248,11 @@ kc_q:                       ; reversed inside quotes: a control code
 kc_got:
     cmp #$22
     bne kc_out
-    tax
+    pha
     lda QTSW
     eor #1
     sta QTSW
-    txa
+    pla
 kc_out:
     rts
 kc_done:
@@ -1271,6 +1262,18 @@ kc_done:
     jsr chrout_screen       ; the cursor to the row after the line
     lda #$0D
     rts
+kc_run:
+    ldx #9
+    stx NDX
+kc_put:
+    lda run_keys+$FFFF,x    ; (run_keys - 1)
+    sta $0276,x
+    dex
+    bne kc_put
+    jmp kc_wait
+run_keys:
+    .byte $4C,$4F,$41,$44,$0D ; "LOAD", RETURN
+    .byte $52,$55,$4E,$0D   ; "RUN", RETURN
 .zp on
 .include "../basic/entries_k.asm"
 .zp on

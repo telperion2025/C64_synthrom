@@ -136,6 +136,7 @@ LAST_LABELS = {}
 LAST_CONSTS = {}        # constants (name = value) of the last assemble()
 IMPORTS = {}            # file -> [(imported top-level file, prefix)]
 TIMING = set()          # files marked .timing (cycle-counted code)
+PACKED = {}             # results of _repack
 RAISED = {}             # results of _raise
 ABOVE = {}              # file -> address its blocks go above if they can (.above)
 UNRESOLVED = 0xFFFF     # stand-in for an imported label in the first round
@@ -450,18 +451,21 @@ def _raise(rooms, starts, out, floor):
     rng = random.Random(2)
     size = lambda gs: sum(g["size"] for g in gs)
 
-    def low(i, gs):
-        return sum(g["size"] for g in gs if starts[i] < (floor(g) or 0))
+    above = {g["id"]: floor(g) or 0 for gs in out for g in gs}
 
+    def low(i, gs):
+        return sum(g["size"] for g in gs if starts[i] < above[g["id"]])
+
+    now = [low(i, gs) for i, gs in enumerate(out)]
     for _ in range(60000):
-        bad = [i for i in range(len(rooms)) if low(i, out[i])]
+        bad = [i for i, n in enumerate(now) if n]
         if not bad:
             break
         i = rng.choice(bad)
         some = [i] + rng.sample([j for j in range(len(rooms)) if j != i],
                                 min(rng.choice((1, 2, 3)), len(rooms) - 1))
         pool = [g for j in some for g in out[j]]
-        was, new = sum(low(j, out[j]) for j in some), {}
+        was, new = sum(now[j] for j in some), {}
         for j in some:
             rng.shuffle(pool)
             pool.sort(key=lambda g: low(j, [g]) > 0)    # those that may stay first
@@ -472,7 +476,7 @@ def _raise(rooms, starts, out, floor):
             pool = [g for g in pool if not any(g is h for h in new[j])]
         if not pool and sum(low(j, new[j]) for j in some) <= was:
             for j in some:
-                out[j] = new[j]
+                out[j], now[j] = new[j], low(j, new[j])
 
 
 def _layout(seq, info, lenient):
@@ -639,8 +643,13 @@ def _layout(seq, info, lenient):
         pool += out_
     left += pool
     if left:
-        packed = _repack([(b["end"] - b["start"]) for b in allbins],
-                         [g for b in allbins for g in b["groups"]] + left)
+        rooms = [b["end"] - b["start"] for b in allbins]
+        every = [g for b in allbins for g in b["groups"]] + left
+        key = (tuple(rooms), tuple((g["id"], g["size"]) for g in every))
+        if key not in PACKED:       # (each pass of an image asks the same again)
+            found = _repack(rooms, every)
+            PACKED[key] = found and [[g["id"] for g in gs] for gs in found]
+        packed = PACKED[key] and [[groups[i] for i in ids] for ids in PACKED[key]]
         if packed:
             for b, gs in zip(allbins, packed):
                 b["groups"], left = gs, []
