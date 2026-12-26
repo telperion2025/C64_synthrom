@@ -93,6 +93,20 @@ Called with JSR (IRQ ones by chaining from a handler installed at $0314).
 - INLIN ($A560) took 80 characters and dropped the rest; like stock it now takes 88
   (BUF to $0258) and a longer line is ?STRING TOO LONG. INPUT# of an 88- and an
   89-character disk line prints the same as stock (`case_disk_input_long_line`).
+- Cartridge start-up. An autostart cartridge runs before the ROM has set anything up, so
+  it calls the start-up routines itself, often at internal addresses. A commercial
+  cartridge (Impossible Mission, Magic Desk type; local image, never committed) calls
+  IOINIT $FDA3, RAMTAS after its RAM test $FD8C, RESTOR $FD15, CINT after the VIC-II
+  registers $E51B, CINT's PAL/NTSC part $FF5E, the BASIC vectors $E453 and BASIC's RAM
+  $E3BF. On ours those addresses were the middle of other code and it crashed to a black
+  screen. All seven are pinned now, with the siblings the usual start-up sequence uses:
+  RAMTAS $FD50, CINT $FF5B, CINT's screen part $E518 and the banner $E422. What each
+  must leave in RAM was read from black-box probes of the stock ROM;
+  `case_cart_start_entries` runs both sequences and passes on ours and on stock. After
+  start-up the game banks the ROMs out: breakpoints on all ROM execution did not fire in
+  the play tested (rooms, robots, a security terminal, the pocket computer). CINT now also
+  leaves the cursor off ($CC), as stock does; ours would have flashed one over a
+  cartridge's screen.
 - Still open: one BASIC loader chain does not run yet; demos that race the raster
   differ in the frame captured, not in what they draw.
 - Oracle similarity scan (`make similarity ORACLE=<VICE data/C64>`): 0 unexplained runs

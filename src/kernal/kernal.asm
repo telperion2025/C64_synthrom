@@ -871,43 +871,7 @@ dsi_vic:
     sta $D011,x
     dex
     bpl dsi_vic
-    lda #$0E
-    sta COLOR
-    lda #10
-    sta XMAX
-    lda #$04
-    sta $0288               ; HIBASE: screen at $0400
-    lda #0
-    sta NDX
-    sta RVS
-    sta QTSW
-    sta INSRT
-    sta SHFLAG
-    lda #64
-    sta SFDX
-    sta LSTX
-    lda #3
-    sta $9A                 ; DFLTO: output to the screen
-    lda #0
-    sta $99                 ; DFLTN: input from the keyboard
-    jsr pal_detect
-    jmp do_clr
-
-; $D011-$D021 (the light-pen and collision registers ignore writes)
-vic_init:
-    .byte $1B               ; $D011 text mode, screen on, 25 rows, YSCROLL 3
-    .byte $00,$00,$00       ; $D012 raster compare; $D013/$D014 light pen
-    .byte $00               ; $D015 sprites off
-    .byte $C8               ; $D016 40 columns, XSCROLL 0, no multicolour
-    .byte $00               ; $D017 sprites unexpanded
-    .byte $15               ; $D018 screen $0400, characters at $1000 (upper case)
-    .byte $FF               ; $D019 clear any latched VIC-II interrupt
-    .byte $00               ; $D01A no VIC-II interrupt sources
-    .byte $00,$00,$00       ; $D01B-$D01D priority, multicolour, X expansion
-    .byte $00,$00           ; $D01E/$D01F collisions
-    .byte $0E               ; $D020 border light blue
-    .byte $06               ; $D021 background blue
-
+    jsr scr_init
 ; PAL or NTSC: a PAL VIC-II has 312 raster lines, NTSC 262 or 263. Seeing
 ; line 264 or later means PAL. $02A6 = 1 PAL, 0 NTSC; the jiffy timer is
 ; set for 60 Hz on that clock.
@@ -931,6 +895,48 @@ pd_pal:
 pd_set:
     stx $02A6
     jmp jiffy_timer
+
+; the screen editor's variables, without the VIC-II registers; clears the
+; screen
+scr_init:
+    lda #$0E
+    sta COLOR
+    lda #10
+    sta XMAX
+    lda #$04
+    sta $0288               ; HIBASE: screen at $0400
+    lda #0
+    sta NDX
+    sta RVS
+    sta QTSW
+    sta INSRT
+    sta SHFLAG
+    sta BLNON
+    sta MODE                ; SHIFT+C= may switch the character set
+    lda #64
+    sta SFDX
+    sta LSTX
+    sta BLNSW               ; no flashing cursor until CHRIN waits for a key
+    lda #3
+    sta $9A                 ; DFLTO: output to the screen
+    lda #0
+    sta $99                 ; DFLTN: input from the keyboard
+    jmp scr_cls
+
+; $D011-$D021 (the light-pen and collision registers ignore writes)
+vic_init:
+    .byte $1B               ; $D011 text mode, screen on, 25 rows, YSCROLL 3
+    .byte $00,$00,$00       ; $D012 raster compare; $D013/$D014 light pen
+    .byte $00               ; $D015 sprites off
+    .byte $C8               ; $D016 40 columns, XSCROLL 0, no multicolour
+    .byte $00               ; $D017 sprites unexpanded
+    .byte $15               ; $D018 screen $0400, characters at $1000 (upper case)
+    .byte $FF               ; $D019 clear any latched VIC-II interrupt
+    .byte $00               ; $D01A no VIC-II interrupt sources
+    .byte $00,$00,$00       ; $D01B-$D01D priority, multicolour, X expansion
+    .byte $00,$00           ; $D01E/$D01F collisions
+    .byte $0E               ; $D020 border light blue
+    .byte $06               ; $D021 background blue
 
 ; IOINIT: CIA 1 drives the keyboard columns and makes the 1/60 s jiffy IRQ;
 ; CIA 2 port A bits 0-5 are outputs (VIC bank 0, serial lines released).
@@ -981,23 +987,32 @@ rt_skip_cpu_port:
     sta $B2
     lda #$03
     sta $B3
-    lda #$01
-    sta $2B
-    ldx #$08
-    stx $2C
-    stx $36
-    stx $0282
-    lda #$00
-    sta $35
-    sta $37
-    sta $0281
-    sta $0283
-    lda #$A0
-    sta $38
-    sta $0284
+    ldx #<$A000             ; no RAM test: BASIC RAM always ends at $A000
+    ldy #>$A000
+; MEMTOP = X/Y, MEMBOT's page $08 and the screen page $04; C clear
+mem_bounds:
+    lda #$08
+    sta $0282
     lda #$04
     sta $0288
-    rts
+    clc
+    jmp do_memtop
+
+; Where autostart cartridges enter the start-up code instead of using the
+; jump table (they set the machine up themselves, so reset does not). The
+; addresses are published in memory maps; what each entry sets was checked
+; against the stock ROM as a black box (case_cart_start_entries).
+.pin $FDA3, do_ioinit
+.pin $FD50, do_ramtas
+.pin $FD8C, mem_bounds      ; RAMTAS after its RAM test: top of memory in X/Y
+.pin $FD15, do_restor
+.pin $FF5B, do_scinit
+.pin $FF5E, pal_detect      ; CINT after the screen: PAL/NTSC and the jiffy timer
+.pin $E518, do_scinit       ; CINT's screen part (here with the PAL check)
+.pin $E51B, scr_init        ; the same without the VIC-II registers
+.pin $E453, B_init_vec      ; BASIC vectors $0300-$030B
+.pin $E3BF, B_init_ram      ; BASIC's zero page and memory bounds
+.pin $E422, B_init_msg      ; the banner and an empty program
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---
 .include "rs232.asm"

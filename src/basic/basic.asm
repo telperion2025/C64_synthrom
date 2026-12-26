@@ -156,18 +156,20 @@ ERR_BREAK  = 30
 cold:
     ldx #STKTOP+1           ; (stock leaves one more byte free after a cold
     txs                     ; start; a load over the stack relies on it)
+    jsr init_vec
+    jsr init_ram
+    jsr init_msg
+    jmp ready
+
+; The three parts of a cold start return, because cartridges call them (at
+; $E453, $E3BF and $E422, pinned in kernal.asm).
+init_ram:
     ldx #28                 ; CHRGET into zero page, then RND's seed
 c_chrget:
     lda chrget_rom,x
     sta $73,x
     dex
     bpl c_chrget
-    ldx #11                 ; the BASIC vectors $0300-$030B
-c_vec:
-    lda vec_init,x
-    sta IERROR,x
-    dex
-    bpl c_vec
     ldx #3                  ; the conversion vectors at $03-$06
 c_adray:
     lda adray_init,x
@@ -182,10 +184,14 @@ c_adray:
     sta USRJMP+2
     lda #0
     sta CHANNL
+    lda #TEMPST             ; no temporary strings
+    sta TEMPPT
     sec                     ; strings below MEMTOP, program from MEMBOT + 1
     jsr $FF99
-    stx MEMSIZ
+    sty FRETOP+1
     sty MEMSIZ+1
+    stx FRETOP
+    stx MEMSIZ
     sec
     jsr $FF9C
     stx PTRA
@@ -199,11 +205,20 @@ c_bot:
     lda #0                  ; the byte before the program must be 0
     tay
     sta (PTRA),y
+    rts
+init_vec:
+    ldx #11                 ; the BASIC vectors $0300-$030B
+c_vec:
+    lda vec_init,x
+    sta IERROR,x
+    dex
+    bpl c_vec
+    rts
+init_msg:
     jsr scrub
     lda #<banner
     ldy #>banner
-    jsr strout
-    jmp ready
+    jmp strout
 
 ; NEW: an empty program (a null link) and no variables. RAM is not zero at
 ; power-on, so the end marker is written, not assumed.
