@@ -64,7 +64,7 @@ def test_vectors():
 
 
 VEC_DEFAULTS = [
-    ("irq_main", 0x0314), ("$FE66", 0x0316), ("nmi_handler", 0x0318),
+    ("irq_main", 0x0314), ("$FE66", 0x0316), ("$FE47", 0x0318),
     ("$F34A", 0x031A), ("$F291", 0x031C), ("$F20E", 0x031E),
     ("$F250", 0x0320), ("$F333", 0x0322), ("$F157", 0x0324),
     ("$F1CA", 0x0326), ("do_stop", 0x0328), ("do_getin", 0x032A),
@@ -96,8 +96,6 @@ def test_basic_entry():
     with open(os.path.join(ROOT, "src/basic/basic.asm")) as f:
         text = f.read()
     assert re.search(r"\.org\s+\$A000", text)
-    assert re.search(r"\.word\s+cold", text)
-    assert re.search(r"\.word\s+warm", text)
     assert re.search(r'\.text\s+"CBMBASIC"', text)
     import subprocess
     subprocess.run([sys.executable, "tools/asm6502.py", "src/basic/basic.asm",
@@ -105,7 +103,8 @@ def test_basic_entry():
     img = open("/tmp/synth-basic-entry.bin", "rb").read()
     cold = img[0] | (img[1] << 8)
     warm = img[2] | (img[3] << 8)
-    assert 0xA000 <= cold < 0xC000 and 0xA000 <= warm < 0xC000
+    # programs jump through these, and to the addresses themselves
+    assert (cold, warm) == (0xE394, 0xE37B)
     assert img[4:12] == b"CBMBASIC"
     with open(os.path.join(ROOT, "src/kernal/kernal.asm")) as f:
         ktext = f.read()
@@ -117,7 +116,7 @@ def test_fp_package_labels():
     src = "".join(open(os.path.join(ROOT, "src/basic", f)).read()
                   for f in ("fp.asm", "fp_io.asm", "fp_fin.asm", "fp_fout.asm", "fp_const.asm", "basic.asm"))
     for label in ["fp_norm", "fp_add", "fp_submem", "fp_mul", "fp_div", "fp_cmpmem", "fp_neg",
-                  "fp_ldfac", "fp_stfac", "fp_int", "fp_fout", "fp_fin", "chrget_rom"]:
+                  "fp_ldfac", "fp_stfac", "fp_int", "fp_fout", "fp_fin"]:
         assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
 
 

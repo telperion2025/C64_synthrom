@@ -17,24 +17,24 @@ do_rdtim:
 
 do_udtim:
     inc $A2
-    bne udt_stop
+    bne udt_day
     inc $A1
-    bne udt_stop
+    bne udt_day
     inc $A0
-udt_stop:                   ; ($F6BC)
-    lda $DC01               ; (SCNKEY left column 7 selected)
-    sta $91
+udt_day:
     lda $A2                 ; 24 hours is $4F1A00 jiffies: the clock
     cmp #1                  ; goes back to 0 when it passes that
     lda $A1
     sbc #$1A
     lda $A0
     sbc #$4F
-    bcc udt_done
+    bcc udt_stop
 udt_zero:
     lda #0
     sta $A2
     sta $A1
     sta $A0
-udt_done:
+udt_stop:                   ; ($F6BC)
+    lda $DC01               ; (SCNKEY left column 7 selected)
+    sta $91
     rts

@@ -63,8 +63,10 @@ dly_loop:                   ; X and Y, which programs rely on)
     bne dly_loop
     rts
 delay_1ms:                  ; ($EEB3) with the JSR, as long as stock's
-    lda #184
-    bne delay
+    lda #182
+    jsr delay
+    txa                     ; (programs use A = X)
+    rts
 
 ; --- send one byte (A); EOI if C3PO bit 6 is set by the caller ----------
 ; Entry: we hold CLK low, DATA released. Exit: CLK low, DATA released.
@@ -372,6 +374,7 @@ do_open:
     lda #0
     sta STATUS
     lda LFN
+    beq err_not_input       ; no file number 0
     jsr find_lfn
     beq err_open
     ldx LDTND
@@ -588,10 +591,11 @@ clrchn_in:
     bcc clrchn_set
     jsr iec_untlk
 clrchn_set:
-    lda #3
-    sta DFLTO
     lda #0
     sta DFLTN
+    ldx #3                  ; (programs use the 3 in X)
+    stx DFLTO
+    sec
     rts
 
 do_clall:

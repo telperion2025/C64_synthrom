@@ -63,21 +63,6 @@ ERR_DIV0 = 20
 
 .org $E000
 
-reset:
-    sei
-    ldx #$FF
-    txs
-    cld
-    jsr cart_check
-    bne no_cart
-    jmp ($8000)         ; autostart cartridge: it initialises the machine itself
-no_cart:
-    jsr do_ioinit
-    jsr do_ramtas
-    jsr do_restor
-    jsr do_scinit
-    cli                 ; I/O, RAM and vectors are set up: let the jiffy IRQ run
-    jmp ($A000)
 ; Z set when an autostart cartridge's signature is at $8004
 cart_check:
     ldy #0
@@ -124,7 +109,7 @@ timer_on:                   ; ($FF6E) and the timer A interrupt on
     and #$80
     ora #$11                ; force load, start, continuous
     sta $DC0E
-    rts
+    jmp clk_lo              ; (the serial bus: the computer holds CLK)
 .pin $FDEC, jt_ntsc
 .pin $FF6E, timer_on
 jt_lo:
@@ -181,7 +166,7 @@ scr_home:                   ; cursor to row 0, column 0
 .zp on
 
 vec_defaults:
-    .word irq_main, $FE66, nmi_handler, $F34A, $F291, $F20E
+    .word irq_main, $FE66, $FE47, $F34A, $F291, $F20E
     .word $F250, $F333, $F157, $F1CA, do_stop, do_getin
     .word $F32F, $FE66, $F4A5, $F5ED
 
@@ -260,6 +245,8 @@ put_cell:
     pha
     jsr upd_cram
     ldy PNTR
+    lda #2                  ; the cursor flashes again two jiffies on
+    sta BLNCT
     pla
     sta (PNT),y
     txa
@@ -270,12 +257,12 @@ put_cell:
 ; PLOT (cc65's conio does, as UPDCRAMPTR), so it is pinned.
 .org $EA24
 upd_cram:
+    lda PNT
+    sta USER
     lda PNT+1               ; $D800 + (PNT and $03FF): OR then AND keeps
     ora #$D8                ; bits 0-1 of the page
     and #$DB
-    sta USER+1
-    lda PNT
-    sta USER
+    sta USER+1              ; (programs find $D8 in A, and X = 1 after HOME)
     rts
 
 .org $EA31
@@ -355,15 +342,20 @@ irq_exit:
 ; Leaves SFDX/LSTX/SHFLAG set and $DC00 = $7F. Uses no BASIC zero page.
 .org $EA87                  ; SCNKEY: programs call it here directly
 scnkey_impl:
-    ldx #0
-    stx SHFLAG
     ldy #0
+    sty SHFLAG
     lda #64
     sta SFDX
-    stx $DC00               ; all columns at once: mostly no key is down, and
-    lda $DC01               ; programs count on the interrupt being short then
-    cmp #$FF
-    beq scn_end
+    sty $DC00               ; all columns at once: mostly no key is down, and
+    ldx $DC01               ; programs count on the interrupt being short then
+    cpx #$FF                ; (and on their own KEYLOG running only for a key)
+    bne scn_some
+    sta LSTX
+    lda #$7F
+    sta $DC00
+    rts
+scn_some:
+    ldx #0
 scn_col:
     lda cols,x
     sta $DC00
@@ -571,6 +563,8 @@ scr_chrout:
     pha
     tya
     pha
+    ldx #0                  ; CHRIN starts a new line after any output
+    stx CRSW
     lda DATA
     jsr chrout_screen
     pla
@@ -878,10 +872,10 @@ blank_row:
     jsr slp_x
     ldy #39
 br_loop:
-    lda #$20
-    sta (PNT),y
     lda COLOR
     sta (USER),y
+    lda #$20
+    sta (PNT),y
     dey
     bpl br_loop
     rts
@@ -919,20 +913,22 @@ clr_link:
 clr_same:
     dex
     bpl clr_link
-    stx BLNSW               ; $FF: no flashing
     ldx #24
 clr_row:
     jsr blank_row
     dex
     bpl clr_row
-    inx
-    stx CRSW
 ; HOME: cursor to row 0, column 0
 scr_home0:
     ldx #0
     stx PNTR
     stx ROW
-    jmp set_line_ptrs
+    lda #39                 ; (programs read the line length, $D5)
+    sta LNMX
+    jsr set_line_ptrs
+    inx
+    ldy LDTB1,x
+    rts
 
 ; CINT: VIC-II to the text screen at $0400, editor state, clear screen
 do_scinit:
@@ -960,31 +956,22 @@ scr_init:
     lda #$0E
 scr_colour:                 ; ($E536: programs come in with their colour in A)
     sta COLOR
-    ldx #9
-si_vars:
-    lda si_tab,x
-    sta HIBASE,x
-    dex
-    bpl si_vars
-    lda #39                 ; (programs read the line length, $D5)
-    sta LNMX
+    lda #10                 ; the editor's own variables only: programs that
+    sta XMAX                ; call this keep typed keys ($C6), key repeat and
+    sta DELAY               ; the screen page ($0288)
+    lda #4
+    sta KOUNT
+    lda #<$EB48
+    sta KEYLOG
+    lda #>$EB48
+    sta KEYLOG+1
     lda #0
-    sta NDX
-    sta RVS
-    sta QTSW
-    sta INSRT
+    sta MODE                ; (SHIFT+C= may switch the character set)
     sta BLNON
-    lda #64
-    sta SFDX
-    sta LSTX
-    sta BLNSW               ; no flashing cursor until CHRIN waits for a key
+    lda #12                 ; no flashing cursor until CHRIN waits for a key
+    sta BLNSW
+    sta BLNCT
     jmp do_clr
-
-; HIBASE XMAX RPTFLG KOUNT DELAY SHFLAG LSTSHF KEYLOG MODE ($0288-$0291)
-si_tab:
-    .byte 4,10,0,4,10,0,0
-    .word $EB48
-    .byte 0                 ; (SHIFT+C= may switch the character set)
 
 ; output to the screen, input from the keyboard, and all VIC-II registers
 ; ($E5A0; the light-pen and collision registers ignore writes)
@@ -1002,8 +989,9 @@ vr_vic:
     rts
 vic_init:
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0   ; sprite positions
-    .byte $1B               ; $D011 text on, 25 rows, scroll 3
-    .byte $00               ; $D012 raster compare
+    .byte $9B               ; $D011 text on, 25 rows, scroll 3
+    .byte $37               ; $D012 (and $D011 bit 7) raster compare: line 311,
+                            ; where programs that only write $D01A expect it
     .byte $00,$00           ; $D013-$D014 light pen
     .byte $00               ; $D015 sprites off
     .byte $08               ; $D016 40 columns, no scroll
@@ -1022,28 +1010,32 @@ vic_init:
 ; IOINIT: CIA 1 drives the keyboard columns and makes the 1/60 s jiffy IRQ;
 ; CIA 2 port A bits 0-5 are outputs (VIC bank 0, serial lines released).
 do_ioinit:
-    lda #$7F
-    sta $DC0D               ; mask all CIA interrupts
-    sta $DD0D
-    sta $DC00
+    ldx #$7F
+    stx $DC0D               ; mask all CIA interrupts
+    stx $DD0D
+    stx $DC00
     lda $DC0D
     lda $DD0D
-    lda #$FF
-    sta $DC02               ; port A (keyboard columns) all outputs
-    lda #$00
-    sta $DC03               ; port B (keyboard rows) all inputs
-    sta $DD03
-    lda #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
-    sta $DD02
-    lda #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
-    sta $DD00
-    lda #$37                ; port value first: setting the DDR first would
-    sta $01                 ; drive 0s and bank the KERNAL out under us
-    lda #$2F
-    sta $00
-    lda #0
-    sta $D418               ; SID volume off
+    ldx #$08                ; the timers stopped, one-shot; timer A of CIA 1 is
+    stx $DD0E               ; started below
+    stx $DC0F
+    stx $DD0F
+    stx $DC0E
+    ldx #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
+    stx $DD00
+    ldx #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
+    stx $DD02
+    ldx #$E7                ; port value first: setting the DDR first would
+    stx $01                 ; drive 0s and bank the KERNAL out under us
+    ldx #$2F
+    stx $00
     jsr jiffy_timer
+    ldx #0
+    stx $DC03               ; port B (keyboard rows) all inputs
+    stx $DD03
+    stx $D418               ; SID volume off
+    dex                     ; ($FF stays in X: programs use it)
+    stx $DC02               ; port A (keyboard columns) all outputs
     jmp timer_on
 
 ; RAMTAS: clear zero page, pages 2 and 3; set the tape buffer pointer,
@@ -1061,8 +1053,31 @@ rt_clear:
     sta $B2
     lda #$03
     sta $B3
-    ldx #<$A000             ; no RAM test: BASIC RAM always ends at $A000
-    ldy #>$A000
+    lda #0
+; the top of BASIC's RAM: the first page from $0800 on that does not hold what
+; is written to it ($8000 with a cartridge there), or $A000 (BASIC ROM). One
+; byte of each page tells RAM from ROM; the byte is put back
+    tay                     ; (Y = 0, and $C1 was cleared above)
+    ldx #$07
+    stx $C2
+rt_page:
+    inc $C2
+    ldx $C2
+    cpx #$A0
+    bcs rt_top
+    lda ($C1),y
+    tax
+    eor #$FF
+    sta ($C1),y
+    cmp ($C1),y
+    bne rt_top
+    txa
+    sta ($C1),y
+    bcs rt_page             ; (always: C set by the equal CMP)
+rt_top:
+    tya
+    tax
+    ldy $C2
 ; MEMTOP = X/Y, MEMBOT's page $08 and the screen page $04; C clear
 mem_bounds:
     lda #$08
@@ -1258,16 +1273,17 @@ nmi_restore:
 nr_nocart:
     jsr stop_row            ; RUN/STOP: column 7, row 7, and nothing else
     cmp #$7F
-    beq brk_handler
+    beq nr_warm
     jmp irq_exit
+nr_warm:
+    lda #0                  ; the STOP keypress is not input
+    sta NDX
 ; BRK (and RUN/STOP + RESTORE): warm start
 brk_handler:
 warm_start:                 ; ($032E) the same warm start
     jsr do_restor
     jsr do_ioinit
     jsr do_scinit
-    lda #0                  ; the STOP keypress is not input
-    sta NDX
     cli
     jmp ($A002)
 .zp on
@@ -1337,7 +1353,27 @@ nmi_exit:
 .pin $F4A5, do_load
 .pin $F5ED, do_save
 .pin $FE66, brk_handler
-.pin $FCE2, reset
+; Reset. Programs and cartridges come in at each step after the cartridge
+; check ($FCEF-$FCFE), and some read the addresses in the JSRs to call them,
+; so the steps sit where they expect them and call the published addresses.
+.org $FCE2
+reset:
+    sei
+    ldx #$FF
+    txs
+    cld
+    jsr cart_check
+    bne no_cart
+    jmp ($8000)             ; autostart cartridge: it initialises the machine itself
+no_cart:
+    sty $D016               ; ($FCEF; cart_check leaves 0-4 in Y)
+    jsr $FDA3               ; ($FCF2) IOINIT
+    jsr $FD50               ; ($FCF5) RAMTAS
+    jsr $FD15               ; ($FCF8) RESTOR
+    jsr $FF5B               ; ($FCFB) CINT
+    cli                     ; I/O, RAM and vectors are set up: let the jiffy IRQ run
+    jmp ($A000)
+.pin $FD02, cart_check
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
 .pin $FD30, vec_defaults
@@ -1351,7 +1387,37 @@ nmi_exit:
 .pin $FE47, nmi_handler
 .pin $E9F0, slp_x           ; PNT = the start of screen row X
 .pin $EB35, scn_store
-.pin $E394, B_cold
+; BASIC's cold start in its steps, as cartridges call them, then the bytes
+; that $E3BF copies to $0073 (programs copy them from here as well)
+.org $E394
+    jsr B_init_vec
+    jsr $E3BF
+    jsr B_init_msg
+    ldx #$FB                ; ($E39D)
+    txs
+    .byte $D0, $E6          ; bne $E388 (always; the assembler would keep a
+                            ; named target in one piece with this)
+; CHRGET, copied to $73-$8A at cold start. $73: next character; $79:
+; this one again (TXTPTR is the operand at $7A/$7B). Spaces are skipped;
+; C is clear for a digit, Z is set for ":" and for the end of the line.
+; As bytes, because it runs at $73 and uses zero-page forms:
+;   $73 inc $7A / bne $79 / inc $7B
+;   $79 lda $0200 (the operand is TXTPTR)
+;   $7C cmp #":" / bcs $8A / cmp #" " / beq $73 (wedges take $7C for a JMP,
+;       do the first two themselves and go on at $80)
+;   $84 clc / adc #$D0 / sec / sbc #$D0 (C set below "0", A unchanged)
+;   $8A rts
+chrget_rom:
+    .byte $E6, $7A, $D0, $02, $E6, $7B
+    .byte $AD, $00, $02
+    .byte $C9, $3A, $B0, $0A, $C9, $20, $F0, $EF
+    .byte $18, $69, $D0, $38, $E9, $D0
+    .byte $60
+    .byte $80, $4F, $C7, $52, $58   ; RND's first seed ($8B-$8F)
+.org $E388
+cold_ready:
+    jmp B_ready
+.pin $E37B, B_warm
 .pin $E38B, B_err_def       ; the default of the vector $0300
 ; the serial bus lines, for programs with their own transfer code
 .pin $EE85, clk_hi          ; release CLK
@@ -1387,8 +1453,7 @@ kbd_getin:
     beq getin_ret           ; (A = 0)
 kbd_getkey:
     sei
-    lda $0277
-    pha
+    ldy $0277               ; (programs find the key in Y too)
     ldx #0                  ; the rest of the queue moves up one
 getin_shift:
     lda $0278,x
@@ -1397,7 +1462,7 @@ getin_shift:
     cpx NDX
     bcc getin_shift
     dec NDX                 ; last, so a program that fills an empty queue
-    pla                     ; never sees it empty too early
+    tya                     ; never sees it empty too early
     cli
 getin_ret:
     clc

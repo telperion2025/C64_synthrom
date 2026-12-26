@@ -151,25 +151,17 @@ ERR_LOAD   = 29
 ERR_BREAK  = 30
 
 .org $A000
-    .word cold
-    .word warm
+    .word $E394             ; cold start (kernal.asm)
+    .word $E37B             ; warm start
     .text "CBMBASIC"
 
-; --- cold start -------------------------------------------------------------
-cold:
-    ldx #STKTOP+1           ; (stock leaves one more byte free after a cold
-    txs                     ; start; a load over the stack relies on it)
-    jsr init_vec
-    jsr init_ram
-    jsr init_msg
-    jmp ready
-
+; --- cold start (its steps are at $E394, kernal.asm) -------------------------
 ; The three parts of a cold start return, because cartridges call them (at
 ; $E453, $E3BF and $E422, pinned in kernal.asm).
 init_ram:
     ldx #28                 ; CHRGET into zero page, then RND's seed
 c_chrget:
-    lda chrget_rom,x
+    lda $E3A2,x             ; (chrget_rom, kernal.asm)
     sta $73,x
     dex
     bpl c_chrget
@@ -181,6 +173,7 @@ c_adray:
     bpl c_adray
     lda #$4C                ; USR: JMP to ?ILLEGAL QUANTITY until set
     sta USRJMP
+    sta $54                 ; (stock keeps a JMP here too; programs use it)
     lda #<usr_default
     sta USRJMP+1
     lda #>usr_default
@@ -207,6 +200,7 @@ c_bot:
     sty TXTTAB+1
     lda #0                  ; the byte before the program must be 0
     tay
+    tax                     ; (programs use X = 0)
     sta (PTRA),y
     rts
 init_vec:
@@ -284,8 +278,8 @@ clr_vars:
 
 run_clr:                    ; (the caller's return address is kept)
     jsr txt_top
-    lda #0                  ; not direct mode
-    sta CURLIN+1
+    lda #0
+    bne stk_ret             ; ($A65E: programs come in with Z clear to do nothing)
 clr_stack:                  ; $A660
     jsr clr_vars
 stk_init:                   ; ($A67A) empty BASIC stack
@@ -298,13 +292,16 @@ stk_init:                   ; ($A67A) empty BASIC stack
     tya
     pha
     lda #0                  ; (Z set, as programs that go on to $A871 need)
+    sta OLDTXT+1            ; nothing to continue
+    sta $10
+stk_ret:
     rts
 
-; run from the program's start (TXTPTR on the 0 before it)
+; run from the program's start (TXTPTR on the 0 before it), not direct mode
 run_reset:
+txt_top:
     lda #0
     sta CURLIN+1
-txt_top:
     jsr tt_m1
     stx TXTPTR
     sta TXTPTR+1
@@ -703,17 +700,17 @@ sl_done:
 ; Rebuild every line link from the line contents (after each edit and after
 ; LOAD). A link with high byte 0 ends the program.
 relink:
-    lda TXTTAB
-    ldx TXTTAB+1
-rk_line:
-    sta PTRA
-    stx PTRA+1
+    ldx TXTTAB
+    lda TXTTAB+1
+rk_line:                    ; X/A = the line; programs find where the program
+    stx INDEX               ; ends in X and in INDEX
+    sta INDEX+1
     ldy #1
-    lda (PTRA),y
+    lda (INDEX),y
     beq rk_done
     ldy #4
 rk_scan:
-    lda (PTRA),y
+    lda (INDEX),y
     beq rk_end
     iny
     bne rk_scan
@@ -721,16 +718,17 @@ rk_end:
     iny
     tya
     clc
-    adc PTRA
-    pha
-    lda PTRA+1
-    adc #0
+    adc INDEX
     tax
+    lda INDEX+1
+    adc #0
     ldy #1
-    sta (PTRA),y
-    pla
+    sta (INDEX),y
+    pha
+    txa
     dey
-    sta (PTRA),y
+    sta (INDEX),y
+    pla
     bcc rk_line             ; (always: C clear from the ADC)
 rk_done:
     rts
