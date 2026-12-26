@@ -726,10 +726,10 @@ def worn_tap(speed, flutter=0.0, jitter=0, name="vice-worn.tap"):
 
 def case_tape_worn(v):
     """Preserved tapes are not exact: TESTFILE loads when played up to 15%
-    slow or fast, with 3% flutter and +-24 cycles of jitter on every pulse
-    (the thresholds follow each block's leader). Measured in VICE: ours
+    slow or 25% fast, with 3% flutter and +-24 cycles of jitter on every pulse
+    (the thresholds follow each byte's long pulse). Measured in VICE: ours
     loads 0.70x..1.30x like this; the stock ROM 0.88x..1.06x."""
-    for speed in (0.85, 0.92, 1.08, 1.15):
+    for speed in (0.85, 0.92, 1.08, 1.15, 1.25):
         v.poke(0x3000, list(bytes(32)))
         tape_reload(v, worn_tap(speed, flutter=0.03, jitter=24))
         try:

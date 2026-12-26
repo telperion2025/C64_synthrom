@@ -119,9 +119,15 @@ tst_ret:
     rts
 
 ; --- one pulse in: A = 0 short, 1 medium, 2 long, 3 no edge for 65 ms -----
+trp_tick:                   ; only the jiffy timer: count it and look again at
+    inc T_TICK              ; once, or an edge now would be seen late
+    bne tape_read_pulse
+    inc T_TICKH
 tape_read_pulse:
     lda $DC0D               ; (a tight loop: its length is the error of the
     beq tape_read_pulse     ; measurement)
+    cmp #1
+    beq trp_tick
     jsr t_flags
     bcs trp_gap             ; timer B ran out: a gap
     and #$04                ; FLAG: an edge from the read line
@@ -309,9 +315,23 @@ twk_stop:
 ; pulses
 t_rmark:                    ; the long pulse that starts a byte, then the byte
     jsr tape_read_pulse
-t_rmark2:
     cmp #2
     bne trb_bad
+t_calib:                    ; the thresholds from this byte's long pulse, so that
+    lda T_EL                ; they follow a tape whose speed changes: 7/8 of it,
+    lsr a                   ; and 3/4 of that
+    lsr a
+    lsr a
+    eor #$FF
+    sec
+    adc T_EL
+    sta T_ML
+    lsr a
+    lsr a
+    eor #$FF
+    sec
+    adc T_ML
+    sta T_SM
 t_rbyte:
     jsr tape_read_pulse
     beq trb_sec
@@ -368,6 +388,9 @@ trk_sync:
     lda #0
     sta T_CNT               ; leader pulses in a row
 trk_s:
+    lda T_CNT               ; the STOP key at every 8th pulse: with each one the
+    and #7                  ; loop would be too slow for a tape that runs fast
+    bne trk_rd
     jsr t_stopkey
     bcc trk_rd
     rts                     ; STOP: carry set
@@ -390,25 +413,19 @@ trk_long:                   ; pulse - 1/4 >= average: too long (C is set)
     bcc trk_near
     cmp T_AVG
     bcs trk_jump
-trk_near:                   ; the average follows the pulses by 1/16 at a
-    lda T_AVG               ; time (whole steps would let jitter pull it off
-    cmp T_EL                ; too far): up if it is below this one, else down
-    lda T_AVG+1             ; its fraction
-    bcc trk_up
-    sbc #$10
-    bcs trk_avg
-    dec T_AVG
-    bcc trk_avg             ; (always)
-trk_up:
-    adc #$10
-    bcc trk_avg
+trk_near:                   ; the average follows the pulses, a step at a time
+    lda T_AVG
+    cmp T_EL
+    bcs trk_down
     inc T_AVG
-trk_avg:
-    sta T_AVG+1
+    bcc trk_more            ; (always)
+trk_down:
+    dec T_AVG
 trk_more:
-    inc T_CNT               ; (stays at 255)
+    inc T_CNT               ; (stays at 248 to 255)
     bne trk_s
-    dec T_CNT
+    lda #$F8
+    sta T_CNT
     bne trk_s               ; (always)
 trk_rs:
     jmp trk_sync
@@ -421,28 +438,7 @@ trk_jump:
 trk_lend:                   ; the leader ends: a long pulse starts a byte
     cmp #16
     bcc trk_rs
-    lda T_AVG               ; thresholds from the average. About 14 cycles of
-                            ; each pulse go uncounted while timer B is read
-                            ; and the divisions drop fractions: 2 and 5 units
-                            ; on top put them half-way again
-    lsr a
-    sta T_ML                ; 1/2
-    lsr a
-    lsr a
-    sta T_SM                ; 1/8
-    lsr a
-    clc
-    adc T_AVG               ; 1 + 1/16
-    adc #2
-    tax
-    adc T_SM
-    sta T_SM
-    txa
-    adc #3
-    adc T_ML
-    sta T_ML
-    jsr t_class
-    jsr t_rmark2
+    jsr t_calib
     bcs trk_rs
     cmp T_CD                ; the copy we want?
     bne trk_rs
