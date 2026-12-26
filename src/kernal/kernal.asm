@@ -997,10 +997,11 @@ vic_regs:
     ldx #$2F                ; ($E5A8; $E5AA with a smaller count in X)
 vr_vic:
     lda vic_init+$FFFF,x
-    sta $CFFF,x
     dex
+    sta $D000,x             ; (Z still from the DEX)
     bne vr_vic
     rts
+.pin $ECB9, vic_init       ; (programs copy it to $D000 themselves)
 vic_init:
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0   ; sprite positions
     .byte $9B               ; $D011 text on, 25 rows, scroll 3
