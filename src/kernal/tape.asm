@@ -574,15 +574,16 @@ t_msgs:                     ; bit 7 marks each one's last character
     .text "SAVING"
     .byte $A0
 
-t_msg:                      ; X = offset in t_msgs (scr_chrout keeps X and Y)
+t_msg:                      ; Y = offset in t_msgs (scr_chrout keeps X and Y,
+                            ; and callers of $F5AF and $F5D2 count on X)
     bit MSGFLG
     bpl tmsg_done
 tmsg_loop:
-    lda t_msgs,x
+    lda t_msgs,y
     pha
     and #$7F
     jsr scr_chrout
-    inx
+    iny
     pla
     bpl tmsg_loop
 tmsg_done:
@@ -591,18 +592,18 @@ tmsg_done:
 ; "SEARCHING [FOR name]" and "LOADING" / "VERIFYING" (VERCK), for the tape
 ; and for serial devices
 t_srch:
-    ldx #m_search
+    ldy #m_search
     jsr t_msg
     lda FNLEN
     beq tname_done
-    ldx #m_for
+    ldy #m_for
     jsr t_msg
     jmp t_name
 t_lmsg:
-    ldx #m_load
+    ldy #m_load
     lda VERCK
     beq tlm_go
-    ldx #m_verify
+    ldy #m_verify
 tlm_go:
     jmp t_msg
 
@@ -640,10 +641,10 @@ t_button:
     beq tbt_ok
     txa
     pha
-    ldx #0                  ; "PRESS "
+    ldy #0                  ; "PRESS "
     jsr t_msg
     pla
-    tax
+    tay
     jsr t_msg
 tbt_wait:
     jsr $FFE1               ; STOP (vectored): Z set when pressed
@@ -651,7 +652,7 @@ tbt_wait:
     lda $01
     and #$10
     bne tbt_wait
-    ldx #m_ok
+    ldy #m_ok
     jsr t_msg
 tbt_ok:
     clc
@@ -701,7 +702,7 @@ tsr_find:
     cmp T_WANT
     bne tsr_find
 tsr_cand:
-    ldx #m_found
+    ldy #m_found
     jsr t_msg
     jsr t_hname
     jsr t_pause             ; every FOUND pauses, the stock ROM's too
@@ -837,7 +838,7 @@ tape_save:
     ldx #m_rec
     jsr t_button
     bcs ts_nogo
-    ldx #m_save
+    ldy #m_save
     jsr t_msg
     jsr t_name
     lda SA
