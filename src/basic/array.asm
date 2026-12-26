@@ -334,20 +334,3 @@ am_next:
     dex
     bne am_loop
     rts
-
-; DIM name(size[,size...])[,name(...)...]
-do_dim:
-    jsr parse_name
-    jsr CHRGOT
-    cmp #$28
-    bne dd_syn
-    jsr ary_dim
-    jsr CHRGOT
-    cmp #$2C
-    bne dd_done
-    jsr CHRGET
-    jmp do_dim
-dd_syn:
-    jmp syntax_err
-dd_done:
-    rts

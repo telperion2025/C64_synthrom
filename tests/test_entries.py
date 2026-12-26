@@ -30,7 +30,7 @@ def call(addr, a=0, x=0, y=0, setup=None, sp=0xF0):
 
 def target(rom, addr):
     """Where a chain of JMPs at addr ends."""
-    while rom[addr - 0xE000] == 0x4C:
+    while addr >= 0xE000 and rom[addr - 0xE000] == 0x4C:
         addr = rom[addr - 0xE000 + 1] | rom[addr - 0xE000 + 2] << 8
     return addr
 
@@ -174,6 +174,64 @@ def test_chrout_and_getin_stay_above_the_basic_part():
             if cpu.pc == 0xC003:
                 break
         assert cpu.pc == 0xC003, "$%04X" % addr
+
+
+def label(name, rom="kernal"):
+    for line in open(os.path.join(ROOT, "build", "synth-%s.lbl" % rom)):
+        addr, n = line.split()[:2]
+        if n == name:
+            return int(addr, 16)
+    raise KeyError(name)
+
+
+def test_stop_call_of_the_serial_load():
+    # disk loaders that decode the file in the STOP call: A = 0, Z set, C clear,
+    # X = the byte that was just stored
+    def setup(mem):
+        rx = label("iec_acptr")
+        mem[rx:rx + 9] = bytes([0xEE, 0xF0, 0xCF, 0xAD, 0xF0, 0xCF, 0x18, 0x60, 0])
+        mem[0xCF80:0xCF9C] = bytes([
+            0x08, 0x48, 0xAC, 0xF1, 0xCF,           # PHP PHA LDY $CFF1
+            0x8A, 0x99, 0x00, 0xCD,                 # TXA STA $CD00,Y
+            0x68, 0x99, 0x00, 0xCE,                 # PLA STA $CE00,Y
+            0x68, 0x99, 0x00, 0xCF,                 # PLA STA $CF00,Y (flags)
+            0xEE, 0xF1, 0xCF, 0xC0, 0x05,           # INC $CFF1 CPY #5
+            0xD0, 0x04, 0xA9, 0x40, 0x85, 0x90,     # after six bytes: end of file
+            0x60])
+        mem[0xCFF0], mem[0xCFF1] = 0x70, 0
+        mem[0x0328], mem[0x0329] = 0x80, 0xCF
+        mem[0x90] = mem[0x93] = 0
+        mem[0xAE], mem[0xAF] = 0x00, 0x20
+    cpu, mem = call(label("load_data"), setup=setup)
+    for i in range(1, 6):
+        assert mem[0xCD00 + i] == 0x70 + i, "X = $%02X" % mem[0xCD00 + i]
+        assert mem[0xCE00 + i] == 0 and mem[0xCF00 + i] & 3 == 2, "A and flags"
+    assert bytes(mem[0x2000:0x2005]) == bytes(range(0x71, 0x76))
+
+
+def test_ready_before_the_program_is_relinked():
+    # files loaded over the vector of CHROUT start themselves through READY.
+    cpu, mem = sim6502.boot(KERNAL, BASIC)
+    mem[0x0801:0x0809] = bytes([0x11, 0x22, 10, 0, 0x99, 0, 0, 0])
+    mem[0xCFA0:0xCFA3] = bytes([0x4C, 0xA0, 0xCF])
+    mem[0x0326], mem[0x0327] = 0xA0, 0xCF
+    cpu.pc, cpu.sp = label("load_ready", "basic"), 0xF0
+    cpu.run(5000)
+    assert cpu.pc == 0xCFA0 and bytes(mem[0x0801:0x0803]) == b"\x11\x22"
+
+
+def test_small_entries_of_disk_loaders():
+    def setup(mem):
+        for a in (0, 1, 0xDC04, 0xDC05, 0xDD00):
+            mem[a] = 0x37
+    _, mem = call(0xFDD5, setup=setup)              # the port and the jiffy timer
+    assert (mem[0], mem[1], mem[0xDD00]) == (0x2F, 0xE7, 0x37)
+    assert mem[0xDC05] == 0x40
+    rom = open(KERNAL, "rb").read()
+    assert rom[0x0260] == ord("#")                  # a buffer's name for OPEN
+    for a, name in ((0xE12A, "do_sys"), (0xE147, "sys_back"), (0xE16F, "lsv_run"),
+                    (0xE25A, "nam_str")):
+        assert target(rom, a) == label(name, "basic"), "$%04X" % a
 
 
 def main():

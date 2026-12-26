@@ -96,21 +96,11 @@ tape_chrin:
     bit T_FILE
     bvs tci_end             ; already past the end
     ldy BUFPNT
-    cpy #192
-    bcc tci_have
-    jsr t_rdata
-    ldy #1
-tci_have:
-    lda TAPE_BUF,y
+    jsr tci_buf
     pha                     ; (reading the next block uses T_BYTE)
     iny
     sty BUFPNT
-    cpy #192
-    bcc tci_peek
-    jsr t_rdata
-    ldy #1
-tci_peek:
-    lda TAPE_BUF,y
+    jsr tci_buf             ; (the byte after it: 0 at the end)
     bne tci_out
     lda T_FILE
     ora #$40
@@ -131,6 +121,15 @@ tci_end:
     jsr st_or
     lda #$0D
     bne tci_ret             ; (always)
+; A = the byte at index Y of the buffer, from the next block at its end
+tci_buf:
+    cpy #192
+    bcc tci_have
+    jsr t_rdata
+    ldy #1
+tci_have:
+    lda TAPE_BUF,y
+    rts
 
 ; CLOSE of a tape file
 tape_close:

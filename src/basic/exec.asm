@@ -634,10 +634,9 @@ in_string:
     ldx #$2C
     cmp #$22
     bne is_scan
+    ldx #TXTPTR
+    jsr inc16
     ldx #$22
-    inc TXTPTR
-    bne is_scan
-    inc TXTPTR+1
 is_scan:
     stx CNT
     ldy #0

@@ -24,9 +24,3 @@ op_go:
     jmp io_err
 op_ok:
     rts
-
-; CLOSE lfn
-bas_close:
-    jsr getbyt
-    txa
-    jmp $FFC3

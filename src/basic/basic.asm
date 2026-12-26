@@ -289,10 +289,20 @@ chan_off:
     rts
 
 ; --- READY. and the main loop ------------------------------------------------
-ready:
+ready_msg:
     lda #<ready_txt
     ldy #>ready_txt
-    jsr strout
+    jmp strout
+; LOAD in direct mode ends here: READY. comes before the program is changed,
+; because files loaded over CHROUT's vector start themselves through it
+load_ready:
+    jsr ready_msg
+    jsr relink
+    jsr clr_stack
+    beq rdy_main            ; (always)
+ready:
+    jsr ready_msg
+rdy_main:
     jmp (IMAIN)
 
 main_def:

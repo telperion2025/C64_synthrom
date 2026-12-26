@@ -216,12 +216,15 @@ rs_false:
 ; a string expression: A = its length, INDEX = its text (released)
 frmstr:
     jsr frmevl
+str_chk:
     jsr chkstr
     jmp str_free
 
 ; a string expression as the SETNAM name
 frm_nam:
-    jsr frmstr
+    jsr frmevl
+nam_str:                    ; ($E25A) the string in FAC
+    jsr str_chk
     ldx INDEX
     ldy INDEX+1
     jmp $FFBD
@@ -311,35 +314,8 @@ chkopn:
 
 ; "text": a temporary descriptor pointing at the text itself
 et_strlit:
-    ldy #0
-esl_scan:
-    iny
-    lda (TXTPTR),y
-    beq esl_end
-    cmp #$22
-    bne esl_scan
-esl_end:
-    sty SCR1
-    dey
-    tya
-    pha
-    lda TXTPTR
-    clc
-    adc #1
-    tax
-    lda TXTPTR+1
-    adc #0
-    tay
-    pla
-    jsr str_mktemp
-    ldy SCR1
-    jsr add_txtptr
-    ldy #0
-    lda (TXTPTR),y
-    beq esl_done
-    jmp CHRGET              ; past the closing quote
-esl_done:
-    rts
+    jsr in_string
+    jmp CHRGOT              ; past the closing quote
 
 et_var:
     jsr parse_name

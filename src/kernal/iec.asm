@@ -692,24 +692,26 @@ load_data:
     lda STATUS
     and #$42
     bne load_end            ; file shorter than its header
-load_byte:
-    lda EAL                 ; STOP, through its vector: files that load over
-    cmp #$29                ; $0328 start themselves here (but not with only
-    beq load_rx             ; one half of it in)
-    lda #0                  ; (Z set, as stock: one loader branches on it)
+load_byte:                  ; STOP, through its vector: files that load over
+    lda EAL                 ; $0328 start themselves here (but not with only
+    eor #$29                ; one half of it in). As on stock A = 0, Z set, C
+    beq load_rx             ; clear and X = the byte before: some loaders
+    lda #0                  ; decode the file through this call
     jsr $FFE1
     beq load_stop
 load_rx:
     jsr iec_acptr
-    ldx STATUS
-    cpx #$02
-    beq load_end            ; timeout: no byte
-    ldy #0
-    ldx VERCK
+    tax
+    lda STATUS
+    and #$02
+    bne load_end            ; timeout: no byte
+    txa
+    ldy VERCK
     bne load_verify
     sta (EAL),y
-    beq load_next           ; (always: Z from LDX VERCK)
+    beq load_next           ; (always: Z from LDY VERCK)
 load_verify:
+    ldy #0
     cmp (EAL),y
     beq load_next
     lda #$10                ; verify error

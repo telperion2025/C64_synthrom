@@ -22,6 +22,7 @@ do_save:
     lda LSVTOK
     cmp #2
     beq lsv_save
+lsv_mem:
     ldx TXTTAB
     ldy TXTTAB+1
     jsr $FFD5
@@ -47,7 +48,7 @@ lsv_ok:
     sta VARTAB
     lda PTRA+1
     sta VARTAB+1
-    jmp sl_done
+    jmp load_ready
 lsv_prog:                   ; in a program: run the new one from its start,
     jsr relink              ; variables kept
     jmp run_reset
@@ -71,6 +72,10 @@ lsv_ioe:                    ; A = KERNAL error number
 lsv_e:
     jmp basic_error
 
+lsv_run:                    ; ($E16F) LOAD, the parameters set, $0A = 0 (1 VERIFY)
+    lda $0A
+    sta LSVTOK
+    jmp lsv_mem
 ; the statement's name, device and secondary address to SETNAM and SETLFS
 ; ($E1D4: tape loaders that replace LOAD call this and lsv_loaded)
 lsv_params:
@@ -94,17 +99,13 @@ lsv_go:
 ; [,device[,secondary]] -> LSVDEV, LSVSA; Z set when one more comma follows
 lsv_devsa:
     jsr lsv_comma
-    bne lds_end
+    bne lc_no
     jsr getbyt
     stx LSVDEV
     jsr lsv_comma
-    bne lds_end
+    bne lc_no
     jsr getbyt
-    stx LSVSA
-    jmp lsv_comma
-lds_end:
-    rts
-
+    stx LSVSA               ; (on into lsv_comma)
 ; Z set when a comma follows (and TXTPTR goes past it)
 lsv_comma:
     jsr CHRGOT

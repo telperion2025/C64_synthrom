@@ -1031,10 +1031,6 @@ do_ioinit:
     stx $DC0F
     stx $DD0F
     stx $DC0E
-    ldx #$E7                ; port value first: setting the DDR first would
-    stx $01                 ; drive 0s and bank the KERNAL out under us
-    ldx #$2F
-    stx $00
     ldx #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
     stx $DD00
     ldx #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
@@ -1045,6 +1041,12 @@ do_ioinit:
     stx $DC03               ; port B (keyboard rows) all inputs
     dex                     ; ($FF stays in X: programs use it)
     stx $DC02               ; port A (keyboard columns) all outputs
+.pin $FDD5, io_port         ; (the 6510 port and the jiffy timer alone)
+io_port:
+    lda #$E7                ; port value first: setting the DDR first would
+    sta $01                 ; drive 0s and bank the KERNAL out under us
+    lda #$2F
+    sta $00
     jmp jiffy_timer
 
 ; RAMTAS: clear zero page, pages 2 and 3; set the tape buffer pointer,
@@ -1429,6 +1431,7 @@ no_cart:
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
 .pin $F6BC, udt_stop
+.pin $E147, B_sys_back      ; (a program loaded over the stack returns here)
 .pin $E130, B_sys_go        ; SYS with the address in LINNUM
 .org $E59A                  ; the screen registers, then the cursor home
     jsr vic_regs
@@ -1479,6 +1482,11 @@ cold_ready:
 ; the serial bus lines, for programs with their own transfer code
 .pin $E1D4, lsv_params
 .pin $E17A, lsv_loaded
+.pin $E16F, B_lsv_run       ; (compiled BASIC programs come in here,
+.pin $E25A, B_nam_str       ; with OPEN's name as a string in FAC here
+.pin $E12A, B_do_sys        ; and with SYS here)
+.org $E260                  ; (a disk protection opens a buffer with the name
+    .byte $23               ; at this address: "#")
 .pin $F750, t_hname
 .pin $F8D3, stop_ret        ; (a loader's STOP vector ends here: Z as it is)
 .pin $ED09, iec_talk        ; the serial routines behind the jump table (fast

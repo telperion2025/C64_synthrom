@@ -26,6 +26,7 @@
 .pin $BC5B, fp_cmpmem        ; compare FAC with (A/Y)
 .pin $BC9B, fp_qint         ; FAC -> 32-bit integer in $62-$65
 .pin $BCCC, fp_int          ; FAC = INT(FAC)
+.pin $BCF3, fp_fin          ; FAC = the number at TXTPTR (flags as from CHRGET)
 .pin $A437, basic_error     ; error X (the stock numbers)
 .pin $AF08, syntax_err      ; ?SYNTAX ERROR
 .pin $B248, illq_err        ; ?ILLEGAL QUANTITY ERROR

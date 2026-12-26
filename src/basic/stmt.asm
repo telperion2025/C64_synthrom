@@ -184,3 +184,21 @@ rc_done:
 
 ; RESTORE: READ starts again at the first DATA
 
+; DIM name(size[,size...])[,name(...)...]
+do_dim:
+    jsr parse_name
+    jsr CHRGOT
+    cmp #$28
+    bne dd_syn
+    jsr K_ary_dim
+    jsr lsv_comma
+    beq do_dim
+    rts
+dd_syn:
+    jmp syntax_err
+
+; CLOSE lfn
+bas_close:
+    jsr getbyt
+    txa
+    jmp $FFC3
