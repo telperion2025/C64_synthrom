@@ -254,6 +254,21 @@ def test_load_leaves_its_channel_in_the_secondary_address():
         assert mem[0xAE] | mem[0xAF] << 8 == (0x7777 if sa else 0x1234)
 
 
+def test_save_sends_the_range():
+    def setup(mem):
+        mem[label("fa_open"):label("fa_open") + 2] = bytes([0x18, 0x60])
+        for a in ("t_saving", "fa_listen", "iec_unlsn", "fa_close"):
+            mem[label(a)] = 0x60
+        out = bytes([0x8D, 0x00, 0xCE, 0xEE, 0x81, 0xCF, 0x60])     # one more byte
+        mem[0xCF80:0xCF80 + len(out)] = out
+        mem[label("iec_ciout"):label("iec_ciout") + 3] = bytes([0x4C, 0x80, 0xCF])
+        mem[0x20F0:0x2110] = bytes(range(0x40, 0x60))
+        mem[0xC1], mem[0xC2], mem[0xAE], mem[0xAF] = 0xF0, 0x20, 0x10, 0x21
+    cpu, mem = call(label("save_serial"), setup=setup)
+    assert bytes(mem[0xCE00:0xCE22]) == bytes([0xF0, 0x20]) + bytes(range(0x40, 0x60))
+    assert mem[0xCF81] == 0x22 and cpu.c == 0
+
+
 def test_open_on_the_drive_keeps_x():
     def setup(mem):
         for a in (label("iec_listen"), label("do_second")):

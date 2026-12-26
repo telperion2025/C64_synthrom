@@ -844,6 +844,11 @@ ts_addr:
     bpl ts_addr
     rts
 
+t_saving:                   ; SAVING name
+    ldy #m_save
+    jsr t_msg
+    jmp t_name
+
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
 ; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape
 ; header follows when SA bit 1 is set
@@ -891,9 +896,7 @@ tape_save:
     ldx #m_rec
     jsr t_button
     bcs ts_nogo
-    ldy #m_save
-    jsr t_msg
-    jsr t_name
+    jsr t_saving
     lda SA
     and #1
     asl a

@@ -823,18 +823,21 @@ save_serial:
     lda #$F1                ; OPEN channel 1 (save)
     jsr fa_open
     bcs save_ret            ; not present
+    jsr t_saving
     lda #$61                ; data on channel 1
     sta SA
     jsr fa_listen
     lda STAL
+    sta $AC                 ; the running address
     jsr iec_ciout
     lda STAL+1
+    sta $AD
     jsr iec_ciout
 save_byte:
     jsr $FCD1               ; at the end?
     bcs save_end
     ldy #0
-    lda (STAL),y
+    lda ($AC),y
     jsr iec_ciout
     jsr $FCDB               ; next address
     bne save_byte           ; (always)
