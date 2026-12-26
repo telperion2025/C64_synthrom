@@ -875,6 +875,8 @@ su_link:
     sta LDTB1+24
 ; blank row X in the current colour (X kept)
     jmp blank_row
+.org $E9E2                  ; (just a return, see $A7A8 in basic.asm)
+    rts
 .org $E9F4                  ; (part of finding a row's address: a program
     ora HIBASE              ; comes in here with the page in A)
     sta PNT+1

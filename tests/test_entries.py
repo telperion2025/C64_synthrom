@@ -386,6 +386,12 @@ def test_end_of_load_goes_by_the_text_pointer():
     call(0xC010, x=0x03, y=0x08, setup=setup)
 
 
+def test_return_addresses_on_a_loaded_stack():
+    call(0xE9E2)
+    rom = open(BASIC, "rb").read()
+    assert rom[0x7A8:0x7AB] == rom[0x7AE:0x7B1]
+
+
 def test_text_pointer_after_a_typed_load():
     cpu, mem = sim6502.boot(KERNAL, BASIC)
     mem[0x0302], mem[0x0303] = 0x00, 0xC0

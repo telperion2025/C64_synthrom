@@ -222,6 +222,8 @@ clr_ptrs:
 .pin $A7ED, exec_stmt
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement
+.pin $A7A8, newstt          ; (J-Bird loads over the stack: LOAD returns to $E9E2
+                            ; and then here)
 
 .org $A657                  ; ($A657) the end of the program is A * 256 + VARTAB
     sta VARTAB+1
