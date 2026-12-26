@@ -76,6 +76,7 @@ iec_tx:
 iec_tx_go:
     php                     ; X and Y are not touched (CIOUT and friends
     sei                     ; keep them)
+tx_masked:
     sta IECBYT
     ror IECEOI              ; bit 7 = send with EOI
     jsr data_hi
@@ -116,12 +117,12 @@ tx_bit_set:
     jsr data_hi
     dec IECCNT
     bne tx_bit
-tx_ack:                     ; frame handshake: DATA low within 1 ms
-    jsr lines_in            ; (IECCNT is 0 here: 256 tries)
-    bcc tx_done
-    lda #3
-    jsr delay
-    dec IECCNT
+    lda #93                 ; frame handshake: DATA low within 1 ms. (A drive
+    sec                     ; that has no use for the byte lets go of DATA after
+tx_ack:                     ; some 60 us, so the loop is tight: Bazooka Bill)
+    bit IEC_PORT
+    bpl tx_done
+    sbc #1
     bne tx_ack
     lda #$03                ; write timeout
 tx_error:
@@ -225,18 +226,21 @@ ac_go:
     jsr data_hi
     jsr atn_lo
     jsr clk_lo
-    jsr cmd_wait            ; devices answer ATN by pulling DATA
-    plp
-    rts
+    jmp cmd_wait            ; devices answer ATN by pulling DATA
 
 ; a byte under ATN, 1 ms after the one before, as from stock: a drive that is
-; talked to in the middle of its own transfer needs the time
+; talked to in the middle of its own transfer needs the time. No interrupt in
+; that time: it would reach further down the stack than stock's, into a loader
+; that sits there (Shamus Case II)
 cmd_tx:
+    php
+    sei
     sta BSOUR
-cmd_wait:
+cmd_wait:                   ; (P is on the stack)
     jsr delay_1ms
     lda BSOUR
-    jmp iec_tx
+    clc
+    jmp tx_masked
 
 ; SECOND: A is sent unchanged under ATN after LISTEN, then ATN released
 do_second:

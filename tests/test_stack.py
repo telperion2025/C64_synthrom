@@ -225,6 +225,21 @@ def test_serial_load_loop_stays_above_stock_depth():
                                % (lowest, deep, deep_irq, dep.irq_depth(), DEEPEST))
 
 
+def test_serial_commands_stay_above_stock_depth():
+    """LISTEN, TALK, SECOND and TKSA called by a loader on the stack (Shamus
+    Case II, with SP = $F9): nothing below $01ED is written, as on stock."""
+    mem = bytearray(65536)
+    mem[0xE000:] = open(os.path.join(BUILD, "synth-kernal.bin"), "rb").read()
+    k = kernal_labels()
+    dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48},
+                never={k["ac_go"] - 5})         # (no byte held back)
+    for entry in (0xFFB1, 0xFFB4, 0xFF93, 0xFF96):
+        deep, deep_irq, _ = dep.routine(entry, 0)
+        lowest = 0x01F9 - 2 - max(deep, deep_irq) + 1
+        assert lowest >= DEEPEST, "$%04X reaches $%04X (%d bytes, %d with an interrupt)" % (
+            entry, lowest, deep, deep_irq)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

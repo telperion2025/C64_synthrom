@@ -36,7 +36,11 @@ The games found much that our own tests had not. By kind:
 - **The serial bus.** Our ROM sent bytes to the drive at about half the stock speed, and a copy
   protection that reads two different sectors by the disk's turning noticed (Puzzle Panic). OPEN and
   CLOSE on the drive (`$F3D5`, `$F642`) are where stock has them, and the status after a read timeout
-  is `$42`.
+  is `$42`. Stock waits 1 ms before each command byte, and LISTEN for OPEN and CLOSE keeps Y: some
+  loaders count on either (Bazooka Bill, Gordian Tomb). A drive that has no use for a command
+  acknowledges it for some 60 us only; our ROM looked less often than that, and missed it now and then
+  (Bazooka Bill again, Stealth). An interrupt in the 1 ms reached one byte further down the stack than on
+  stock, into a loader that sits there (Shamus Case II).
 - **BASIC around a loader.** READY. is printed before the program is relinked; the KERNAL's messages
   go on at READY. and off at RUN, not in LOAD; RUN with a line number resets DATA; a SHIFT + space
   typed in a line is dropped; CLR, and LOAD in a program, reset DATA (a plain bug of ours).
@@ -47,6 +51,8 @@ The games found much that our own tests had not. By kind:
   uses. `$BC1D`, `$AF7B` (TI) and `$A9E9` (TI$) are new entry points.
 - **LOAD typed or in a program.** Stock tells the two apart by the text pointer, not by the current
   line; a loader that starts itself from a typed LOAD (Aquanaut) counts on that.
+- **A LOAD over the stack.** The file of J-Bird holds return addresses that lead to `$E9E2` and `$A7A8`;
+  they are now a plain return and "next statement", as they work out on stock.
 - **Tape loaders.** They load over `$02A7`-`$0313` and beyond, over the vectors, and over the
   variables that our tape code kept in page 2. Those moved to the addresses stock uses.
 - **Single bytes in the ROM.** Programs read `$E000` (we have the stock value `$85` there now), jump to
@@ -82,8 +88,9 @@ These do not work as on stock:
 | Spider | loads and shows its intro; its BASIC extension is a patched copy of the stock BASIC ROM |
 | Rainbow Walker, Necromancer, Galaga v1.05 | decode themselves with, or take a memory setting from, bytes of the stock ROMs |
 | Bomb Mania, Pro Boxing | compiled BASIC, see below |
+| Eye of Horus | chance: its loader leaves the interrupt vector half written for a moment. Started a little later, it crashed on stock in 2 of 3 tries and on ours in 1 of 3 |
 | Krystals of Zong, Fast Break, Minit Man | stock itself showed only an empty screen here, so nothing to compare |
-| Mission on Thunderhead | the reverse: garbled on stock in this rig, plays on ours |
+| Mission on Thunderhead, Andy Capp | the reverse: garbled or stuck on stock in this rig, plays on ours |
 
 ## What cannot match
 

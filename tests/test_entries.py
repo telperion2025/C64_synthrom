@@ -211,6 +211,16 @@ def test_stop_call_of_the_serial_load():
     assert bytes(mem[0x2026:0x202B]) == bytes(range(0x71, 0x76))
 
 
+def test_acknowledge_is_polled_in_a_tight_loop():
+    # A drive that has no use for a byte under ATN holds DATA for some 60 us
+    # only (Bazooka Bill, Stealth): 11 cycles a turn, for about 1 ms
+    rom = open(KERNAL, "rb").read()
+    at = label("tx_ack") - 0xE000
+    assert rom[at:at + 4] == bytes([0x2C, 0x00, 0xDD, 0x10])        # BIT $DD00, BPL
+    assert rom[at + 5:at + 9] == bytes([0xE9, 0x01, 0xD0, 0xF7])    # SBC #1, BNE
+    assert rom[at - 3] == 0xA9 and 80 <= rom[at - 2] <= 110
+
+
 def test_ready_before_the_program_is_relinked():
     # files loaded over the vector of CHROUT start themselves through READY.
     cpu, mem = sim6502.boot(KERNAL, BASIC)
