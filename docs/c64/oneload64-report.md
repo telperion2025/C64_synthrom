@@ -39,7 +39,9 @@ The games found much that our own tests had not. By kind:
   is `$42`.
 - **BASIC around a loader.** READY. is printed before the program is relinked; the KERNAL's messages
   go on at READY. and off at RUN, not in LOAD; RUN with a line number resets DATA; a SHIFT + space
-  typed in a line is dropped.
+  typed in a line is dropped; CLR, and LOAD in a program, reset DATA (a plain bug of ours).
+- **What LOAD, SAVE and OPEN leave.** The secondary address is `$60` after a LOAD and `$61` after a
+  SAVE, and X survives OPEN on the drive: some loaders load their next file on the strength of that.
 - **Tape loaders.** They load over `$02A7`-`$0313` and beyond, over the vectors, and over the
   variables that our tape code kept in page 2. Those moved to the addresses stock uses.
 - **Interrupt timing.** The key scan and CHROUT are as short and as interruptible as stock's.
@@ -106,6 +108,12 @@ Not covered:
 - anything past the first 36 seconds of a game, or past what the button, the usual start keys and a
   fixed row of joystick moves reach;
 - demos, GEOS 2.0, NTSC, a real C64.
+
+## Faults of my own that the tests caught
+
+Two changes made for games had broken SAVE along the way: the one to tape wrote pulses of the wrong
+length, the one to disk the wrong bytes. No game run showed it, because none saves. The project's VICE
+suite did; both are fixed, and `tests/test_entries.py` now checks what SAVE sends to the drive.
 
 ## For review
 

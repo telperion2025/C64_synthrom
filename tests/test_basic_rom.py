@@ -171,6 +171,12 @@ def test_run_with_a_line_number_restores():
     assert m.line("RUN 10") == ["7"]                # not ?OUT OF DATA
 
 
+def test_pi():
+    m = Machine()
+    for key in ("\xde", "\xff"):
+        assert m.line("PRINT 2*%s" % key)[-1] == "6.28318531"
+
+
 def test_clr_restores_the_data_pointer():
     m = Machine()
     m.line("10 READ A:CLR:READ B:PRINT A;B")

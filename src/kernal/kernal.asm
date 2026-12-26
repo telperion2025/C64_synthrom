@@ -1271,6 +1271,10 @@ kc_got:
     sta QTSW
     pla
 kc_out:
+    cmp #$DE                ; pi reads as $FF, the code BASIC knows it by
+    bne kc_nopi
+    lda #$FF
+kc_nopi:
     rts
 kc_done:
     lda #0
