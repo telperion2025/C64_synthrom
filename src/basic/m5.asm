@@ -33,8 +33,7 @@ do_poke:
     pha
     lda LINNUM+1
     pha
-    jsr chkcom
-    jsr getbyt
+    jsr com_byte
     pla
     sta LINNUM+1
     pla
@@ -51,8 +50,7 @@ do_wait:
     pha
     lda LINNUM+1
     pha
-    jsr chkcom
-    jsr getbyt
+    jsr com_byte
     stx M5D
     lda #0
     sta M5T0
@@ -92,43 +90,22 @@ tl_ok:
     sta M5A0
     sta M5A1
     sta M5A2
-    ldy #0
-    jsr tl_pair             ; hours
-    jsr tl_pair             ; minutes
-    jsr tl_pair             ; seconds
-    lda #0
-    sta M5T0
-    lda #60
-    jsr mul_add             ; jiffies
+    tay
+tl_digit:                   ; each digit: its unit that many times
+    lda (INDEX),y
+    sec
+    sbc #$30
+    beq tl_next
+    tax
+tl_unit:
+    jsr ti_add
+    dex
+    bne tl_unit
+tl_next:
+    iny
+    cpy #6
+    bne tl_digit
     lda M5A0
     ldx M5A1
     ldy M5A2
     jmp $FFDB               ; SETTIM
-
-; two digits at (INDEX),y: acc = acc * 60 + value; Y += 2
-tl_pair:
-    jsr tl_digit
-    sta M5T0
-    asl a
-    asl a
-    adc M5T0
-    asl a                   ; tens * 10
-    sta M5T0
-    jsr tl_digit
-    clc
-    adc M5T0
-    sta M5T0
-    tya
-    pha
-    lda #60
-    jsr mul_add
-    pla
-    tay
-    rts
-tl_digit:
-    lda (INDEX),y
-    iny
-    sec
-    sbc #$30
-    rts
-

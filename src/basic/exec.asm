@@ -141,20 +141,14 @@ dc_go:
 
 ; --- RUN, GOTO, GOSUB, RETURN ---------------------------------------------------
 do_run:
-    php
+    bne run_line            ; (Z from CHRGET: no line number)
+    jmp run_clr
+run_line:
     jsr linget
     jsr clr_vars
-    pla                     ; Z from CHRGET: no line number
-    tay
     ldx #STKTOP             ; drop the frames and the return address
     txs
-    tya
-    and #$02
-    bne run_top
     jsr goto_line
-    jmp newstt
-run_top:
-    jsr run_reset
     jmp newstt
 
 do_goto:
@@ -359,9 +353,7 @@ assign:
 as_num:
     bit INTFLG
     bmi as_int
-    ldx FORPNT
-    ldy FORPNT+1
-    jmp fp_stfac
+    jmp fac_forpnt
 as_int:
     jsr facint16
     pha
@@ -637,6 +629,8 @@ pr_spc:
     beq pr_semi             ; (always: X = 0 after it)
 pr_syn:
     jmp syntax_err
+.pin $AAD7, pr_cr
+.pin $AB47, CHROUT          ; (the character in A)
 pr_cr:
     lda #$0D
     jsr CHROUT

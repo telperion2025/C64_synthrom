@@ -144,14 +144,14 @@ fp_movaf:
     jsr fp_round
 ; ARG = FAC (rounding byte 0)
 fp_facarg:
-    ldx #5
+    ldx #6
 ffa_copy:
-    lda FACEXP,x
-    sta ARGEXP,x
+    lda FACEXP+$FFFF,x
+    sta ARGEXP+$FFFF,x
     dex
-    bpl ffa_copy
-    lda #0
-    sta ARGOV
+    bne ffa_copy
+    stx ARGOV
+    stx FACOV
     rts
 
 ; --- FAC to text ----------------------------------------------------------

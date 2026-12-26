@@ -71,6 +71,9 @@ GCEND  = $26        ; collection: end of the array being scanned
 PTRA   = $50        ; general pointers
 PTRB   = $52
 CNT    = $54
+MVTO   = $58        ; block move: end of the new place, end of the block and
+MVEND  = $5A        ; its start (the published pointers of $A3BF)
+MVLO   = $5F
 RET    = $55        ; push_fac: the caller's return address
 TMPF   = $57        ; five-byte packed scratch, $57-$5B
 SALEN  = $5C        ; str_alloc: length
@@ -262,12 +265,22 @@ clr_vars:
 ; assembler keeps the code around each pin flowing past it.
 .pin $A533, relink          ; rebuild the line links
 .pin $A659, run_clr         ; TXTPTR to the start, CLR, empty BASIC stack
+.pin $A660, clr_stack       ; CLR, empty BASIC stack
+.pin $A67A, stk_init
+.pin $A3BF, blk_up          ; move a block up in memory
+.pin $A474, ready
+.pin $A81D, do_restore      ; RESTORE
+.pin $A871, do_run          ; RUN (flags as from CHRGET)
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement
 
 run_clr:                    ; (the caller's return address is kept)
     jsr txt_top
+    lda #0                  ; not direct mode
+    sta CURLIN+1
+clr_stack:                  ; $A660
     jsr clr_vars
+stk_init:                   ; ($A67A) empty BASIC stack
     pla
     tay
     pla
@@ -713,34 +726,38 @@ rk_end:
 rk_done:
     rts
 
-; move the bytes [PTRA, PTRB) up so that they end at INDEX2, top first;
-; PTRB ends at PTRA (INDEX2 moves down with it)
+; move the bytes [PTRA, PTRB) up so that they end at INDEX2, top first
 move_up:
-    lda INDEX2+1
-    pha
-    lda INDEX2
-    pha
+    ldx #1
+mu_args:
+    lda PTRA,x
+    sta MVLO,x
+    lda PTRB,x
+    sta MVEND,x
+    lda INDEX2,x
+    sta MVTO,x
+    dex
+    bpl mu_args
+; the same for the bytes from (MVLO) up to, not including, (MVEND), to end
+; below (MVTO): the published $A3BF, whose pointers these are
+blk_up:
+    ldy #0
 mu_loop:
-    lda PTRB
-    cmp PTRA
+    lda MVEND
+    cmp MVLO
     bne mu_copy
-    lda PTRB+1
-    cmp PTRA+1
+    lda MVEND+1
+    cmp MVLO+1
     beq mu_done
 mu_copy:
-    ldx #PTRB
+    ldx #MVEND
     jsr dec16
-    ldx #INDEX2
+    ldx #MVTO
     jsr dec16
-    ldy #0
-    lda (PTRB),y
-    sta (INDEX2),y
+    lda (MVEND),y
+    sta (MVTO),y
     jmp mu_loop
 mu_done:
-    pla
-    sta INDEX2
-    pla
-    sta INDEX2+1
     rts
 
 ; 16-bit increment / decrement of the zero-page word at X

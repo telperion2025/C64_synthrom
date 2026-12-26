@@ -20,6 +20,8 @@
 ; Speed tracking: the short/medium and medium/long thresholds are 1.1875
 ; and 1.5625 times the leader's pulse length (the nominal lengths are in
 ; the ratio 1 : 1.375 : 1.79), so a tape that plays fast or slow loads.
+; Pulse lengths are kept in units of 4 cycles, one byte each (a leader
+; pulse is about 96; 255 means 1020 cycles or more).
 
 ; --- port lines ----------------------------------------------------------
 ; IRQ: the motor runs while a datasette button is down (so REWIND and
@@ -62,32 +64,29 @@ t_begin:
     sta $DC07
     lda #$11                ; timer B: force load, continuous, start
     sta $DC0F
-    lda #<440               ; nominal thresholds until a leader is seen
-    sta T_SM
-    lda #>440
-    sta T_SM+1
-    lda #<600
-    sta T_ML
-    lda #>600
-    sta T_ML+1
     lda $DC0D
     jmp tape_motor_on
 
-t_end:
+; motor and timer B off, the jiffy interrupt and the screen back on
+; ($FC93: programs with their own tape routines end with it)
+tape_off:
     jsr tape_motor_off
+    lda #$08                ; stop timer B
+    sta $DC0F
+    lda $DC0D
+    jsr timer_on
+    lda $D011
+    ora #$10
+    sta $D011
+    rts
+
+t_end:
     lda #1
     sta T_LOCK
     lda $01
     and #$F7                ; write line low
     sta $01
-    lda #$08                ; stop timer B
-    sta $DC0F
-    lda $DC0D
-    lda #$81                ; timer A interrupt back on
-    sta $DC0D
-    lda $D011
-    ora #$10
-    sta $D011
+    jsr tape_off
 te_tick:                    ; the jiffies that went by
     lda T_TICK
     ora T_TICKH
@@ -119,19 +118,10 @@ t_stopkey:
 
 ; --- one pulse in: A = 0 short, 1 medium, 2 long, 3 no edge for 65 ms -----
 tape_read_pulse:
-trp_wait:
-    lda $DC0D
-    beq trp_wait
-    lsr a                   ; timer A: a jiffy went by
-    bcc trp_nt
-    inc T_TICK
-    bne trp_nt
-    inc T_TICKH
-trp_nt:
-    lsr a                   ; timer B ran out: a gap
-    bcs trp_gap
+    jsr t_icr
+    bcs trp_gap             ; timer B ran out: a gap
     and #$04                ; FLAG: an edge from the read line
-    beq trp_wait
+    beq tape_read_pulse
     ldx #$08                ; freeze timer B, read it, restart it
     stx $DC0F
     ldx $DC07
@@ -142,19 +132,21 @@ trp_nt:
     sta T_EL
     txa
     eor #$FF
-    sta T_EL+1
+    lsr a                   ; / 4, at most 255
+    ror T_EL
+    lsr a
+    ror T_EL
+    tax
+    beq t_class
+    lda #$FF
+    sta T_EL
 t_class:                    ; A = class of the pulse in T_EL
     ldx #0
     lda T_EL
     cmp T_SM
-    lda T_EL+1
-    sbc T_SM+1
     bcc trp_cls
     inx
-    lda T_EL
     cmp T_ML
-    lda T_EL+1
-    sbc T_ML+1
     bcc trp_cls
     inx
 trp_cls:
@@ -162,6 +154,18 @@ trp_cls:
     rts
 trp_gap:
     lda #3
+    rts
+
+; the CIA 1 flags >> 2 (so C = timer B ran out); a jiffy (timer A) is counted
+t_icr:
+    lda $DC0D
+    lsr a
+    bcc ti_nt
+    inc T_TICK
+    bne ti_nt
+    inc T_TICKH
+ti_nt:
+    lsr a
     rts
 
 ; --- one pulse out: X = 0 short, 1 medium, 2 long -------------------------
@@ -179,14 +183,7 @@ t_put:
     sta $DC07
     jsr t_half
 t_half:
-    lda $DC0D
-    lsr a
-    bcc th_nt
-    inc T_TICK
-    bne th_nt
-    inc T_TICKH
-th_nt:
-    lsr a
+    jsr t_icr
     bcc t_half
     lda $01
     eor #$08
@@ -369,73 +366,61 @@ trk_rd:
     cmp #3
     beq trk_sync
     lda T_CNT
-    beq trk_first
-    lda T_AVG+1             ; a leader pulse is within 1/4 of the average
+    bne trk_lead
+    lda T_EL                ; the first pulse: the average starts here
+    bcc trk_avg             ; (always: C from cmp #3)
+trk_lead:
+    lda T_AVG               ; a leader pulse is within 1/4 of the average
     lsr a
-    sta T_TMP+1
-    lda T_AVG
-    ror a
-    lsr T_TMP+1
-    ror a
+    lsr a
     sta T_TMP
     clc                     ; pulse + 1/4 < average: too short
-    lda T_EL
-    adc T_TMP
-    tax
-    lda T_EL+1
-    adc T_TMP+1
-    cpx T_AVG
-    sbc T_AVG+1
+    adc T_EL
+    bcs trk_long
+    cmp T_AVG
     bcc trk_jump
-    sec                     ; pulse - 1/4 >= average: too long
+trk_long:                   ; pulse - 1/4 >= average: too long (C is set)
     lda T_EL
     sbc T_TMP
-    tax
-    lda T_EL+1
-    sbc T_TMP+1
-    bcc trk_avg
-    cpx T_AVG
-    sbc T_AVG+1
+    bcc trk_near
+    cmp T_AVG
     bcs trk_jump
-trk_avg:                    ; average += (pulse - average) / 8; within 1/4,
-    lda T_EL                ; the difference fits a signed byte
-    sec
-    sbc T_AVG
-    cmp #$80
-    ror a
-    cmp #$80
-    ror a
-    cmp #$80
-    ror a
-    ldx #0
-    cmp #$80
-    bcc trk_ap
-    dex
-trk_ap:
-    clc
-    adc T_AVG
+trk_near:                   ; the average follows the pulses 1 at a time:
+    lda T_AVG               ; + 1 if it is below this one, else - 1
+    cmp T_EL
+    bcc trk_up
+    sbc #3                  ; (C stays set: - 3 + 1 + C)
+trk_up:
+    adc #1
+trk_avg:
     sta T_AVG
-    txa
-    adc T_AVG+1
-    sta T_AVG+1
 trk_more:
     inc T_CNT               ; (stays at 255)
     bne trk_s
     dec T_CNT
     bne trk_s               ; (always)
-trk_first:                  ; the first pulse: the average starts here
-    lda T_EL
-    sta T_AVG
-    lda T_EL+1
-    sta T_AVG+1
-    jmp trk_more
 trk_rs:
     jmp trk_sync
 trk_jump:                   ; the leader ends: a long pulse starts a byte
     lda T_CNT
     cmp #16
     bcc trk_rs
-    jsr t_calib
+    lda T_AVG               ; thresholds from the average
+    lsr a
+    sta T_ML                ; 1/2
+    lsr a
+    lsr a
+    sta T_SM                ; 1/8
+    lsr a
+    clc
+    adc T_AVG               ; 1 + 1/16
+    tax
+    adc T_SM
+    sta T_SM
+    txa
+    adc T_ML
+    sta T_ML
+    jsr t_class
     cmp #2
     bne trk_rs
     jsr t_rbyte
@@ -475,9 +460,11 @@ trk_data:
     cmp #$FF
     beq trk_eod
 trk_bad:
-    lda T_ERR
-    ora #$10
+    lda #$10
+trk_err:                    ; A = error bits to add
+    ora T_ERR
     sta T_ERR
+trk_ok:
     clc
 trk_ret:
     rts
@@ -498,9 +485,8 @@ trk_byte:
 trk_cmp:
     cmp (T_RUN),y
     beq trk_adv
-    lda T_ERR
-    ora #$01
-    sta T_ERR
+    lda #$01
+    jsr trk_err
 trk_adv:
     inc T_RUN
     bne trk_data
@@ -514,22 +500,16 @@ trk_over:
 trk_eod:                    ; data + checksum XOR to zero
     lda T_CHK
     beq trk_sum_ok
-    lda T_ERR
-    ora #$20
-    sta T_ERR
+    lda #$20
+    jsr trk_err
 trk_sum_ok:
     lda T_XTRA              ; exactly one byte past the end: the checksum
     cmp #1
-    beq trk_len_ok
+    beq trk_ok
     lda #$04
-    bcc trk_len
+    bcc trk_err
     lda #$08
-trk_len:
-    ora T_ERR
-    sta T_ERR
-trk_len_ok:
-    clc
-    rts
+    bne trk_err             ; (always)
 
 ; a block into the tape buffer (first copy, else its repeat)
 t_rbuf:
@@ -685,16 +665,13 @@ tm_no:
 t_search:
     ldx #m_play
     jsr t_button
-    bcc tsr_go
-    lda #0
-    rts
-tsr_go:
+    bcs t_break
     jsr t_srch
 tsr_any:
     jsr t_begin
 tsr_find:
     jsr t_rbuf
-    bcs tsr_stop
+    bcs tl_stop
     lda T_ERR
     bne tsr_find
     lda TAPE_BUF
@@ -708,17 +685,19 @@ tsr_cand:
     jsr t_msg
     jsr t_hname
     jsr t_pause             ; every FOUND pauses, the stock ROM's too
-    bcs tsr_stop
+    bcs tl_stop
     jsr t_match
     bne tsr_find
     lda TAPE_BUF
 tsr_found:
     clc
     rts
-tsr_stop:
+tl_stop:
     jsr t_end
-    lda #0
+t_break:
+    lda #0                  ; error 0: stopped by the STOP key
     sec
+tl_ret:
     rts
 
 t_bufptr:                   ; T_BEG..T_END = the tape buffer (A kept)
@@ -736,9 +715,7 @@ tape_load:
     lda #3
     sta T_WANT
     jsr t_search
-    bcc tl_hdr
-    rts
-tl_hdr:
+    bcs tl_ret
     cmp #5
     beq tl_eot
 tl_prg:
@@ -775,19 +752,10 @@ tl_abs:
     jsr t_lmsg
     jsr t_rboth
     bcs tl_stop
-    lda T_ERR
-    and #$3C
-    beq tl_clean
-    ora #$10                ; both copies bad
-    .byte $2C               ; BIT abs: skip the next two bytes
-tl_clean:
-    lda #0
-    tax
-    lda T_ERR
-    lsr a                   ; verify difference -> C
-    txa
-    bcc tl_st
+    lda T_ERR               ; both copies bad, or a difference: bit 4 too
+    beq tl_st
     ora #$10
+    and #$3C
 tl_st:
     ora STATUS
     sta STATUS
@@ -801,12 +769,6 @@ tl_st:
 tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
     jsr t_end
     jmp err_not_present
-tl_stop:
-    jsr t_end
-t_break:
-    lda #0                  ; error 0: stopped by the STOP key
-    sec
-    rts
 
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
 ; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape
@@ -855,8 +817,7 @@ t_wlen:                     ; T_BEG..T_END after a leader of A * 256 shorts
 tape_save:
     ldx #m_rec
     jsr t_button
-    bcs t_break
-ts_go:
+    bcs ts_nogo
     ldx #m_save
     jsr t_msg
     jsr t_name
@@ -890,5 +851,6 @@ ts_done:
     rts
 ts_stop:
     jsr t_end
+ts_nogo:
     jmp t_break
 

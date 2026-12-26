@@ -51,6 +51,9 @@ flf_loop:
     rts
 
 ; store FAC, rounded, at X (low) / Y (high)
+fac_forpnt:                 ; (FORPNT) = FAC
+    ldx FORPNT
+    ldy FORPNT+1
 fp_stfac:
     stx FPPTR
     sty FPPTR+1
@@ -358,7 +361,7 @@ fm_go:
     lda $62
     jsr fm_byte
     jsr fp_resfac
-    ldy #0                  ; Y = 1 when one place left was needed
+    ldy #$80                ; $81 when one place left was needed
     lda $62
     bmi fm_exp
     asl FACOV
@@ -372,25 +375,18 @@ fm_exp:
     lda FACSGN
     eor ARGSGN
     sta FACSGN
-    clc                     ; exponent = FAC + ARG - $80 - Y
+    clc                     ; exponent = FAC + ARG - FPCNT
     lda FACEXP
     adc ARGEXP
     tax
     lda #0
     rol a
-    sta FPTMP
-    txa
-    sec
-    sbc #$80
-    tax
-    lda FPTMP
-    sbc #0
-    sta FPTMP
+    tay
     txa
     sec
     sbc FPCNT
     tax
-    lda FPTMP
+    tya
     sbc #0
 fp_setexp:                  ; A:X = the 9-bit exponent (A $FF: negative)
     bmi fse_zero
@@ -470,17 +466,12 @@ fmb_shift:
 
 ; --- divide -------------------------------------------------------------
 
-; FAC = (A/Y) / FAC
-fp_divmem:
-    jsr fp_ldarg
-
 ; FAC = ARG / FAC (FAC rounded first): the quotient of the mantissas to 33
 ; bits, truncated
 fp_div:
     lda FACEXP
     bne fd_ok
-    ldx #ERR_DIV0
-    jmp basic_error
+    jmp fd_zero
 fd_ok:
     lda ARGEXP
     bne fd_go

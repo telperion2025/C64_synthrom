@@ -105,8 +105,7 @@ fn_mid:
     pha
     lda $64
     pha
-    jsr chkcom
-    jsr getbyt
+    jsr com_byte
     txa
     pha
     ldx #$FF                ; MID$ without a length: the rest

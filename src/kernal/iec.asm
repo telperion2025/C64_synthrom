@@ -62,8 +62,8 @@ dly_loop:                   ; X and Y, which programs rely on)
     sbc #1
     bne dly_loop
     rts
-delay_1ms:
-    lda #200
+delay_1ms:                  ; ($EEB3) with the JSR, as long as stock's
+    lda #184
     bne delay
 
 ; --- send one byte (A); EOI if C3PO bit 6 is set by the caller ----------
@@ -627,10 +627,13 @@ chrin_none:
     clc
     rts
 
+.org $F13E
 do_getin:
     lda DFLTN
-    bne chrin_dev
-    jmp kbd_getin
+    bne getin_dev
+    jmp kbd_getin           ; ($F142: programs come in here too)
+getin_dev:
+    jmp chrin_dev
 
 do_chrout:
     pha
@@ -640,13 +643,8 @@ do_chrout:
     pla
     jmp scr_chrout
 chrout_dev:
-    cmp #1
-    beq chrout_ok           ; tape
-    cmp #2
-    beq chrout_ok           ; RS-232
-    cmp #4
-    bcc chrout_drop
-chrout_ok:
+    cmp #0
+    beq chrout_drop         ; the keyboard
     pla
     sta DATA
     txa

@@ -30,10 +30,26 @@
 .pin $AF08, syntax_err      ; ?SYNTAX ERROR
 .pin $B248, illq_err        ; ?ILLEGAL QUANTITY ERROR
 .pin $AFE6, op_or           ; FAC = ARG OR FAC
-.pin $BA30, fp_mul          ; FAC = ARG * FAC
-.pin $BB0F, fp_divmem       ; FAC = (A/Y) / FAC
-.pin $BB14, fp_div          ; FAC = ARG / FAC
+; $BB0F: FAC = (A/Y) / FAC; $BB12 with the operand loaded, Z = FAC is zero
+.org $BB0F
+fp_divmem:
+    jsr fp_ldarg
+    beq fd_zero
+    jmp fp_div              ; $BB14: FAC = ARG / FAC
+fd_zero:
+    ldx #ERR_DIV0
+    jmp basic_error
 .pin $BC58, fn_abs          ; FAC = ABS(FAC)
+.pin $AD8A, frmnum          ; a numeric expression
+.pin $AEFD, chkcom          ; the comma, or ?SYNTAX ERROR
+.pin $B7F1, com_byte        ; a comma, then a byte -> X
+.pin $BC0F, fp_facarg       ; ARG = FAC, not rounded
+.pin $BBD0, fac_forpnt      ; (FORPNT) = FAC
+; $BA2B: from fp_mulmem with the operand loaded and Z = FAC is zero
+.org $BA2B
+    bne $BA30
+    rts
+.pin $BA30, fp_mul          ; FAC = ARG * FAC
 ; The rest of MOSpeed's entries: the math functions and the arithmetic
 ; around them, VAL, INPUT, ?EXTRA IGNORED and TI$
 .pin $AED4, fac_not         ; FAC = NOT FAC

@@ -508,6 +508,8 @@ facadr:
     rts
 
 ; byte 0-255 -> X (and A)
+com_byte:                   ; ",byte" -> X
+    jsr chkcom
 getbyt:
     jsr frmnum
 conint:

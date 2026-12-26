@@ -55,13 +55,13 @@ T_MODE   = $92          ; 0 store, 1 compare (VERIFY)
 T_ERR    = $97          ; errors in the copy just read (ST bits; bit 0 = verify mismatch)
 T_XTRA   = $02A3        ; bytes read beyond the block end
 T_LOCK   = $C0          ; motor interlock: set by a tape operation until the buttons are let go
-; pulse timing, in cycles (16-bit, low byte first). The thresholds start
-; at 440 / 600 and are set again from each block's leader (speed tracking)
+; pulse timing, in units of 4 cycles. The thresholds are set from each
+; block's leader (speed tracking)
 T_EL     = $02A7        ; length of the pulse just read
 T_SM     = $02A9        ; shorter than this: short
 T_ML     = $02AB        ; shorter than this: medium; else long
 T_AVG    = $02AD        ; leader: running average of the pulse length
-T_TMP    = $02AF        ; scratch (2)
+T_TMP    = $02AF        ; scratch
 
 ; offsets of the tape prompts in t_msgs (tape.asm)
 m_play = 0

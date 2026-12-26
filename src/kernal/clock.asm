@@ -24,16 +24,13 @@ do_udtim:
 udt_stop:
     lda $DC01               ; (SCNKEY left column 7 selected)
     sta $91
-    lda $A0                 ; 24 hours is $4F1A00 jiffies: the clock
-    cmp #$4F                ; goes back to 0 when it passes that
-    bcc udt_done
-    bne udt_zero
+    lda $A2                 ; 24 hours is $4F1A00 jiffies: the clock
+    cmp #1                  ; goes back to 0 when it passes that
     lda $A1
-    cmp #$1A
+    sbc #$1A
+    lda $A0
+    sbc #$4F
     bcc udt_done
-    bne udt_zero
-    lda $A2
-    beq udt_done
 udt_zero:
     lda #0
     sta $A2

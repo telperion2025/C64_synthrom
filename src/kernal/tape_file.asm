@@ -176,51 +176,6 @@ tcl_done:
     clc
     rts
 
-; --- moved here from tape.asm for space ----------------------------------
-; thresholds from the leader's average pulse, then A = class of T_EL
-t_calib:                    ; (straight-line: it runs between two pulses)
-    lda T_AVG               ; short/medium below avg * 1.1875,
-    sta T_TMP               ; medium/long below avg * 1.5625
-    lda T_AVG+1
-    lsr a                   ; average / 2
-    sta T_TMP+1
-    ror T_TMP
-    clc
-    lda T_AVG
-    adc T_TMP
-    sta T_ML
-    lda T_AVG+1
-    adc T_TMP+1
-    sta T_ML+1
-    lsr T_TMP+1             ; / 8
-    ror T_TMP
-    lsr T_TMP+1
-    ror T_TMP
-    clc
-    lda T_AVG
-    adc T_TMP
-    sta T_SM
-    lda T_AVG+1
-    adc T_TMP+1
-    sta T_SM+1
-    lsr T_TMP+1             ; / 16, added to both
-    ror T_TMP
-    clc
-    lda T_SM
-    adc T_TMP
-    sta T_SM
-    lda T_SM+1
-    adc T_TMP+1
-    sta T_SM+1
-    clc
-    lda T_ML
-    adc T_TMP
-    sta T_ML
-    lda T_ML+1
-    adc T_TMP+1
-    sta T_ML+1
-    jmp t_class
-
 ; After FOUND in direct mode the motor stops until the C= key is pressed
 ; or about 10 s pass (the stock ROM, timed in VICE: ~9.9 s per FOUND).
 ; C set if STOP is pressed meanwhile.
@@ -228,31 +183,20 @@ t_pause:
     bit MSGFLG
     bpl tpz_done
     jsr tape_motor_off
-    lda #<600
-    sta T_CNT
-    lda #>600
-    sta T_ONES
+    jsr te_tick             ; the jiffies so far: the count starts at 0
+    sei
 tpz_loop:
     jsr t_stopkey           ; leaves column 7 selected: C= is row 5
     bcs tpz_ret
     lda $DC01
     and #$20
     beq tpz_go
-    lda $DC0D
-    lsr a
+    jsr t_icr
+    lda T_TICK
+    cmp #<600
+    lda T_TICKH
+    sbc #>600
     bcc tpz_loop
-    inc T_TICK
-    bne tpz_t
-    inc T_TICKH
-tpz_t:
-    lda T_CNT
-    bne tpz_dec
-    dec T_ONES
-tpz_dec:
-    dec T_CNT
-    lda T_CNT
-    ora T_ONES
-    bne tpz_loop
 tpz_go:
     jsr tape_motor_on
 tpz_done:
