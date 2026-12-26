@@ -135,9 +135,7 @@ do_run:
     jmp run_clr
 run_line:
     jsr linget
-    jsr clr_vars
-    ldx #STKTOP             ; drop the frames and the return address
-    txs
+    jsr clr_stack           ; (with RESTORE; drops the frames)
 go_line:
     jsr goto_line
     jmp newstt
@@ -239,11 +237,7 @@ if_num:
 if_tok:
     lda FACEXP
     beq do_rem              ; false: the rest of the line is skipped
-    jsr CHRGOT
-    bcs if_stmt
-    jmp do_goto             ; THEN <line>
-if_stmt:
-    jmp exec_stmt
+    jmp if_then
 
 do_rem:
     ldy #0

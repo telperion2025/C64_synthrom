@@ -163,6 +163,14 @@ def test_stop_and_cont():
     assert m.line("CONT") == []
 
 
+def test_run_with_a_line_number_restores():
+    m = Machine()
+    for ln in ("10 READ A:PRINT A:END", "20 DATA 7"):
+        m.line(ln)
+    assert m.line("RUN") == ["7"]
+    assert m.line("RUN 10") == ["7"]                # not ?OUT OF DATA
+
+
 def test_screen_editor():
     """RETURN reads the line back from the screen: a listed line edited in
     place becomes a new line; a line typed past column 39 continues on the

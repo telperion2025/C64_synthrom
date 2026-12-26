@@ -214,8 +214,28 @@ mb_set:
 
 
 .org $E716
-scr_out:                    ; screen editor: output the character in A
-    jmp scr_chrout
+; screen editor: output the character in A (in place, so above $E500: one
+; game has its own code in the RAM up to $E3FF and calls CHROUT with the
+; KERNAL's copy behind it)
+scr_chrout:
+    sta DATA
+    pha
+    txa
+    pha
+    tya
+    pha
+    ldx #0                  ; CHRIN starts a new line after any output
+    stx CRSW
+    lda DATA
+    jsr chrout_screen
+    pla
+    tay
+    pla
+    tax
+    pla
+    cli                     ; (as stock leaves it: programs count on it)
+    clc
+    rts
 
 .include "tape_file.asm"
 .zp on
@@ -317,6 +337,7 @@ do_setmsg:
     sta MSGFLG
     rts
 
+.pin $EA71, irq_keys        ; (a game's handler ends here: keys, no cursor)
 ; acknowledge CIA 1 and leave the interrupt: three bytes that fall
 ; through into the standard exit below
 .org $EA7B
@@ -562,26 +583,6 @@ linelo:
 ; CHROUT to the screen. Preserves A, X and Y (documented: no registers
 ; affected) and uses only the screen editor's own zero page, so callers'
 ; zero page (BASIC uses $02-$0A, $14/$15) is never touched.
-scr_chrout:
-    sta DATA
-    pha
-    txa
-    pha
-    tya
-    pha
-    ldx #0                  ; CHRIN starts a new line after any output
-    stx CRSW
-    lda DATA
-    jsr chrout_screen
-    pla
-    tay
-    pla
-    tax
-    pla
-    cli                     ; (as stock leaves it: programs count on it)
-    clc
-    rts
-
 chrout_screen:
     cmp #$0D
     beq ch_cr_far

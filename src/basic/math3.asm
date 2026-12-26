@@ -48,7 +48,14 @@ mr_clk:
     dex
     bpl mr_clk
     bmi mr_scr              ; (always)
-mr_next:
+mr_mul:
+    .byte $98,$35,$44,$7A,$00   ; 11879546
+mr_add:
+    .byte $68,$28,$B1,$46,$00   ; 3.927677739E-8
+; (two constants of the logarithm, so that the next step is at $E0BE:
+; games call it there for a random number without the sign test)
+.include "../basic/mathtab4.asm"
+mr_next:                    ; $E0BE
     lda #<RNDX
     jsr mld
     lda #<mr_mul
@@ -76,10 +83,6 @@ mr_scr:
     jsr mst
     lda #<RNDX
     jmp mld
-mr_mul:
-    .byte $98,$35,$44,$7A,$00   ; 11879546
-mr_add:
-    .byte $68,$28,$B1,$46,$00   ; 3.927677739E-8
 
 .include "../basic/mathtab3.asm"
 .zp off

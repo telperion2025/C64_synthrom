@@ -15,7 +15,6 @@
 .pin $B391, e_givayf        ; FAC = A (high) / Y (low), signed
 .pin $B395, fp_from_ay      ; the same, VALTYP left as it is
 .pin $B3A2, e_sngflt        ; FAC = Y
-.pin $B7F7, facadr          ; FAC -> LINNUM and A (high) / Y (low), 0-65535
 .pin $B867, fp_addmem       ; FAC = (A/Y) + FAC
 .pin $BA8C, fp_ldarg        ; ARG = (A/Y)
 .pin $BBA2, fp_ldfac        ; FAC = (A/Y)
@@ -57,18 +56,35 @@ gone_def:
 gone_go:                    ; ($A7E7: A = the character, flags as from CHRGET)
     jsr exec_stmt
     jmp newstt
+.org $A940                  ; (extensions in CHRGET look for this return
+if_then:                    ; address: a statement after THEN)
+    jsr CHRGOT
+    bcs if_stmt
+    jmp do_goto             ; THEN <line>
+if_stmt:
+    jmp exec_stmt
 .org $AE86                  ; IEVAL default: TXTPTR before the term
 eval_def:
     ldx #0
     stx VALTYP
     jsr CHRGET
     jmp et_have
+; the array code's multiplication for programs: X (low) / Y (high) = AM2 * FPTMP
+.org $B357
+    lda FPTMP
+    sta ARES
+    lda FPTMP+1
+    sta ARES+1
+    jsr K_ar_mul
+    ldx ARES
+    ldy ARES+1
+    rts
 .org $B7EB                  ; an address -> LINNUM, a comma, a byte -> X
     jmp adr_byte
-; ($B7F4) address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)
+; ($B7F4) a byte -> X, then ($B7F7) FAC -> LINNUM and A (high) / Y (low),
+; 0-65535
 .org $B7F4
-getadr:
-    jsr frmnum
+    jmp getbyt
 facadr:
     lda FACSGN
     bmi fa_illq
@@ -84,6 +100,10 @@ facadr:
     rts
 fa_illq:
     jmp illq_err
+; an address 0-65535 -> LINNUM and A (high) / Y (low)
+getadr:
+    jsr frmnum
+    jmp facadr
 ; an address -> LINNUM, a comma, a byte -> X (LINNUM survives the byte's
 ; expression)
 adr_byte:

@@ -420,19 +420,24 @@ def _repack(rooms, groups):
 
 def _improve(rooms, out, rest):
     """From a packing that leaves the groups in rest over: empty a few rooms
-    at a time (two of them with space left) and fill them anew with their groups and those left over,
-    keeping what is no worse, until all fit. None if that does not happen."""
+    at a time (one to three of them with space left) and fill them anew with
+    their groups and those left over, often with the big ones first, keeping
+    what is no worse, until all fit. None if that does not happen."""
     rng = random.Random(1)
     size = lambda gs: sum(g["size"] for g in gs)
-    for _ in range(40000):
+    for _ in range(300000):
         loose = [i for i in range(len(rooms)) if size(out[i]) < rooms[i]]
-        some = set(rng.sample(loose, min(2, len(loose))))
-        some.update(rng.sample(range(len(rooms)), min(2, len(rooms))))
-        some = sorted(some)
+        some = set(rng.sample(loose, min(rng.choice((1, 2, 3)), len(loose))))
+        some.update(rng.sample(range(len(rooms)), min(rng.choice((1, 1, 2)), len(rooms))))
+        some = sorted(some, key=lambda i: rng.random())
         pool = rest + [g for i in some for g in out[i]]
+        if len(pool) > 60 and rng.random() < .8:
+            continue                    # (big rooms take long and seldom help)
         new = {}
         for i in some:
             rng.shuffle(pool)
+            if rng.random() < .6:
+                pool.sort(key=lambda g: rng.random() * 8 - g["size"])
             new[i] = [pool[j] for j in _fill([g["size"] for g in pool], rooms[i])]
             pool = [g for g in pool if not any(g is h for h in new[i])]
         if size(pool) <= size(rest):
@@ -447,17 +452,19 @@ def _improve(rooms, out, rest):
 def _raise(rooms, starts, out, floor):
     """Move blocks that are to go above an address (floor(group), or None)
     out of the rooms below it: such a room and one to three others are
-    emptied and filled anew, as long as everything still fits."""
+    emptied and filled anew, as long as everything still fits. A block more
+    than a page too low counts four times: it goes first."""
     rng = random.Random(2)
     size = lambda gs: sum(g["size"] for g in gs)
 
     above = {g["id"]: floor(g) or 0 for gs in out for g in gs}
 
     def low(i, gs):
-        return sum(g["size"] for g in gs if starts[i] < above[g["id"]])
+        return sum(g["size"] * (4 if starts[i] < above[g["id"]] - 256 else 1)
+                   for g in gs if starts[i] < above[g["id"]])
 
     now = [low(i, gs) for i, gs in enumerate(out)]
-    for _ in range(60000):
+    for _ in range(250000):
         bad = [i for i, n in enumerate(now) if n]
         if not bad:
             break
@@ -465,9 +472,13 @@ def _raise(rooms, starts, out, floor):
         some = [i] + rng.sample([j for j in range(len(rooms)) if j != i],
                                 min(rng.choice((1, 2, 3)), len(rooms) - 1))
         pool = [g for j in some for g in out[j]]
+        if len(pool) > 60 and rng.random() < .8:
+            continue                    # (big rooms take long and seldom help)
         was, new = sum(now[j] for j in some), {}
         for j in some:
             rng.shuffle(pool)
+            if rng.random() < .6:
+                pool.sort(key=lambda g: rng.random() * 8 - g["size"])
             pool.sort(key=lambda g: low(j, [g]) > 0)    # those that may stay first
             mine = [g for g in pool if not low(j, [g])]
             if rng.random() < .5:

@@ -125,6 +125,57 @@ def test_multiply_with_the_exponent_already_added():
     assert bytes(mem[0x61:0x65]) == bytes([0x82, 0xF0, 0, 0])
 
 
+def text(t, **zp):
+    """A setup for call(): t at $C100 with TXTPTR on it, and zero page bytes."""
+    def setup(mem):
+        mem[0xC100:0xC100 + len(t) + 1] = t + b"\0"
+        mem[0x7A], mem[0x7B] = 0x00, 0xC1
+        for a, v in zp.items():
+            mem[int(a[1:], 16)] = v
+    return setup
+
+
+def test_bytes_for_extensions():
+    assert call(0xB7F4, setup=text(b"200:"))[0].x == 200    # a byte
+    assert call(0xB7F1, setup=text(b",39:"))[0].x == 39     # a comma, a byte
+    cpu, mem = call(0xB7EB, setup=text(b"1024,7:"))         # address, byte
+    assert (mem[0x14] | mem[0x15] << 8, cpu.x) == (1024, 7)
+
+
+def test_16_bit_multiply():
+    # X (low) / Y (high) = $28/$29 * $71/$72
+    for a, b in ((1000, 40), (3, 5), (65535, 1), (0, 7)):
+        cpu, _ = call(0xB357, setup=text(b"", z28=a & 255, z29=a >> 8,
+                                         z71=b & 255, z72=b >> 8))
+        assert cpu.x | cpu.y << 8 == a * b, (a, b)
+
+
+def test_next_random_number_without_the_sign_test():
+    _, one = call(0xE097, a=1, setup=text(b"", z61=0x81, z62=0x80))
+    _, two = call(0xE0BE, setup=text(b"", z61=0, z66=0xFF))
+    assert one[0x8B:0x90] == two[0x8B:0x90] and one[0x61:0x66] == two[0x61:0x66]
+
+
+def test_then_calls_chrgot_where_extensions_expect_it():
+    rom = open(BASIC, "rb").read()
+    assert rom[0x0940:0x0943] == bytes([0x20, 0x79, 0x00])
+
+
+def test_chrout_and_getin_stay_above_the_basic_part():
+    # one game has its own code in the RAM at $E000-$E3FF, with the KERNAL's
+    # copy above it, and prints and reads keys
+    for addr in (0xFFD2, 0xFFE4, 0xFF9F):
+        cpu, mem = sim6502.boot(KERNAL, BASIC)
+        mem[0xE000:0xE400] = bytes([0x02]) * 0x400
+        mem[0xC000:0xC006] = bytes([0x20, addr & 0xFF, addr >> 8, 0x4C, 0x03, 0xC0])
+        cpu.pc, cpu.sp, cpu.a = 0xC000, 0xF0, 0x41
+        for _ in range(100):
+            cpu.run(200)
+            if cpu.pc == 0xC003:
+                break
+        assert cpu.pc == 0xC003, "$%04X" % addr
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
