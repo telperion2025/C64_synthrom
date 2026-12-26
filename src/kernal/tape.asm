@@ -202,7 +202,8 @@ tape_write_byte:
     sta T_BYTE
     ldx #2
     jsr t_put
-    ldx #1
+    jsr stop_row            ; STOP into $91, after the long pulse: there is
+    ldx #1                  ; least hurry here
     jsr t_put
     lda #8
     sta T_CNT
@@ -268,8 +269,9 @@ twk_data:
     lda T_RUN+1
     sbc T_END+1
     bcs twk_sum
-    jsr t_stopkey
-    bcs twk_stop
+    lda $91                 ; (within 190 cycles of the byte before, or its
+    cmp #$7F                ; first pulse gets the wrong length)
+    beq twk_stop            ; (C set)
     ldy #0
     lda (T_RUN),y
     eor T_CHK
