@@ -479,22 +479,3 @@ rrx_listen:
     lda #$10
     jmp rs_enable
 
-; NMI with an RS-232 source (nmi_handler, kernal.asm); A = the sources
-nmi_rs:
-    pha
-    lsr a
-    bcc nmi_no_tx
-    jsr rs_tx_bit
-nmi_no_tx:
-    pla
-    pha
-    and #$02
-    beq nmi_no_rx
-    jsr rs_rx_bit
-nmi_no_rx:
-    pla
-    and #$10
-    beq nmi_done
-    jsr rs_rx_start
-nmi_done:
-    jmp irq_exit

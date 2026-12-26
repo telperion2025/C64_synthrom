@@ -149,6 +149,7 @@ run_line:
     jsr clr_vars
     ldx #STKTOP             ; drop the frames and the return address
     txs
+go_line:
     jsr goto_line
     jmp newstt
 
@@ -200,8 +201,7 @@ do_gosub:
     pha
     lda #$8D
     pha
-    jsr goto_line
-    jmp newstt
+    jmp go_line
 
 do_return:
     pla

@@ -62,8 +62,7 @@ lsv_ok:
     sta VARTAB
     lda PTRA+1
     sta VARTAB+1
-    jsr relink
-    jmp clr_vars
+    jmp sl_done
 lsv_prog:                   ; in a program: run the new one from its start,
     jsr relink              ; variables kept
     jmp run_reset

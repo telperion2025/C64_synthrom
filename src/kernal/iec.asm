@@ -521,6 +521,7 @@ chkin_nosa:
 chkin_check:
     lda STATUS
     bpl chkin_set
+chkin_absent:
     jsr iec_release
     jmp err_not_present
 chkin_set:
@@ -557,8 +558,7 @@ chkout_nosa:
 chkout_check:
     lda STATUS
     bpl chkout_set
-    jsr iec_release
-    jmp err_not_present
+    jmp chkin_absent
 chkout_set:
     lda FA
     sta DFLTO

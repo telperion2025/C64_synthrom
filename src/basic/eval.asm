@@ -161,8 +161,7 @@ ev_tm:
 ; loop (ev_push put its address under the operand). +, *, / and ^ are the
 ; float package's own routines.
 op_sub:
-    jsr fp_neg
-    jmp fp_add
+    jmp fp_sub
 op_and:
     sec
     .byte $24
@@ -290,9 +289,7 @@ fac_not:                    ; NOT ($AED4): FAC = NOT FAC
     pha
     tya
     eor #$FF
-    tay
-    pla
-    jmp fp_from_ay
+    jmp oo_done
 et_paren:
     lda #0
     jsr ev_prec
@@ -363,9 +360,7 @@ et_ivar:
     pha
     iny
     lda (VARPNT),y
-    tay
-    pla
-    jmp fp_from_ay
+    jmp oo_done
 et_svar:
     lda VARPNT
     sta $64

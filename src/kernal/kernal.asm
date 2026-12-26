@@ -1255,7 +1255,7 @@ nmi_entry:
     sei
     jmp ($0318)
 
-; default NMI handler ($0318): RS-232 sources (nmi_rs, rs232.asm); anything
+; default NMI handler ($0318): RS-232 sources (nmi_rs, below); anything
 ; else is the RESTORE key
 nmi_handler:
     pha
@@ -1263,24 +1263,21 @@ nmi_handler:
     pha
     tya
     pha
+nmi_source:                 ; ($FE51, for handlers that saved A/X/Y already)
     lda $DD0D               ; reading acknowledges CIA 2
     and ENABL
-    beq nmi_restore
-    jmp nmi_rs
+    bne nmi_rs
 ; RESTORE: an autostart cartridge gets it through
 ; ($8002); otherwise, with RUN/STOP held, the machine warm starts: vectors,
 ; I/O and screen set up again, then BASIC's warm start ($A002), which keeps
 ; the program and variables. RESTORE alone does nothing.
-nmi_restore:
     jsr cart_check
     bne nr_nocart
     jmp ($8002)
 nr_nocart:
     jsr stop_row            ; RUN/STOP: column 7, row 7, and nothing else
     cmp #$7F
-    beq nr_warm
-    jmp irq_exit
-nr_warm:
+    bne nmi_done
     lda #0                  ; the STOP keypress is not input
     sta NDX
 ; BRK (and RUN/STOP + RESTORE): warm start
@@ -1291,14 +1288,36 @@ warm_start:                 ; ($032E) the same warm start
     jsr do_scinit
     cli
     jmp ($A002)
+; NMI with an RS-232 source; A = the sources
+nmi_rs:
+    pha
+    lsr a
+    bcc nmi_no_tx
+    jsr rs_tx_bit
+nmi_no_tx:
+    pla
+    pha
+    and #$02
+    beq nmi_no_rx
+    jsr rs_rx_bit
+nmi_no_rx:
+    pla
+    and #$10
+    beq nmi_done
+    jsr rs_rx_start
+nmi_done:
+    jmp irq_exit
 .zp on
 .include "../basic/deffn.asm"
 .zp on
 ; STOP ($F6ED) and what programs reach by changing only the low byte of its
-; vector to switch the RUN/STOP key off (POKE 808,225 / 234 / 251 / 252 /
-; 254): each of those must return "not pressed" (Z clear)
-.org $F6E1
-    lda #1
+; vector to switch the RUN/STOP key off (POKE 808,223 / 225 / 234 / 251 /
+; 252 / 254): each of those must return "not pressed" (Z clear)
+; (223 comes in two bytes sooner)
+.org $F6DF
+    nop
+    nop
+    lda #1                  ; $F6E1
     rts
 .org $F6EA
     lda #1
@@ -1379,7 +1398,9 @@ no_cart:
     jmp scr_home0
 .pin $FCCA, tape_motor_off
 .pin $FE47, nmi_handler
+.pin $FE51, nmi_source
 .pin $E9F0, slp_x           ; PNT = the start of screen row X
+.pin $EB31, do_rts          ; (a game sends one interrupt here, for its RTS)
 .pin $EB35, scn_store
 ; BASIC's cold start in its steps, as cartridges call them, then the bytes
 ; that $E3BF copies to $0073 (programs copy them from here as well)
