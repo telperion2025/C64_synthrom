@@ -20,6 +20,7 @@
  *              through the ROM), or at frame N if there is none
  *   OL_TRACE   write the first N instructions outside ROM (and each entry into
  *              ROM) to <out>.trace: PC, A, X, Y, SP, frame, 8 bytes each
+ *   OL_RASTER  put the raster line in the trace in place of the frame
  *   OL_BREAK   a hex PC: stop there (after the sync), write the RAM and exit
  *   OL_SKEW    extra cycles to wait at the sync point (the noise baseline)
  */
@@ -53,7 +54,7 @@ static uint32_t *ol_romins; static uint32_t ol_romcount;
 static struct ol_act { long f; char c; int a, b, d; } *ol_acts; static int ol_nacts, ol_act;
 static FILE *ol_shots;
 static uint16_t ol_joy[JOYPORT_MAX_PORTS];
-static int ol_break = -1; static long ol_trace; static FILE *ol_tracef; static int ol_jam = -1; static long ol_jamframe;
+static int ol_break = -1; static long ol_trace; static int ol_tracer; static FILE *ol_tracef; static int ol_jam = -1; static long ol_jamframe;
 
 static FILE *ol_open(const char *ext)
 {
@@ -73,6 +74,7 @@ static void ol_init(void)
     if ((s = getenv("OL_RESYNC"))) { ol_resync = atoi(s); }
     if ((s = getenv("OL_BREAK"))) { ol_break = (int)strtol(s, 0, 16); }
     if ((s = getenv("OL_TRACE"))) { ol_trace = atol(s); ol_tracef = ol_open("trace"); }
+    ol_tracer = getenv("OL_RASTER") != 0;
     if ((s = getenv("OL_SKEW"))) { ol_skew = atoi(s); }
     if ((s = getenv("OL_PRGFRAME"))) { ol_prgframe = atol(s); }
     if ((s = getenv("OL_PRG")) && (f = fopen(s, "rb"))) {
@@ -251,6 +253,7 @@ static inline int ol_step(unsigned pc, uint8_t a, uint8_t x, uint8_t y, int jamm
     if (ol_trace > 0 && !ol_resync && (!rom || !ol_rom_pc)) {
         uint8_t r[8];
         r[0] = pc; r[1] = pc >> 8; r[2] = a; r[3] = x; r[4] = y; r[5] = sp; r[6] = ol_frame; r[7] = ol_frame >> 8;
+        if (ol_tracer) { r[6] = vicii.raster_line; r[7] = vicii.raster_line >> 8; }
         fwrite(r, 1, 8, ol_tracef); ol_trace--;
     }
     if (jammed && ol_jam < 0) { ol_jam = pc; ol_jamframe = ol_frame; }

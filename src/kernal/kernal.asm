@@ -934,19 +934,18 @@ scr_home0:
 do_scinit:
     jsr vic_regs
     jsr scr_init
-; PAL or NTSC: a PAL VIC-II has 312 raster lines, NTSC 262 or 263. A is
-; the raster line's low byte until the line goes back to 0: then it is the
-; last line, $37 on PAL and 5 or 6 on NTSC. $02A6 = 1 PAL, 0 NTSC; the
-; jiffy timer is set for 60 Hz on that clock.
+; PAL or NTSC: the raster compare is line 311 (vic_init), which only a PAL
+; VIC-II has: its flag in $D019 is up if that line has gone by since the
+; registers were set (over a frame ago). $02A6 = 1 PAL, 0 NTSC; the jiffy
+; timer is set for 60 Hz on that clock. Waiting for a raster line whose low
+; byte is 0 (256 or 0) makes this end where stock does: some programs start
+; their raster interrupts right after it.
 pal_detect:
-    lda $D012
-pd_same:
-    cmp $D012
-    beq pd_same
-    bmi pal_detect          ; (one line on)
-    cmp #$20
-    lda #0
-    rol a
+    lda #1
+pd_wait:
+    ldx $D012
+    bne pd_wait
+    and $D019
     sta $02A6
     jmp jiffy_timer
 
