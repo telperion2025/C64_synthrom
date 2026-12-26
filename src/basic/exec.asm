@@ -66,16 +66,11 @@ es_syn:
 es_done:
     rts
 
-; the STOP key ends the program from here; else back to the caller (a tape
-; loader calls it between two blocks)
+; --- END, STOP, CONT, RUN/STOP ---------------------------------------------------
+; the STOP key, asked between statements: Z set ends the program as STOP
+; does, else back to the caller (a tape loader asks between two blocks)
 stop_stmt:
     jsr STOP
-    bne es_done
-    pla
-    pla
-    jmp do_break
-
-; --- END, STOP, CONT, RUN/STOP ---------------------------------------------------
 do_stop:
     bne es_done             ; something follows: ?SYNTAX ERROR
     sec
@@ -158,8 +153,7 @@ gl_undef:
     jmp basic_error
 gl_found:
     lda PTRA
-    sec
-    sbc #1
+    sbc #1                  ; (C set)
     sta TXTPTR
     lda PTRA+1
     sbc #0
@@ -235,21 +229,17 @@ do_if:
     lda VALTYP
     bpl if_num
     jsr str_free            ; a string is true when it is not empty
-    .byte $2C               ; (BIT abs: skips the LDA)
+    sta FACEXP
 if_num:
-    lda FACEXP
-if_test:
-    sta CNT
     jsr CHRGOT
-    cmp #$89                ; GOTO
+    cmp #$89                ; GOTO: a statement
     beq if_tok
-    cmp #$A7                ; THEN
-    beq if_tok
-    jmp syntax_err
+    lda #$A7                ; THEN
+    jsr synchr
 if_tok:
-    ldx CNT
+    lda FACEXP
     beq do_rem              ; false: the rest of the line is skipped
-    jsr CHRGET
+    jsr CHRGOT
     bcs if_stmt
     jmp do_goto             ; THEN <line>
 if_stmt:
@@ -559,8 +549,9 @@ nx_end:
     jmp newstt
 
 ; --- PRINT -----------------------------------------------------------------------
+pr_after:
+    jsr CHRGOT
 do_print:
-pr_next:
     beq pr_cr
 pr_item:
     cmp #$A3                ; TAB(
@@ -581,9 +572,7 @@ pr_item:
 pr_str:
     jsr str_free
     jsr str_print
-pr_after:
-    jsr CHRGOT
-    jmp pr_next
+    jmp pr_after
 pr_comma:                   ; to the next 10-column zone
     lda $D3
     sec

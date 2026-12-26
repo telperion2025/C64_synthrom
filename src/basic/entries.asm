@@ -113,9 +113,16 @@ poke_x:                     ; ($B827: X into (LINNUM); $B828: A)
 .pin $BBD0, fac_forpnt      ; (FORPNT) = FAC
 ; $BA2B: from fp_mulmem with the operand loaded and Z = FAC is zero
 .org $BA2B
-    bne $BA30
+    bne ba30
     rts
-.pin $BA30, fp_mul          ; FAC = ARG * FAC
+    nop
+    nop
+ba30:                       ; FAC = ARG * FAC
+    jmp fp_mul
+    lda #$80                ; $BA33: ARG counts as 1/2 to 1, so that FAC's
+    sta ARGEXP              ; exponent stays the result's
+    bne ba30
+.pin $AAA0, do_print        ; PRINT (flags as from CHRGET)
 ; The rest of MOSpeed's entries: the math functions and the arithmetic
 ; around them, VAL, INPUT, ?EXTRA IGNORED and TI$
 .pin $AED4, fac_not         ; FAC = NOT FAC

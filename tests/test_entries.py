@@ -19,6 +19,7 @@ def call(addr, a=0, x=0, y=0, setup=None, sp=0xF0):
     if setup:
         setup(mem)
     cpu.pc, cpu.sp, cpu.a, cpu.x, cpu.y = 0xC000, sp, a, x, y
+    cpu.z = int(a == 0)
     for _ in range(100):
         cpu.run(200)
         if cpu.pc == 0xC003:
@@ -98,6 +99,30 @@ def test_no_name_is_an_empty_name():
     for a in (0, 1, 2):
         _, mem = call(0xE1D4, a=a, setup=setup)
         assert (mem[0xB7], mem[0xBA], mem[0xB9]) == (0, 1, 0), a
+
+
+def test_entries_of_single_games():
+    # PRINT "X" (flags as from CHRGET); the STOP check between two blocks;
+    # the return that loaders put in the error vector
+    def setup(mem):
+        mem[0xC100:0xC104] = b'"X"\0'
+        mem[0x7A], mem[0x7B] = 0x00, 0xC1
+    before = sim6502.boot(KERNAL, BASIC)[1]
+    at = (before[0xD1] | before[0xD2] << 8) + before[0xD3]
+    cpu, mem = call(0xAAA0, a=0x22, setup=setup)
+    assert mem[at] == 0x18, "PRINT put $%02X on the screen" % mem[at]
+    for addr in (0xA82C, 0xE300, 0xE302):
+        call(addr)
+
+
+def test_multiply_with_the_exponent_already_added():
+    # 5 * 0.75: ARG's exponent byte is not looked at
+    def setup(mem):
+        mem[0x61:0x67] = bytes([0x83, 0xA0, 0, 0, 0, 0])
+        mem[0x69:0x6F] = bytes([0x99, 0xC0, 0, 0, 0, 0])
+        mem[0x6F] = mem[0x70] = 0
+    _, mem = call(0xBA33, a=0x83, setup=setup)
+    assert bytes(mem[0x61:0x65]) == bytes([0x82, 0xF0, 0, 0])
 
 
 def main():

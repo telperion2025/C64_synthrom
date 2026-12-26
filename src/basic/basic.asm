@@ -329,8 +329,7 @@ rl_loop:
     iny
     cpy #BUFLEN+1
     bcc rl_next
-    ldx #ERR_LONG
-    jmp basic_error
+    jmp err_long
 rl_next:
     ldx CHANNL
     beq rl_loop

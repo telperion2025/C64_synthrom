@@ -37,7 +37,5 @@ gt_empty:
 gt_store:
     jsr assign
     jsr lsv_comma
-    bne gt_done
-    jmp gt_body
-gt_done:
+    beq gt_body
     rts

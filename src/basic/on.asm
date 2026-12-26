@@ -13,18 +13,14 @@ do_on:
 on_tok:
     pha
 on_loop:
-    jsr CHRGET
     dec CNT
-    beq on_go
+    bne on_next
+    pla                     ; as if GOTO or GOSUB stood before this number
+    jmp exec_stmt
+on_next:
+    jsr CHRGET
     jsr linget
     cmp #$2C
     beq on_loop
     pla                     ; past the list: the next statement
     rts
-on_go:
-    pla
-    cmp #$8D
-    bne on_goto
-    jmp do_gosub
-on_goto:
-    jmp do_goto

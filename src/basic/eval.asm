@@ -923,6 +923,7 @@ str_concat:
     clc
     adc ($64),y
     bcc sc_len
+err_long:
     ldx #ERR_LONG
     jmp basic_error
 sc_len:
