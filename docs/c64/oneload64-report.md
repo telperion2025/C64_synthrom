@@ -1,0 +1,110 @@
+# OneLoad64: a whole games collection on our ROMs
+
+Run on 2026-12-25/26 with the OneLoad64 Games Collection v5 and VICE 3.9 (x64sc). Every program ran
+twice with the same input at the same frames: once on the stock ROMs (901227-03 and 901226-01) and
+once on ours. Tools: [`tools/oltrace`](../../tools/oltrace/README.md). No game, stock ROM image or
+result is in the repository.
+
+## Result
+
+| What | In the collection | Run | Result on our ROMs |
+|---|---|---|---|
+@@TABLE@@
+
+"Same" means that from the third picture on (1,800 frames, seven pictures) our run looks like the stock
+run and ran the same code. "Plays, other course" means that the game runs, but one press of the
+button, or one random number, fell on another frame, so that the two runs show other moments. These
+were looked at as pairs of pictures.
+
+@@BEFORE@@
+
+Both sides used our character set, so that the comparison was about the KERNAL and BASIC. **Our font
+was therefore not compared with the stock one here** (that is M7).
+
+## What was wrong
+
+The games found much that our own tests had not. By kind:
+
+- **Entry points.** The 2,145 games enter the stock ROMs at 232 different addresses. All that a
+  program can use without depending on stock's own code around it are now fixed in place in the
+  sources (`.pin` and `.org`), 222 addresses in all with those of the tape and disk loaders.
+- **Values left behind.** Programs count on what stock leaves in zero page and in the vectors:
+  `$F5/$F6` on the key table, `$50` at 0, `$A8`-`$AA` after a tape load, the saved IRQ vector at
+  `$029F`, the USR vector at `$B248`. `$02` and `$FB`-`$FE` are never written by the ROM.
+- **The STOP vector.** Stock calls it for each byte of a tape and serial LOAD. Many tapes start their
+  own loader through it.
+- **Tape loaders.** They load over `$02A7`-`$0313` and beyond, over the vectors, and over the
+  variables that our tape code kept in page 2. Those moved to the addresses stock uses.
+- **Interrupt timing.** The key scan and CHROUT are as short and as interruptible as stock's.
+- **Plain bugs**: LOAD, SAVE and VERIFY without a name passed a name one or two characters long; the
+  end-of-file pulse on the serial bus was missed when the screen was on; the text screen did not
+  follow HIBASE; a repeated key; SHIFT + RUN/STOP.
+
+## The original tapes and disks
+
+The single-file games are repacked, so they do not test LOAD. The collection also has the original
+media: 1,794 tapes and 309 disks. I ran 66 of them (50 tapes, 16 disks) with true drive emulation
+and no traps, chosen so that each kind of loader is there.
+
+I also read the first two files of all 1,794 tapes to see what their loaders use:
+
+| | Tapes |
+|---|---|
+| load over the IRQ vector `$0314` | 503 |
+| ... of these, put stock's tape interrupt `$F92C` there again | most |
+| STOP vector `$0328` in those files: `$F6EA` / `$02ED` / `$F6ED` / `$E68E` | 271 / 72 / 56 / 37 |
+| load over the error vector `$0300`, leaving it at `$E38B` | 833 |
+| error vector at `$E300` or `$E302`, to come back quietly from a LOAD ERROR of their own making | 10 |
+
+Each of these now works, and was checked with at least one tape.
+
+These six do not work as on stock:
+
+| Original | Why |
+|---|---|
+| Mr. Do!, Zorro | The file loads over `$0314` and its checksum counts on the interrupt vector being put back before the check, which stock does over the memory. We check the bytes from the tape, so LOAD ends in an error. These are the only two such tapes of 1,794 |
+| Henry's House | reads a return address that stock left below the stack pointer |
+| Super Tact | holds a snapshot of the stock interpreter's stack and returns into it |
+| Spider | loads and shows its intro; its BASIC extension is a patched copy of the stock BASIC ROM |
+| Krystals of Zong | stock itself showed only an empty screen here, so nothing to compare |
+
+## What cannot match
+
+These depend on the stock code itself, not on a documented entry point, and we do not copy that code:
+
+- Games that read the BASIC or KERNAL ROM as data: 282 read it in bulk, 699 a few bytes. Nearly all use
+  it as noise (sound, stars, random numbers) or only save and restore it, and play normally with other
+  bytes.
+- A family of 11 games made with one BASIC compiler, whose runtime jumps into the middle of some 30
+  routines of the stock interpreter (Tetris (Mirrorsoft), Castle Dracula, Head-to-Head and others).
+- Programs that copy the BASIC ROM to RAM and patch it at fixed places (Critical Mass, Galaga
+  (Orlasoft), Lazer-Force, Red Alert).
+- The cartridges Q-Game, Slime Deluxe and Jagten Pa Bubbers Badekar.
+
+Football Manager, Killer Bees, Up'n Down, Sea Speller and Nuclear Embargo fail in this rig on the stock
+ROMs too.
+
+## What this covers for M6
+
+M6 asks for games from disk and tape, demos, our BASIC tests and a private GEOS 2.0 boot, with 95 % or
+more visually identical and the failures sorted.
+
+Covered: the games as single files and cartridges, and a sample of original tapes and disks, with every
+failure found above explained.
+
+Not covered:
+
+- 2,037 of the 2,103 original tapes and disks; saving to tape or disk from a game;
+- 306 of the 405 other cartridges in the collection;
+- anything past the first 36 seconds of a game, or past what the button, the usual start keys and a
+  fixed row of joystick moves reach;
+- demos, GEOS 2.0, NTSC, a real C64.
+
+## For review
+
+- `tools/similarity_allow.txt` has new entries: the key tables, which are now identical to stock's
+  (programs read them), the VIC-II start values, the default vectors, the reset sequence at `$FCEF` and
+  the BASIC start words. Each entry has its reason. They are data or the documented order of calls, but
+  **a person should confirm them**.
+- Both ROMs are full. A fix that needs more than a few bytes needs room made for it first. SAVE to disk
+  does not look at the STOP key for that reason.

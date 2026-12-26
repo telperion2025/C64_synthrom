@@ -263,6 +263,7 @@ upd_cram:
 irq_main:
     jsr do_udtim
     jsr cur_flash
+    nop                     ; (a game has its IRQ vector on $EA38)
     jmp irq_motor
 .org $EA60                  ; (a file loaded over the IRQ vector can leave it
     nop                     ; here until its last byte is in)
@@ -378,12 +379,9 @@ scn_next:
     iny
     cpy #65
     beq scn_end
-    cmp #1
-    beq scn_coldone
     lsr a
-    bpl scn_row             ; (always)
-scn_coldone:
-    inx
+    bne scn_row
+    inx                     ; the 1 is out: next column
     bne scn_col             ; (always)
 scn_shift:
     lda #1
@@ -499,7 +497,8 @@ ctrl_30:                    ; CTRL with 0-9 : ; < =
     .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F
 .pin $EB48, scn_log
 .pin $EB3B, scn_col7
-.pin $E8D0, do_rts          ; (one game only needs it to return)
+.org $E8D0                  ; (one game only needs it to return)
+    rts
 
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
@@ -509,6 +508,10 @@ scn_tlo:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
     .byte <keytab,<keytab_shift,<keytab_cbm,<keytab
 scn_thi:                    ; (SHIFT and C= together: the plain character)
     .byte >keytab,>keytab_shift,>keytab_cbm,>keytab
+.org $E300                  ; loaders point $0300 here or at $E302, to come back
+    nop                     ; quietly from a LOAD ERROR of their own making
+    nop
+    rts
 ; PETSCII for each matrix position, index = column*8 + row (column = the
 ; $DC00 bit driven low, row = the $DC01 bit read low). The modifier keys,
 ; which the scan never looks up, hold their SHFLAG bit for programs that use
@@ -1433,7 +1436,10 @@ no_cart:
 .pin $FE47, nmi_handler
 .pin $FE51, nmi_source
 .pin $E9F0, slp_x           ; PNT = the start of screen row X
-.pin $EB31, do_rts          ; (a game sends one interrupt here, for its RTS)
+.org $EB1B                  ; (another game calls this address, to no effect)
+    rts
+.org $EB31                  ; (a game sends one interrupt here, for its RTS)
+    rts
 .pin $EB35, scn_store
 ; BASIC's cold start in its steps, as cartridges call them, then the bytes
 ; that $E3BF copies to $0073 (programs copy them from here as well)
@@ -1465,8 +1471,6 @@ chrget_rom:
 .org $E388
 cold_ready:
     jmp B_ready
-.pin $E302, tbt_ret        ; loaders point $0300 here (or at $E300) to come
-                            ; back quietly from a LOAD ERROR of their own making
 .pin $E37B, B_warm
 .org $E37E                  ; (tape loaders come in here)
     jmp B_warm
