@@ -39,6 +39,12 @@ data_hi:
 clk_hi:
     lda #$EF
     .byte $2C
+atn_hi:
+    lda #$F7
+port_clear:
+    and IEC_PORT
+    sta IEC_PORT
+    rts
 ; read the inputs until two reads agree: C = DATA, N = CLK (1 = released)
 lines_in:                   ; (no RAM used: a program may keep things in $9F)
     lda IEC_PORT
@@ -239,12 +245,7 @@ cmd_wait:                   ; (P is on the stack)
 ; SECOND: A is sent unchanged under ATN after LISTEN, then ATN released
 do_second:
     jsr cmd_tx
-atn_hi:
-    lda #$F7
-port_clear:
-    and IEC_PORT
-    sta IEC_PORT
-    rts
+    jmp atn_hi
 
 ; TKSA: A sent unchanged after TALK, then turn the bus around: we pull
 ; DATA, release ATN and CLK, and wait for the device to take CLK
@@ -790,7 +791,6 @@ load_stop:
 load_close:
     jsr iec_untlk
     jmp ser_close           ; channel 0 (SA is $60)
-
 
 .org $F5A9                  ; (programs end their own loaders here)
 load_done:

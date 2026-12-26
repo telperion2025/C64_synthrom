@@ -500,6 +500,14 @@ def test_relink_a_line_whose_first_character_is_0():
     assert bytes(mem[0x1000:0x1000 + len(prog)]) == prog
 
 
+def test_serial_lines_let_go_one_by_one():
+    for name, bit in (("atn_hi", 0x08), ("clk_hi", 0x10), ("data_hi", 0x20)):
+        def setup(mem):
+            mem[0xDD00] = 0x3F
+        _, mem = call(label(name), setup=setup)
+        assert mem[0xDD00] & 0x38 == 0x38 & ~bit, name
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
