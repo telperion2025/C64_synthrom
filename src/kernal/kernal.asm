@@ -1464,6 +1464,8 @@ chrget_rom:
 cold_ready:
     jmp B_ready
 .pin $E37B, B_warm
+.org $E37E                  ; (tape loaders come in here)
+    jmp B_warm
 .pin $E38B, B_err_def       ; the default of the vector $0300
 ; the serial bus lines, for programs with their own transfer code
 .pin $EE85, clk_hi          ; release CLK

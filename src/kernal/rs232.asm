@@ -33,7 +33,7 @@ RIDBE  = $029B          ; receive buffer: next free index
 RIDBS  = $029C          ; receive buffer: next byte to read
 RODBS  = $029D          ; transmit buffer: next byte to send
 RODBE  = $029E          ; transmit buffer: next free index
-RS_B15 = $029F          ; $029F/$02A0 latch for 1.5 bit times (first sample)
+RS_B15 = $02A3          ; $02A3/$02A4 latch for 1.5 bit times (first sample)
 ENABL  = $02A1          ; CIA 2 interrupt sources RS-232 has turned on
 PALNTS = $02A6
 RS_TMP = $02A2          ; scratch for the main-line routines
@@ -414,8 +414,8 @@ rs_rx_bit:
     tax                     ; X = RXD
     dec RS_RXC
     beq rrx_stop
-    lda RS_RXC
-    cmp #1
+    ldy RS_RXC
+    dey
     bne rrx_data
     lda M51CDR
     and #$20
@@ -429,6 +429,7 @@ rrx_data:
     inc RS_RX1
 rrx_d0:
     asl RS_RXM
+rrx_ret:
     rts
 rrx_parity:
     lda RS_RX1
@@ -439,11 +440,9 @@ rrx_parity:
     inc RS_RX1              ; (a 1 here: the frame is not a break)
 rrx_p0:
     eor RS_RXM
-    beq rrx_pok
+    beq rrx_ret             ; (an RTS above)
     lda #$01                ; parity error
-    jsr rs_status
-rrx_pok:
-    rts
+    jmp rs_status
 rrx_stop:
     txa
     bne rrx_store

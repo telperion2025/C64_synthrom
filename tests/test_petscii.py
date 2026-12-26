@@ -87,7 +87,8 @@ def test_shifted_and_graphics_codes():
 
 # Keyboard matrix positions (column = $DC00 bit, row = $DC01 bit), PRG.
 KEY = {"A": (1, 2), "K": (4, 5), "Q": (7, 6), "1": (7, 0), "9": (4, 0),
-       "+": (5, 0), "SPACE": (7, 4), "LSHIFT": (1, 7), "CBM": (7, 5), "CTRL": (7, 2)}
+       "+": (5, 0), "SPACE": (7, 4), "LSHIFT": (1, 7), "CBM": (7, 5), "CTRL": (7, 2),
+       "STOP": (7, 7), "RSHIFT": (6, 4)}
 
 
 class MatrixCPU(sim6502.CPU):
@@ -121,6 +122,23 @@ def scan(*keys, d018=None, mode=0):
     cpu.run(5000)
     assert cpu.pc == 0xC003, "SCNKEY did not return"
     return list(mem[0x0277:0x0277 + mem[0xC6]]), mem
+
+
+def test_stop_key_with_shift_is_not_stop():
+    """SHIFT + RUN/STOP starts a LOAD, which STOP would break off again."""
+    for keys, down in ((("STOP",), True), ((), False),
+                       (("LSHIFT", "STOP"), False), (("RSHIFT", "STOP"), False)):
+        _, mem = sim6502.boot(KERNAL, BASIC)
+        cpu = MatrixCPU(mem)
+        # JSR UDTIM / JSR STOP / JMP *
+        mem[0xC000:0xC009] = bytes([0x20, 0xEA, 0xFF, 0x20, 0xE1, 0xFF, 0x4C, 0x06, 0xC0])
+        mem[0xDC00] = 0x7F
+        cpu.pc, cpu.sp = 0xC000, 0xF0
+        cpu.held = keys
+        cpu.run(5000)
+        assert cpu.pc == 0xC006
+        assert (mem[0x91] == 0x7F) == down, keys
+        assert mem[0xDC00] == 0x7F, "column 7 no longer selected"
 
 
 def test_plain_and_shifted_keys():

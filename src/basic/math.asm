@@ -33,6 +33,14 @@ POLYN  = $0C            ; and count
 RNDX   = $8B            ; RND: the seed, a packed float ($8B-$8F)
 
 ; FAC -> the zero-page temporary at X / FAC = the one at A
+mst3:
+    ldx #MT3
+    .byte $2C               ; (BIT abs: skips the next LDX)
+mst4:
+    ldx #MT4
+    .byte $2C
+mst1:
+    ldx #MT1
 mst:
     ldy #0
     jmp fp_stfac
@@ -41,6 +49,12 @@ mld:
     jmp fp_ldfac
 
 ; FAC = P(FAC); P's table at A/Y: count, then coefficients, highest first
+mmul1:
+    lda #MT1
+mmul:                       ; FAC times the number at A in the zero page
+    ldy #0
+    jmp fp_mulmem
+
 poly:
     sta POLYP
     sty POLYP+1
@@ -60,8 +74,7 @@ py_loop:
     dec POLYN
     beq py_done
     lda #MT2
-    ldy #0
-    jsr fp_mulmem
+    jsr mmul
     lda POLYP
     clc
     adc #5
@@ -80,18 +93,13 @@ poly_odd:
     pha
     tya
     pha
-    ldx #MT1
-    jsr mst
-    lda #MT1
-    ldy #0
-    jsr fp_mulmem
+    jsr mst1
+    jsr mmul1
     pla
     tay
     pla
     jsr poly
-    lda #MT1
-    ldy #0
-    jmp fp_mulmem
+    jmp mmul1
 
 ; LOG(x)
 fn_log:
@@ -117,8 +125,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     ldy #>fc_one
     jsr fp_submem
     jsr fp_neg              ; m - 1
-    ldx #MT1
-    jsr mst
+    jsr mst1
     lda #MT2
     jsr mld
     lda #<fc_one
@@ -130,8 +137,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     lda #<log_tab
     ldy #>log_tab
     jsr poly_odd            ; 2 atanh(t)
-    ldx #MT3
-    jsr mst
+    jsr mst3
     pla
     eor #$80
     tay
@@ -159,8 +165,7 @@ m_exp:
 me_over:
     jmp fp_overflow
 me_ok:
-    ldx #MT1
-    jsr mst
+    jsr mst1
     jsr fp_qint             ; n = INT(y), low byte in $65
     lda $65
     pha

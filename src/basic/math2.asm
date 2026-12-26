@@ -11,8 +11,7 @@ m_pow:
     ldy #>fc_one
     jmp fp_ldfac
 pw_y:
-    ldx #MT4
-    jsr mst                 ; y
+    jsr mst4
     jsr fp_argfac           ; x
     lda #0
     sta MSGN
@@ -21,8 +20,7 @@ pw_y:
     bpl pw_pos
     lda #0                  ; x < 0: y must be whole; odd y: negative
     sta FACSGN
-    ldx #MT3
-    jsr mst
+    jsr mst3
     lda #MT4
     jsr mld
     jsr fp_int
@@ -39,8 +37,7 @@ pw_y:
 pw_pos:
     jsr m_log
     lda #MT4
-    ldy #0
-    jsr fp_mulmem
+    jsr mmul
     jsr m_exp
     bit MSGN
     bpl pw_done
@@ -61,8 +58,7 @@ m_sin:
     lda #<c_r2pi
     ldy #>c_r2pi
     jsr fp_mulmem           ; u = x / 2pi
-    ldx #MT1
-    jsr mst
+    jsr mst1
     jsr fp_int
     lda #MT1
     ldy #0
@@ -87,11 +83,9 @@ ms_fold:
     ldy #>sin_tab
     jmp poly_odd
 fn_tan:
-    ldx #MT4
-    jsr mst
+    jsr mst4
     jsr m_sin
-    ldx #MT3
-    jsr mst
+    jsr mst3
     lda #MT4
     jsr mld
     jsr m_cos

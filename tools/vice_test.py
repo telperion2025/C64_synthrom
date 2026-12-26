@@ -678,6 +678,20 @@ def case_tape_load_relocated(v):
     assert v.mem(0x3000, 0x3000 + len(TESTFILE) - 1) == TESTFILE, "payload differs"
 
 
+def case_tape_load_low_memory(v):
+    """A file at $02A7-$0313, where most commercial tape loaders go: LOAD
+    keeps no variables of its own there."""
+    import tape
+    data = bytes(i * 7 + 1 & 0xFF for i in range(0x59)) + v.mem(0x0300, 0x0313)
+    p = tape.block_pulses(tape.header(tape.T_PRG_ABS, 0x02A7, 0x02A7 + len(data), "LOW"), leader=0x6A00)
+    p += tape.block_pulses(data, leader=0x1500)
+    tape_reload(v, tape_file("vice-low.tap", p))
+    res = tape_load(v, "", sa=1)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x0314, _regs(res)
+    assert not res[4] & 0xBF, _regs(res)
+    assert v.mem(0x02A7, 0x0313) == data, "payload differs"
+
+
 def case_tape_verify(v):
     """VERIFY of equal data leaves ST bit 4 clear; a changed byte sets it
     and memory is not written."""
@@ -1939,6 +1953,7 @@ TAPE_CASES = [
     (case_tape_load_own_address, tape_play_args),
     (case_tape_load_by_name, tape_play_args),
     (case_tape_load_relocated, tape_play_args),
+    (case_tape_load_low_memory, tape_play_args),
     (case_tape_verify, tape_play_args),
     (case_tape_end_of_tape, tape_play_args),
     (case_tape_prompts, tape_play_args),

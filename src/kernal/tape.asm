@@ -52,9 +52,10 @@ tim_done:
 ; --- begin / end of a tape operation --------------------------------------
 t_begin:
     sei
-    lda #0
-    sta T_TICK
-    sta T_TICKH
+    lda $0315               ; the IRQ vector, kept where loaders expect it:
+    sta IRQTMP+1            ; a file loaded over $029F starts its program so
+    lda $0314
+    sta IRQTMP
     lda $D011               ; blank the screen
     and #$EF
     sta $D011
@@ -79,36 +80,32 @@ tape_off:
     lda $D011
     ora #$10
     sta $D011
+    ldx IRQTMP+1            ; the IRQ vector back (page 0: nothing was kept)
+    beq to_noirq
+    lda IRQTMP
+    sta $0314
+    stx $0315
+to_noirq:
     rts
 
 t_end:
     lda #1
     sta T_LOCK
-    lda $01
-    and #$F7                ; write line low
-    sta $01
     jsr tape_off
-te_tick:                    ; the jiffies that went by
-    lda T_TICK
-    ora T_TICKH
-    beq te_done
-    jsr do_udtim
-    lda T_TICK
-    bne te_dec
-    dec T_TICKH
-te_dec:
-    dec T_TICK
-    jmp te_tick
-te_done:
+; (the clock stands still during a tape operation, as with the stock ROM)
     cli
+    ldx #17                 ; wait for an interrupt: a loader whose file went
+te_wait:                    ; over the vectors has to start from it before
+    jsr delay_1ms           ; anything uses the others
+    dex
+    bne te_wait
     rts
 
 ; A = keyboard row bits for column 7 (the STOP key's), column 7 left selected
 stop_row:
     lda #$7F
     sta $DC00
-    lda $DC01
-    rts
+    jmp stop_in             ; (also stores it in $91)
 
 ; C set if the STOP key (alone) is down
 t_stopkey:
@@ -525,7 +522,7 @@ trk_sum_ok:
     lda #$08
     bne trk_err             ; (always)
 
-; a block into the tape buffer (first copy, else its repeat)
+; a block into the tape buffer
 t_rbuf:
     jsr t_bufptr
     lda #0
@@ -538,10 +535,37 @@ t_rboth:
     bcs trb2_ret
     lda T_ERR
     and #$3C
-    beq trb2_ret
+    beq t_skip
     lda #$09
     sta T_CD
-    jsr t_rblock
+    jmp t_rblock
+; the first copy was good: let the repeat go by all the same. A program that
+; starts from the file and reads the tape itself expects what comes after it.
+; 276 pulses and 20 for each byte of the block, or until a gap
+t_skip:
+    jsr t_first             ; T_RUN counts them; A = 0
+    sta T_CNT
+tsk_loop:
+    jsr t_stopkey
+    bcs trb2_ret
+    jsr tape_read_pulse
+    cmp #3
+    beq tsk_done
+    dec T_CNT
+    bne tsk_loop
+    lda #20
+    sta T_CNT
+    inc T_RUN
+    bne tsk_more
+    inc T_RUN+1
+tsk_more:
+    lda T_END
+    cmp T_RUN
+    lda T_END+1
+    sbc T_RUN+1
+    bcs tsk_loop
+tsk_done:
+    clc
 trb2_ret:
     rts
 
@@ -590,9 +614,7 @@ tmsg_done:
 
 ; "SEARCHING [FOR name]" and "LOADING" / "VERIFYING" (VERCK), for the tape
 ; and for serial devices
-t_srch:                     ; (silent: A = 0, X and Y kept)
-    lda MSGFLG
-    bpl tname_done
+t_srch:                     ; (t_msg and t_name test MSGFLG)
     ldy #m_search
     jsr t_msg
     lda FNLEN
@@ -767,9 +789,10 @@ tl_abs:
     tya
     adc T_BEG+1
     sta T_END+1
+    jsr t_lmsg
+tl_read:
     lda VERCK
     sta T_MODE
-    jsr t_lmsg
     jsr t_rboth
     bcs tl_stop
     lda T_ERR               ; both copies bad, or a difference: bit 4 too
@@ -790,20 +813,55 @@ tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
     jsr t_end
     jmp err_not_present
 
+; Tape loaders reach past the jump table for these three (documented in
+; memory maps): PRESS PLAY and wait for it; one block from the tape to
+; STAL..EAL, errors into ST; the address at $AC/$AD against the end at
+; $AE/$AF (C clear: below it), and one more
+.org $F817
+    ldx #m_play
+    jmp t_button
+.org $F84A
+    jsr t_begin
+    jsr t_range
+    jmp tl_read
+.org $FCD1
+    lda $AC
+    cmp $AE
+    lda $AD
+    sbc $AF
+    rts
+.org $FCDB
+    inc $AC
+    bne ti_same
+    inc $AD
+ti_same:
+    rts
+
+t_range:                    ; STAL..EAL as the block to read or write
+    ldx #1
+ts_addr:
+    lda STAL,x
+    sta T_BEG,x
+    lda EAL,x
+    sta T_END,x
+    dex
+    bpl ts_addr
+    rts
+
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
 ; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape
 ; header follows when SA bit 1 is set
 
 t_mkhdr:                    ; A = type
     sta TAPE_BUF
-    lda STAL
-    sta TAPE_BUF+1
-    lda STAL+1
-    sta TAPE_BUF+2
-    lda EAL
-    sta TAPE_BUF+3
-    lda EAL+1
-    sta TAPE_BUF+4
+    ldx #1                  ; start and end address
+tmh_addr:
+    lda STAL,x
+    sta TAPE_BUF+1,x
+    lda EAL,x
+    sta TAPE_BUF+3,x
+    dex
+    bpl tmh_addr
     ldy #0
 tmh_loop:
     lda #$20
@@ -846,14 +904,7 @@ tape_save:
     ora #1
     jsr t_hdr_go
     bcs ts_stop
-    lda STAL
-    sta T_BEG
-    lda STAL+1
-    sta T_BEG+1
-    lda EAL
-    sta T_END
-    lda EAL+1
-    sta T_END+1
+    jsr t_range
     lda #$15
     jsr t_wlen
     bcs ts_stop

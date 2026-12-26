@@ -7,8 +7,7 @@ fn_sqr:
     jsr fp_sign
     beq msq_done
     bmi msq_illq
-    ldx #MT3
-    jsr mst                 ; x
+    jsr mst3
     lda FACEXP              ; first guess: the exponent halved
     clc
     adc #$80
@@ -17,8 +16,7 @@ fn_sqr:
     lda #5
     sta MSGN
 msq_loop:
-    ldx #MT4
-    jsr mst                 ; g
+    jsr mst4
     lda #MT3
     ldy #0
     jsr fp_divmem           ; x / g
@@ -52,8 +50,7 @@ mr_clk:
     bmi mr_scr              ; (always)
 mr_next:
     lda #<RNDX
-    ldy #0
-    jsr fp_ldfac
+    jsr mld
     lda #<mr_mul
     ldy #>mr_mul
     jsr fp_mulmem
@@ -76,11 +73,9 @@ mr_scr:
     lsr FACSGN              ; positive ($FF -> $7F: bit 7 is the sign)
     jsr fp_norm
     ldx #<RNDX
-    ldy #0
-    jsr fp_stfac
+    jsr mst
     lda #<RNDX
-    ldy #0
-    jmp fp_ldfac
+    jmp mld
 mr_mul:
     .byte $98,$35,$44,$7A,$00   ; 11879546
 mr_add:

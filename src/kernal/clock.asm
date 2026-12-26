@@ -36,6 +36,18 @@ udt_zero:
     sta $A1
     sta $A0
 udt_stop:                   ; ($F6BC)
-    lda $DC01               ; (SCNKEY left column 7 selected)
+stop_in:                    ; the row of column 7, which is selected; STOP with
+    lda $DC01               ; SHIFT counts as not pressed: it is the RUN key,
+    bmi stop_put            ; which must not break the LOAD it starts. (One
+    lda #$BD                ; level of calls: the IRQ comes through here)
+    sta $DC00               ; columns 1 and 6: the SHIFT keys
+    lda $DC01
+    cmp #$FF                ; C clear: something is down there
+    lda #$7F
+    sta $DC00
+    lda $DC01
+    bcs stop_put
+    ora #$80
+stop_put:
     sta $91
     rts

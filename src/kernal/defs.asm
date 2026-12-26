@@ -41,27 +41,29 @@ T_RUN    = $AC          ; $AC/$AD running data pointer
 T_BEG    = $B0          ; $B0/$B1 block start
 T_END    = $9E          ; $9E/$9F block end (exclusive)
 T_BYTE   = $BF          ; byte being shifted in or out
+IRQTMP   = $029F        ; $029F/$02A0 the IRQ vector during a tape operation
 T_CHK    = $9B          ; checksum
 T_CD     = $9C          ; countdown: which copy to read / next to write
 T_CNT    = $A5          ; bit or pulse counter
 T_ONES   = $A4          ; count of 1 bits (check bit)
 T_LEAD   = $A3          ; leader length, low
-T_LEADH  = $02A4        ; leader length, high
+T_LEADH  = $B6          ; leader length, high
 BUFPNT   = $A6          ; data file: index of the next byte in the tape buffer
-T_WANT   = $0313        ; header search: 0 a program (type 1/3), 4 a data file
+T_WANT   = $BD          ; header search: 0 a program (type 1/3), 4 a data file
 T_TICK   = $96          ; jiffy ticks seen while interrupts were off
 T_TICKH  = $BE
 T_MODE   = $92          ; 0 store, 1 compare (VERIFY)
 T_ERR    = $97          ; errors in the copy just read (ST bits; bit 0 = verify mismatch)
-T_XTRA   = $02A3        ; bytes read beyond the block end
+T_XTRA   = $B5          ; bytes read beyond the block end
 T_LOCK   = $C0          ; motor interlock: set by a tape operation until the buttons are let go
 ; pulse timing, in units of 4 cycles. The thresholds are set from each
-; block's leader (speed tracking)
-T_EL     = $02A7        ; length of the pulse just read
-T_SM     = $02A9        ; shorter than this: short
-T_ML     = $02AB        ; shorter than this: medium; else long
-T_AVG    = $02AD        ; leader: running average of the pulse length
-T_TMP    = $02AF        ; scratch
+; block's leader (speed tracking). All in the zero page: tape
+; loaders load over $02A3-$0313 (LOAD must not keep anything there)
+T_EL     = $A7          ; length of the pulse just read
+T_SM     = $A8          ; shorter than this: short
+T_ML     = $A9          ; shorter than this: medium; else long
+T_AVG    = $AA          ; leader: running average of the pulse length
+T_TMP    = $B4          ; scratch
 
 ; offsets of the tape prompts in t_msgs (tape.asm)
 m_play = 16

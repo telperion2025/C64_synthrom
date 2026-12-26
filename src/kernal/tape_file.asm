@@ -174,8 +174,11 @@ t_pause:
     bit MSGFLG
     bpl tpz_done
     jsr tape_motor_off
-    jsr te_tick             ; the jiffies so far: the count starts at 0
     sei
+    lda #$A8                ; 600 jiffies to go: up to 0 from -600
+    sta T_TICK
+    lda #$FD
+    sta T_TICKH
 tpz_loop:
     jsr t_stopkey           ; leaves column 7 selected: C= is row 5
     bcs tpz_ret
@@ -184,11 +187,8 @@ tpz_loop:
     beq tpz_go
     lda $DC0D
     jsr t_flags
-    lda T_TICK
-    cmp #<600
     lda T_TICKH
-    sbc #>600
-    bcc tpz_loop
+    bne tpz_loop
 tpz_go:
     jsr tape_motor_on
 tpz_done:

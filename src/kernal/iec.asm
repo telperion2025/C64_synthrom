@@ -406,19 +406,15 @@ open_absent:
 
 ; LISTEN FA, then SECOND A
 fa_listen:
-    pha
+    tax                     ; (kept by LISTEN; the stack stays shallow)
     lda FA
     jsr iec_listen
-    pla
+    txa
     jmp do_second
 
 ; LISTEN FA, SECOND A (a CLOSE), UNLISTEN
-fa_close:                   ; (fa_listen inline: one call level less)
-    pha
-    lda FA
-    jsr iec_listen
-    pla
-    jsr do_second
+fa_close:
+    jsr fa_listen
     jmp iec_unlsn
 
 ; LISTEN FA, SECOND A (an OPEN), the SETNAM name, UNLISTEN. C set (and the
@@ -484,12 +480,10 @@ close_done:
 ; CHKIN: X = logical file number
 do_chkin:
     jsr chk_lfn
-    beq chkin_set           ; keyboard
-    cmp #3
-    beq chkin_set           ; screen
-    cmp #2
-    beq chkin_set           ; RS-232 (3-line: nothing to ask the modem)
-    bcs chkin_iec
+    cmp #4                  ; (A = the device: keyboard, RS-232 and screen
+    bcs chkin_iec           ; need nothing done)
+    cmp #1
+    bne chkin_set
     bit T_FILE              ; tape: a file open for reading
     bmi chkin_set
     jmp err_not_input
@@ -520,11 +514,10 @@ chkin_set:
 do_chkout:
     jsr chk_lfn
     beq chkout_bad          ; keyboard
-    cmp #3
-    beq chkout_set
-    cmp #2
-    beq chkout_set          ; RS-232
+    cmp #4
     bcs chkout_iec
+    cmp #1
+    bne chkout_set
     lda T_FILE              ; tape: a file open for writing
     beq chkout_bad
     bmi chkout_bad
@@ -742,7 +735,8 @@ load_end:                   ; no interrupt from here to the return, and
     sei                     ; the stack no deeper than stock's ($01ED): a
     jsr iec_untlk           ; program loaded over page 1 relies on it
     lda #$E0
-    jsr fa_close
+    jsr fa_listen           ; (not fa_close: the stack stays shallow)
+    jsr iec_unlsn
     cli
     ldx EAL
     ldy EAL+1
