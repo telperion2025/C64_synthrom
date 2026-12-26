@@ -18,5 +18,5 @@ synth-kernal.bin keytab..keytab_cbm  keyboard matrix -> PETSCII, plain, SHIFT an
 synth-kernal.bin vic_init      the power-on value of each VIC-II register $D000-$D02E, readable on any running C64: data, no code
 synth-kernal.bin vec_defaults  the default contents of the vectors $0314-$0333: published addresses that programs compare with and jump to: data, no code
 synth-kernal.bin no_cart       reset: JSR IOINIT, RAMTAS, RESTOR, CINT (the order is in the PRG), CLI, JMP ($A000). Cartridges enter at $FCEF, $FCF2, $FCF5, $FCF8, $FCFB and $FCFE and read the JSR operands as addresses, so each instruction's place is fixed
-synth-basic.bin vec_init..adray_init  the default contents of the vectors $0300-$030B and $0003-$0006: published addresses: data, no code
+synth-kernal.bin vec_init..adray_init  the default contents of the vectors $0300-$030B and $0003-$0006: published addresses: data, no code
 synth-basic.bin rom_head       the cold and warm start words that cartridges jump through, then the name CBMBASIC that programs look for: data, no code

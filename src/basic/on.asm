@@ -1,4 +1,4 @@
-; ON expr GOTO / GOSUB (in free KERNAL space: see kernal.asm)
+; ON expr GOTO / GOSUB
 
 ; --- ON expr GOTO / GOSUB line[,line...] ------------------------------------------
 do_on:

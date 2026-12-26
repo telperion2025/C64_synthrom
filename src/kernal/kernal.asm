@@ -222,7 +222,7 @@ scr_out:                    ; screen editor: output the character in A
 .zp on
 .include "../basic/math3.asm"
 .zp on
-.include "../basic/on.asm"
+.include "../basic/init.asm"
 .zp on
 
 .include "clock.asm"
@@ -1098,8 +1098,13 @@ mem_bounds:
 .pin $E51B, scr_init        ; the same without the VIC-II registers
 .pin $E536, scr_colour      ; the same with the text colour in A
 .pin $E5A0, vic_regs
-.pin $E453, B_init_vec      ; BASIC vectors $0300-$030B
-.pin $E3BF, B_init_ram      ; BASIC's zero page and memory bounds
+; the tape and disk messages, as programs' own loaders print them, and the
+; setting half of MEMTOP
+.pin $F5AF, t_srch
+.pin $F5D2, t_lmsg
+.pin $FE2D, mt_set
+.pin $E453, init_vec      ; BASIC vectors $0300-$030B
+.pin $E3BF, init_ram      ; BASIC's zero page and memory bounds
 .pin $E422, B_init_msg      ; the banner and an empty program
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---
@@ -1359,7 +1364,7 @@ no_cart:
 ; BASIC's cold start in its steps, as cartridges call them, then the bytes
 ; that $E3BF copies to $0073 (programs copy them from here as well)
 .org $E394
-    jsr B_init_vec
+    jsr init_vec
     jsr $E3BF
     jsr B_init_msg
     ldx #$FB                ; ($E39D)

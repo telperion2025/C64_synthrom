@@ -159,59 +159,6 @@ rom_head:
 ; --- cold start (its steps are at $E394, kernal.asm) -------------------------
 ; The three parts of a cold start return, because cartridges call them (at
 ; $E453, $E3BF and $E422, pinned in kernal.asm).
-init_ram:
-    ldx #28                 ; CHRGET into zero page, then RND's seed
-c_chrget:
-    lda $E3A2,x             ; (chrget_rom, kernal.asm)
-    sta $73,x
-    dex
-    bpl c_chrget
-    ldx #3                  ; the conversion vectors at $03-$06
-c_adray:
-    lda adray_init,x
-    sta ADRAY1,x
-    dex
-    bpl c_adray
-    lda #$4C                ; USR: JMP to ?ILLEGAL QUANTITY until set
-    sta USRJMP
-    sta $54                 ; (stock keeps a JMP here too; programs use it)
-    lda #<usr_default
-    sta USRJMP+1
-    lda #>usr_default
-    sta USRJMP+2
-    lda #0
-    sta CHANNL
-    lda #TEMPST             ; no temporary strings
-    sta TEMPPT
-    sec                     ; strings below MEMTOP, program from MEMBOT + 1
-    jsr $FF99
-    sty FRETOP+1
-    sty MEMSIZ+1
-    stx FRETOP
-    stx MEMSIZ
-    sec
-    jsr $FF9C
-    stx PTRA
-    sty PTRA+1
-    inx
-    bne c_bot
-    iny
-c_bot:
-    stx TXTTAB
-    sty TXTTAB+1
-    lda #0                  ; the byte before the program must be 0
-    tay
-    tax                     ; (programs use X = 0)
-    sta (PTRA),y
-    rts
-init_vec:
-    ldx #11                 ; the BASIC vectors $0300-$030B
-c_vec:
-    lda vec_init,x
-    sta IERROR,x
-    dex
-    bpl c_vec
-    rts
 init_msg:
     jsr scrub
     lda #<banner
@@ -1040,6 +987,8 @@ fp_fout:                    ; FOUT ($BDDD): the text starts at $0100 (Y = 1)
 
 .include "m5.asm"
 .include "stmt.asm"
+.include "on.asm"
+.include "filecmd.asm"
 
 ; (PRINT's spacing, kept here for room)
 out_spcs:
