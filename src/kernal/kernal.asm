@@ -612,15 +612,8 @@ ch_q_high:
     ora #$40
     bmi ch_store            ; (always)
 ch_live:
-    ldx #15
-ch_colour_find:
-    cmp colour_codes,x
-    bne ch_colour_next
-    stx COLOR               ; (the codes are in VIC colour order)
-    rts
-ch_colour_next:
-    dex
-    bpl ch_colour_find
+    jsr ch_colour
+    bpl ch_colour_set
     ldx #CTL_LAST
 ch_ctl_find:
     cmp ctl_codes,x
@@ -629,6 +622,20 @@ ch_ctl_next:
     dex
     bpl ch_ctl_find
     rts                     ; the rest do nothing
+.pin $E8CB, ch_colour
+; set the text colour if A is a colour code; N set when it is not
+ch_colour:
+    ldx #15
+ch_colour_find:
+    cmp colour_codes,x
+    beq ch_colour_got
+    dex
+    bpl ch_colour_find
+    rts
+ch_colour_got:
+    stx COLOR               ; (the codes are in VIC colour order)
+ch_colour_set:
+    rts
 ch_ctl_go:                  ; the handler's address - 1, then RTS to it
     lda ctl_hi,x
     pha
@@ -1056,11 +1063,10 @@ rt_clear:
     sta $0002,x             ; ($0000/$0001 are the 6510 port: keep them)
     inx
     bne rt_clear
-    lda #$3C
-    sta $B2
-    lda #$03
-    sta $B3
-    lda #0
+    ldx #$3C
+    stx $B2
+    ldx #$03
+    stx $B3
 ; the top of BASIC's RAM: the first page from $0800 on that does not hold what
 ; is written to it ($8000 with a cartridge there), or $A000 (BASIC ROM). One
 ; byte of each page tells RAM from ROM; the byte is put back
@@ -1141,17 +1147,32 @@ do_rts:
 ; RETURN; then the logical line under the cursor (one or two rows) is read
 ; back from the screen, one character per call, then RETURN. On the row
 ; where input began, what is left of that column (a prompt) is skipped.
-; Y is kept.
+; X and Y are kept. Programs with a line editor of their own (Graham
+; Gooch's Test Cricket) push Y and X, set INDX and LXSP and enter at $E628,
+; then at $E63A for each further character.
 kbd_chrin:
     tya
     pha
+    txa
+    pha
     jsr kc_main
+kc_regs:                    ; X and Y as they were
+    sta SCRTMP
+    pla
     tax
     pla
     tay
-    txa
+    lda SCRTMP
     clc
     rts
+.pin $E628, kc_reread
+kc_reread:
+    lda LXSP+1
+    sta PNTR
+.pin $E63A, kc_more
+kc_more:
+    jsr kc_next
+    jmp kc_regs
 kc_main:
     lda CRSW
     bne kc_next

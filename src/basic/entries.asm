@@ -10,6 +10,7 @@
 .pin $AF7E, e_gettime       ; FAC = the integer COPYTIME left
 .pin $AF87, e_copyt         ; Y X A (high .. low) into FAC's mantissa
 .pin $AFE9, op_and          ; FAC = ARG AND FAC
+.pin $B113, isletter        ; C set if A is a letter; A kept
 .pin $B1AA, facint16        ; FAC -> A (high) / Y (low), signed
 .pin $B391, e_givayf        ; FAC = A (high) / Y (low), signed
 .pin $B395, fp_from_ay      ; the same, VALTYP left as it is

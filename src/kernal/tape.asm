@@ -310,6 +310,9 @@ t_rbyte:
     cmp #0
     bne trb_bad
     lda #$FF
+    .byte $2C               ; (BIT abs: skips the LDA)
+trb_bad:
+    lda #$FE
     sec
     rts
 trb_data:
@@ -346,10 +349,6 @@ trb_check:
     bcc trb_bad             ; even count of 1s
     lda T_BYTE
     clc
-    rts
-trb_bad:
-    lda #$FE
-    sec
     rts
 
 ; --- one block copy in --------------------------------------------------

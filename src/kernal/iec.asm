@@ -19,24 +19,25 @@
 
 ; --- line primitives ---------------------------------------------------
 ; assert (pull low) or release one output line, keeping the other bits
+; (.byte $2C: BIT abs skips the next LDA; it reads RAM or ROM only)
 clk_lo:
     lda #IEC_CLK_OUT
-    bne port_set
+    .byte $2C
 data_lo:
     lda #IEC_DATA_OUT
-    bne port_set
+    .byte $2C
 atn_lo:
     lda #IEC_ATN
 port_set:
     ora IEC_PORT
     sta IEC_PORT
     rts
-clk_hi:
-    lda #$EF
-    bne port_clear
 data_hi:
     lda #$DF
-    bne port_clear
+    .byte $2C
+clk_hi:
+    lda #$EF
+    .byte $2C
 atn_hi:
     lda #$F7
 port_clear:
@@ -210,6 +211,13 @@ iec_flush:
 iflush_done:
     rts
 
+; LISTEN: A = device number, sends $20|A under ATN (ATN stays asserted
+; for SECOND). TALK: $40|A.
+iec_listen:
+    ora #$20
+    .byte $2C               ; (BIT abs: skips the ORA)
+iec_talk:
+    ora #$40
 ; send A under ATN, leaving ATN asserted
 iec_atn_cmd:
     php
@@ -229,15 +237,6 @@ ac_go:
     jsr iec_tx
     plp
     rts
-
-; LISTEN: A = device number, sends $20|A under ATN (ATN stays asserted
-; for SECOND). TALK: $40|A.
-iec_listen:
-    ora #$20
-    jmp iec_atn_cmd
-iec_talk:
-    ora #$40
-    jmp iec_atn_cmd
 
 ; SECOND: A is sent unchanged under ATN after LISTEN, then ATN released
 do_second:
@@ -351,22 +350,10 @@ find_lfn:
     ldx LDTND
 fl_loop:
     dex
-    bmi fl_none
+    bmi fl_ret              ; (not found: X = $FF, Z clear)
     cmp LAT,x
     bne fl_loop
-    rts
-fl_none:
-    ldx #$FF                ; Z clear
-    rts
-
-; X = slot: copy its LA/FA/SA into LFN/FA/SA
-slot_params:                ; (ends with A = FA, Z from it)
-    lda SAT,x
-    sta SA
-    lda LAT,x
-    sta LFN
-    lda FAT,x
-    sta FA
+fl_ret:
     rts
 
 ; OPEN: LFN/FA/SA from SETLFS, name from SETNAM
@@ -516,8 +503,7 @@ chkin_iec:
     jsr do_tksa
     jmp chkin_check
 chkin_nosa:
-    jsr iec_tx
-    jsr atn_hi
+    jsr do_second
 chkin_check:
     lda STATUS
     bpl chkin_set
@@ -569,16 +555,28 @@ chkout_bad:
 
 ; X = logical file number: its device and addresses, A = FA (Z from it);
 ; not open: the error, to CHKIN's or CHKOUT's caller
-chk_lfn:
-    txa
-    jsr find_lfn
-    bne chk_none
-    jmp slot_params
 chk_none:
     pla
     pla
     jmp err_not_open
+chk_lfn:
+    txa
+    jsr find_lfn
+    bne chk_none
+; X = slot: copy its LA/FA/SA into LFN/FA/SA
+slot_params:                ; (ends with A = FA, Z from it)
+    lda SAT,x
+    sta SA
+    lda LAT,x
+    sta LFN
+    lda FAT,x
+    sta FA
+    rts
 
+; CLALL: no files are open, then CLRCHN
+do_clall:
+    lda #0
+    sta LDTND
 ; CLRCHN: end serial I/O, back to keyboard and screen
 do_clrchn:
     lda DFLTO
@@ -597,11 +595,6 @@ clrchn_set:
     stx DFLTO
     sec
     rts
-
-do_clall:
-    lda #0
-    sta LDTND
-    jmp do_clrchn
 
 ; CHRIN / GETIN / CHROUT route by DFLTN / DFLTO
 do_chrin:
@@ -642,13 +635,12 @@ getin_dev:
 do_chrout:
     pha
     lda DFLTO
+    beq chrout_drop         ; the keyboard
     cmp #3
     bne chrout_dev
     pla
     jmp scr_chrout
 chrout_dev:
-    cmp #0
-    beq chrout_drop         ; the keyboard
     pla
     sta DATA
     txa

@@ -399,11 +399,11 @@ rs_rx_start:
     jsr rs_enable
     lda RS_RXN
     sta RS_RXC
-    lda #0
-    sta RS_RXD
-    sta RS_RX1
-    lda #1
-    sta RS_RXM
+    ldx #0
+    stx RS_RXD
+    stx RS_RX1
+    inx
+    stx RS_RXM
     rts
 
 ; timer B: one bit in (data bits, the parity bit, the stop bit)
