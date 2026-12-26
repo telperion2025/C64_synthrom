@@ -151,6 +151,7 @@ ERR_LOAD   = 29
 ERR_BREAK  = 30
 
 .org $A000
+rom_head:
     .word $E394             ; cold start (kernal.asm)
     .word $E37B             ; warm start
     .text "CBMBASIC"
@@ -283,17 +284,17 @@ run_clr:                    ; (the caller's return address is kept)
 clr_stack:                  ; $A660
     jsr clr_vars
 stk_init:                   ; ($A67A) empty BASIC stack
-    pla
-    tay
-    pla
+    tsx
+    ldy $0101,x             ; the return address moves to the top of the stack
+    lda $0102,x
     ldx #STKTOP
     txs
     pha
     tya
     pha
     lda #0                  ; (Z set, as programs that go on to $A871 need)
-    sta OLDTXT+1            ; nothing to continue
     sta $10
+    sta OLDTXT+1            ; nothing to continue
 stk_ret:
     rts
 

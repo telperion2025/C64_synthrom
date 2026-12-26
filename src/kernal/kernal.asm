@@ -105,8 +105,8 @@ jt_ntsc:                    ; ($FDEC) the 60 Hz timer value for an NTSC clock,
 timer_on:                   ; ($FF6E) and the timer A interrupt on
     lda #$81
     sta $DC0D
-    lda $DC0E
-    and #$80
+    lda #$80                ; (keeps the clock's 50/60 Hz bit)
+    and $DC0E
     ora #$11                ; force load, start, continuous
     sta $DC0E
     jmp clk_lo              ; (the serial bus: the computer holds CLK)
@@ -165,28 +165,35 @@ scr_home:                   ; cursor to row 0, column 0
 .include "../basic/fileio.asm"
 .zp on
 
+.org $FD2F
+    .byte 0                 ; (keeps the table apart from the code before it)
 vec_defaults:
     .word irq_main, $FE66, $FE47, $F34A, $F291, $F20E
     .word $F250, $F333, $F157, $F1CA, do_stop, do_getin
     .word $F32F, $FE66, $F4A5, $F5ED
+.org $FD15
 
 do_restor:
-    ldx #<vec_defaults
-    ldy #>vec_defaults
     clc
+    ldy #>vec_defaults
+    ldx #<vec_defaults
 ; VECTOR: C clear copies the 32 bytes at X/Y to the vectors, C set copies
 ; the vectors there (Programmer's Reference Guide)
 do_vector:
-    stx $C3
+    jmp vec_copy
+vec_copy:
     sty $C4
+    stx $C3
     ldy #31
 vec_loop:
-    lda $0314,y
     bcs vec_get
     lda ($C3),y
-    sta $0314,y
+    bcc vec_put             ; (always)
 vec_get:
-    sta ($C3),y             ; (clear: puts back the byte just read)
+    lda $0314,y
+vec_put:
+    sta $0314,y             ; (one of the two only puts back what it read)
+    sta ($C3),y
     dey
     bpl vec_loop
     rts
@@ -242,15 +249,23 @@ scr_out:                    ; screen editor: output the character in A
 ; the screen code A in colour X at the cursor column of the line at PNT
 .pin $EA13, put_cell
 put_cell:
-    pha
-    jsr upd_cram
-    ldy PNTR
+    tay
     lda #2                  ; the cursor flashes again two jiffies on
-    sta BLNCT
+    sta BLNCT               ; ($EA16: programs come in with the code in Y)
+    jmp pc_synced           ; ($EA18: the same, cursor count left alone)
+.org $EA1C                  ; the code in A, USER already right
+    jmp pc_store
+pc_synced:
+    jsr upd_cram
+    tya
+pc_store:
+    pha
+    txa                     ; colour first, then the character
+    ldy PNTR
+    sta (USER),y
     pla
     sta (PNT),y
     txa
-    sta (USER),y
     rts
 
 ; USER = the colour RAM line that matches PNT. Programs call it here after
@@ -326,7 +341,7 @@ do_setmsg:
 irq_keys:                   ; (programs also end their handlers here, for the
     jsr scnkey_impl         ; keyboard without the clock and cursor)
 irq_ack_exit:               ; $EA7E
-    lda $DC0D
+    bit $DC0D               ; reading it takes the interrupt back
 ; standard exit: restore Y/X/A, RTI (also at $FEBC, below)
 .org $EA81
 irq_exit:
@@ -1020,19 +1035,19 @@ do_ioinit:
     stx $DC0F
     stx $DD0F
     stx $DC0E
-    ldx #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
-    stx $DD00
-    ldx #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
-    stx $DD02
     ldx #$E7                ; port value first: setting the DDR first would
     stx $01                 ; drive 0s and bank the KERNAL out under us
     ldx #$2F
     stx $00
+    ldx #$07                ; VIC bank 0, RS-232 TXD idle, ATN/CLK/DATA released
+    stx $DD00
+    ldx #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
+    stx $DD02
     jsr jiffy_timer
     ldx #0
-    stx $DC03               ; port B (keyboard rows) all inputs
-    stx $DD03
     stx $D418               ; SID volume off
+    stx $DD03
+    stx $DC03               ; port B (keyboard rows) all inputs
     dex                     ; ($FF stays in X: programs use it)
     stx $DC02               ; port A (keyboard columns) all outputs
     jmp timer_on
@@ -1375,7 +1390,6 @@ no_cart:
 .pin $FD02, cart_check
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
-.pin $FD30, vec_defaults
 .pin $E9FF, blank_row       ; clear screen row X
 .pin $F6BC, udt_stop
 .pin $E130, B_sys_go        ; SYS with the address in LINNUM
@@ -1455,9 +1469,9 @@ kbd_getkey:
     ldy $0277               ; (programs find the key in Y too)
     ldx #0                  ; the rest of the queue moves up one
 getin_shift:
-    lda $0278,x
-    sta $0277,x
     inx
+    lda $0277,x
+    sta $0276,x
     cpx NDX
     bcc getin_shift
     dec NDX                 ; last, so a program that fills an empty queue

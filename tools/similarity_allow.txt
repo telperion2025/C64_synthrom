@@ -1,6 +1,5 @@
 # Runs a human has reviewed and found forced by the documented contract.
 # <image> <label> <reason>. A run must lie entirely inside the label's span.
-synth-kernal.bin keytab        keyboard matrix -> PETSCII: hardware wiring and PETSCII are facts (PRG)
 synth-kernal.bin keytab_shift  same matrix with SHIFT: fixed by PETSCII (PRG)
 synth-kernal.bin keytab_cbm    same matrix with C=: the key-cap graphics and colours, fixed by PETSCII (User's Guide)
 synth-kernal.bin keytab_ctrl   same matrix with CTRL: colour, RVS and control codes, fixed by PETSCII (User's Guide)
@@ -15,3 +14,9 @@ synth-chargen.bin set2_gfx      PETSCII block and line graphics: each shape is f
 synth-chargen.bin set2_rev_gfx  PETSCII block and line graphics: each shape is fixed by its documented meaning (half, quarter and eighth blocks, quadrants, edge lines, box joints, checkerboard); a run may include a neighbour's blank rows
 synth-kernal.bin t_msgs        datasette prompts (PRESS PLAY ON TAPE, PRESS RECORD & PLAY ON TAPE, SEARCHING, FOUND, LOADING, VERIFYING, SAVING): user-visible text matching the C64 User's Guide wording, the bytes are the ASCII spelling, no code; Andrew: User's Guide text is fair game (2026-12-12)
 synth-basic.bin in_q..err_in   INPUT and LOAD/VERIFY messages (?, ??, ?REDO FROM START, ?EXTRA IGNORED, OK) and the error words: user-visible text matching BASIC V2 and the User's Guide; the bytes are the ASCII spelling, no code
+synth-kernal.bin keytab..keytab_cbm  keyboard matrix -> PETSCII, plain, SHIFT and C=, end to end: hardware wiring and PETSCII are facts (PRG); 64 codes and an end mark each, the tables one after the other because programs index them at $EB81, $EBC2 and $EC03
+synth-kernal.bin vic_init      the power-on value of each VIC-II register $D000-$D02E, readable on any running C64: data, no code
+synth-kernal.bin vec_defaults  the default contents of the vectors $0314-$0333: published addresses that programs compare with and jump to: data, no code
+synth-kernal.bin no_cart       reset: JSR IOINIT, RAMTAS, RESTOR, CINT (the order is in the PRG), CLI, JMP ($A000). Cartridges enter at $FCEF, $FCF2, $FCF5, $FCF8, $FCFB and $FCFE and read the JSR operands as addresses, so each instruction's place is fixed
+synth-basic.bin vec_init..adray_init  the default contents of the vectors $0300-$030B and $0003-$0006: published addresses: data, no code
+synth-basic.bin rom_head       the cold and warm start words that cartridges jump through, then the name CBMBASIC that programs look for: data, no code
