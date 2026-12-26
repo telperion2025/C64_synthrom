@@ -17,6 +17,9 @@ assert s.count(k) == 1
 s = s.replace(k, k + "#ifdef OLTRACE\n    ol_init();\n#endif\n"); open(p, "w").write(s)
 p = "viciisc/vicii.c"; s = open(p).read()
 s = s.replace("vsync_do_vsync(vicii.raster.canvas);", "{ extern void ol_vsync(void); vsync_do_vsync(vicii.raster.canvas); ol_vsync(); }"); open(p, "w").write(s)
+# (a crash in 3.9 when a message has no colours and stdout is not a terminal)
+p = "log.c"; s = open(p).read(); q = "        if (archdep_default_logger_is_terminal() == 0) {\n"
+s = s.replace(q, q.replace("== 0)", "== 0 && nocolorpre)")); open(p, "w").write(s)
 p = "c64/c64memrom.c"; s = open(p).read()
 for r in ("kernal64", "basic64"):
     k = "uint8_t c64memrom_%s_read(uint16_t addr)\n{\n" % r

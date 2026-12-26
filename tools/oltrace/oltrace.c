@@ -1,6 +1,6 @@
 /* oltrace: deterministic run recorder for VICE's x64sc (tools/oltrace/README.md).
  *
- * Included into src/c64/c64cpusc.c by oltrace.patch. Everything is driven by
+ * Included into src/c64/c64cpusc.c by apply.sh. Everything is driven by
  * environment variables, so an unpatched command line still works:
  *   OL_OUT     prefix of the output files (nothing happens when unset)
  *   OL_SCRIPT  input script: "<frame> <action> <args>" per line

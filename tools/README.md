@@ -116,3 +116,8 @@ python3 tools/golden_trace.py \
   --oracle-rom-dir /path/to/oracle-roms --synth-rom-dir build/ \
   --program /path/to/test.prg --run-seconds 10 --out build/trace
 ```
+
+## Games collection run
+
+`oltrace/` runs every program of a games collection on the stock ROMs and on ours in a VICE that
+records the run, and compares them. See [oltrace/README.md](oltrace/README.md).
