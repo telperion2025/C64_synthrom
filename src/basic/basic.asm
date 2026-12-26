@@ -160,10 +160,10 @@ rom_head:
 ; The three parts of a cold start return, because cartridges call them (at
 ; $E453, $E3BF and $E422, pinned in kernal.asm).
 init_msg:
-    jsr scrub
     lda #<banner
     ldy #>banner
-    jmp strout
+    jsr strout
+    jmp new_go              ; an empty program, with TXTPTR at its start
 
 ; NEW: an empty program (a null link) and no variables. RAM is not zero at
 ; power-on, so the end marker is written, not assumed.
