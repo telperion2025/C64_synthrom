@@ -165,7 +165,7 @@ rx_timeout:
     jsr data_lo
     lda #0
     sta IECBYT
-    lda #$02                ; read timeout
+    lda #$42                ; read timeout
     bne rx_status           ; (always)
 rx_clk_low:
     lda #8
@@ -384,12 +384,7 @@ open_not_tape:
 open_not_rs232:
     cmp #4
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
-    lda FNLEN
-    beq open_ok
-    lda SA
-    bmi open_ok             ; SA $FF: no secondary address
-    ora #$F0                ; OPEN channel
-    jsr fa_open
+    jsr ser_open
     bcs open_absent
 open_ok:
     clc
@@ -410,6 +405,36 @@ fa_listen:
 fa_close:
     jsr fa_listen
     jmp iec_unlsn
+
+; ($F3D5) OPEN the file SA on the drive; nothing without a name or without a
+; secondary address. C set when no device answered.
+.org $F3D5
+ser_open:
+    lda #0
+    sta STATUS
+    lda FNLEN
+    beq so_ret
+    lda SA
+    bmi so_ret              ; SA $FF: no secondary address
+    ora #$F0                ; OPEN channel
+    jmp fa_open
+so_ret:
+    clc
+    rts
+
+; ($F642) CLOSE the file open on the drive; ($F646) also without a secondary
+; address. C clear.
+.org $F642
+ser_close:
+    bit SA
+    bmi sc_ret
+    lda SA
+    and #$EF                ; $6x -> $Ex: CLOSE channel
+    ora #$E0
+    jsr fa_close
+sc_ret:
+    clc
+    rts
 
 ; LISTEN FA, SECOND A (an OPEN), the SETNAM name, UNLISTEN. C set (and the
 ; bus released) when no device answered.
@@ -449,11 +474,7 @@ close_not_tape:
 close_not_rs232:
     cmp #4
     bcc close_slot
-    lda SA
-    bmi close_slot
-    and #$EF                ; $6x -> $Ex: CLOSE channel
-    ora #$E0
-    jsr fa_close
+    jsr ser_close
 close_slot:
     pla
     tax
@@ -695,8 +716,12 @@ load_data:
 load_byte:                  ; STOP, through its vector: files that load over
     lda EAL                 ; $0328 start themselves here (but not with only
     eor #$29                ; one half of it in). As on stock A = 0, Z set, C
-    beq load_rx             ; clear and X = the byte before: some loaders
-    lda #0                  ; decode the file through this call
+    bne load_stopchk        ; clear and X = the byte before: some loaders
+    lda EAL+1               ; decode the file through this call, so it is
+    eor #3                  ; left out at $0329 alone
+    beq load_rx
+load_stopchk:
+    lda #0
     jsr $FFE1
     beq load_stop
 load_rx:
@@ -803,17 +828,12 @@ save_serial:
     lda STAL+1
     jsr iec_ciout
 save_byte:
-    lda STAL
-    cmp EAL
-    lda STAL+1
-    sbc EAL+1
+    jsr $FCD1               ; at the end?
     bcs save_end
     ldy #0
     lda (STAL),y
     jsr iec_ciout
-    inc STAL
-    bne save_byte
-    inc STAL+1
+    jsr $FCDB               ; next address
     bne save_byte           ; (always)
 save_end:
     jsr iec_unlsn

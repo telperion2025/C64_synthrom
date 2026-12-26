@@ -83,6 +83,8 @@ def parse(path, base=None, top=None):
                 inc = re.search(r'"([^"]+)"', text).group(1)
                 lines.extend(parse(os.path.join(base, inc), base, top))
                 continue
+            if text.lower() == ".table":        # (any constant ends the table before)
+                label, text = None, "table_starts = 0"
             if text.lower() == ".timing":
                 TIMING.add(os.path.normpath(os.path.abspath(path)))
                 continue
@@ -415,35 +417,46 @@ def _repack(rooms, groups):
         left = sum(g["size"] for g in rest)
         if best is None or left < best[0]:
             best = (left, out, rest)
-    return best and _improve(rooms, *best[1:])
+    for seed in (2, 3, 1, 4) if best else ():
+        found = _improve(rooms, [list(gs) for gs in best[1]], best[2], seed)
+        if found:
+            return found
+    return None
 
 
-def _improve(rooms, out, rest):
+def _improve(rooms, out, rest, seed):
     """From a packing that leaves the groups in rest over: empty a few rooms
-    at a time (one to three of them with space left) and fill them anew with
-    their groups and those left over, often with the big ones first, keeping
-    what is no worse, until all fit. None if that does not happen."""
-    rng = random.Random(1)
+    at a time (one to three, often some with space left) and fill them anew
+    with their groups and those left over, often with the big ones first,
+    until all fit. Keeps what leaves less over, or fewer and larger gaps, and
+    now and then something worse. None if it does not get there."""
+    rng = random.Random(seed)
     size = lambda gs: sum(g["size"] for g in gs)
-    for _ in range(300000):
-        loose = [i for i in range(len(rooms)) if size(out[i]) < rooms[i]]
-        some = set(rng.sample(loose, min(rng.choice((1, 2, 3)), len(loose))))
-        some.update(rng.sample(range(len(rooms)), min(rng.choice((1, 1, 2)), len(rooms))))
-        some = sorted(some, key=lambda i: rng.random())
+    gap = [r - size(gs) for r, gs in zip(rooms, out)]
+    for _ in range(200000):
+        loose = [i for i in range(len(rooms)) if gap[i]]
+        some = []
+        for _ in range(rng.choice((1, 2, 2, 3))):
+            i = rng.choice(loose) if loose and rng.random() < .6 else rng.randrange(len(rooms))
+            if i not in some:
+                some.append(i)
         pool = rest + [g for i in some for g in out[i]]
-        if len(pool) > 60 and rng.random() < .8:
+        if len(pool) > 40:
             continue                    # (big rooms take long and seldom help)
-        new = {}
+        new = []
         for i in some:
             rng.shuffle(pool)
-            if rng.random() < .6:
+            if rng.random() < .5:
                 pool.sort(key=lambda g: rng.random() * 8 - g["size"])
-            new[i] = [pool[j] for j in _fill([g["size"] for g in pool], rooms[i])]
-            pool = [g for g in pool if not any(g is h for h in new[i])]
-        if size(pool) <= size(rest):
+            picks = set(_fill([g["size"] for g in pool], rooms[i]))
+            gs = [g for k, g in enumerate(pool) if k in picks]
+            pool = [g for k, g in enumerate(pool) if k not in picks]
+            new.append((i, gs, rooms[i] - size(gs)))
+        worse = size(pool) - size(rest) + sum(g ** .5 - gap[i] ** .5 for i, _, g in new)
+        if worse <= 0 or rng.random() < 2.718 ** -worse:
             rest = pool
-            for i in some:
-                out[i] = new[i]
+            for i, gs, g in new:
+                out[i], gap[i] = gs, g
             if not rest:
                 return out
     return None

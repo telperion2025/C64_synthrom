@@ -132,8 +132,12 @@ dc_go:
 ; --- RUN, GOTO, GOSUB, RETURN ---------------------------------------------------
 do_run:
     bne run_line            ; (Z from CHRGET: no line number)
+    lda #0                  ; no KERNAL messages while a program runs
+    sta $9D
     jmp run_clr
 run_line:
+    lda #0
+    sta $9D
     jsr linget
     jsr clr_stack           ; (with RESTORE; drops the frames)
 go_line:

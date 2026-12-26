@@ -909,12 +909,8 @@ sc_len:
     pha
     jsr copy_str
     pla
-    clc
-    adc FRESPC
-    sta FRESPC
-    bcc sc_r
-    inc FRESPC+1
-sc_r:
+    ldx #FRESPC
+    jsr add16
     lda RET
     sta INDEX
     lda RET+1

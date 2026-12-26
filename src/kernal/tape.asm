@@ -177,6 +177,7 @@ ti_nt:
 ; being written, and each underflow toggles the write line
 t_half_lo:
     .byte 191, 7, 87        ; half periods - 1: 191, 263, 343
+.table
 t_half_hi:
     .byte 0, 1, 1
 
@@ -275,9 +276,7 @@ twk_data:
     sta T_CHK
     lda (T_RUN),y
     jsr tape_write_byte
-    inc T_RUN
-    bne twk_data
-    inc T_RUN+1
+    jsr $FCDB               ; T_RUN + 1 (never 0)
     bne twk_data            ; (always: the block ends at or below $FFFF)
 twk_sum:
     lda T_CHK
@@ -306,6 +305,11 @@ twk_stop:
 ; --- one byte in, after its L pulse --------------------------------------
 ; C clear: A = byte. C set: Z set for the end-of-data marker, clear for bad
 ; pulses
+t_rmark:                    ; the long pulse that starts a byte, then the byte
+    jsr tape_read_pulse
+t_rmark2:
+    cmp #2
+    bne trb_bad
 t_rbyte:
     jsr tape_read_pulse
     beq trb_sec
@@ -436,18 +440,13 @@ trk_lend:                   ; the leader ends: a long pulse starts a byte
     adc T_ML
     sta T_ML
     jsr t_class
-    cmp #2
-    bne trk_rs
-    jsr t_rbyte
+    jsr t_rmark2
     bcs trk_rs
     cmp T_CD                ; the copy we want?
     bne trk_rs
     sta T_CHK               ; countdown byte expected next, + 1
 trk_cd:
-    jsr tape_read_pulse
-    cmp #2
-    bne trk_rs
-    jsr t_rbyte
+    jsr t_rmark
     bcs trk_rs
     clc
     adc #1
@@ -461,11 +460,9 @@ trk_cd:
     jsr t_first
     sta T_ERR
     sta T_XTRA
+    jmp trk_data            ; (a routine cut in two finds room more easily)
 trk_data:
-    jsr tape_read_pulse
-    cmp #2
-    bne trk_bad
-    jsr t_rbyte
+    jsr t_rmark
     bcc trk_byte
     beq trk_eod
 trk_bad:
@@ -497,9 +494,7 @@ trk_cmp:
     lda #$01
     jsr trk_err
 trk_adv:
-    inc T_RUN
-    bne trk_stop
-    inc T_RUN+1
+    jsr $FCDB               ; T_RUN + 1
 trk_stop:                   ; after each byte: a file loaded over $0328 may
     lda T_RUN               ; start itself through the STOP vector (but not
     cmp #$29                ; with only one half of it in)
@@ -559,9 +554,7 @@ tsk_loop:
     bne tsk_loop
     lda #20
     sta T_CNT
-    inc T_RUN
-    bne tsk_more
-    inc T_RUN+1
+    jsr $FCDB               ; T_RUN + 1
 tsk_more:
     lda T_END
     cmp T_RUN
@@ -601,6 +594,11 @@ t_msgs:                     ; bit 7 marks each one's last character
     .text "SAVING"
     .byte $A0
 
+t_lmsg:                     ; LOADING or VERIFYING
+    ldy #m_load
+    lda VERCK
+    beq t_msg
+    ldy #m_verify
 t_msg:                      ; Y = offset in t_msgs (scr_chrout keeps X and Y,
                             ; and callers of $F5AF and $F5D2 count on X)
     bit MSGFLG
@@ -626,13 +624,6 @@ t_srch:                     ; (t_msg and t_name test MSGFLG)
     ldy #m_for
     jsr t_msg
     jmp t_name
-t_lmsg:
-    ldy #m_load
-    lda VERCK
-    beq tlm_go
-    ldy #m_verify
-tlm_go:
-    jmp t_msg
 
 t_name:                     ; the file name from SETNAM
     bit MSGFLG

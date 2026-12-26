@@ -2,8 +2,8 @@
 ; collector, STROUT and LINPRT.
 
 ; --- LOAD / SAVE / VERIFY ["name"[,device[,secondary]]] ---------------------------
-; Device 1 (tape) when none is given. In direct mode the KERNAL prints its
-; own messages (SEARCHING, FOUND, LOADING ...).
+; Device 1 (tape) when none is given. The KERNAL prints its own messages
+; (SEARCHING, FOUND, LOADING ...) after READY., until RUN.
 do_load:
     lda #0
     .byte $2C
@@ -14,11 +14,6 @@ do_save:
     lda #2
     sta LSVTOK
     jsr lsv_params
-    lda CURLIN+1            ; messages in direct mode only ($80)
-    cmp #$FF
-    lda #0
-    ror a
-    jsr $FF90
     lda LSVTOK
     cmp #2
     beq lsv_save

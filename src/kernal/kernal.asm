@@ -514,6 +514,7 @@ sr_count:
     rts
 rpt_codes:
     .byte $14,$20,$1D,$11   ; DEL, space, cursor right and down
+.table
 ctrl_30:                    ; CTRL with 0-9 : ; < =
     .byte $92,$90,$05,$1C,$9F,$9C,$1E,$1F,$9E,$12,$1B,$1D,$00,$1F
 .pin $EB48, scn_log
@@ -521,12 +522,15 @@ ctrl_30:                    ; CTRL with 0-9 : ; < =
 .org $E8D0                  ; (one game only needs it to return)
     rts
 
+.table
 cols:
     .byte $FE,$FD,$FB,$F7,$EF,$DF,$BF,$7F
     .byte $FF               ; none: "key" 64, no key, when a joystick in port 1
                             ; is up. So up types nothing, as on the stock ROM
+.table
 scn_tlo:                    ; SHFLAG 0-3 -> keytab, _shift or _cbm
     .byte <keytab,<keytab_shift,<keytab_cbm,<keytab
+.table
 scn_thi:                    ; (SHIFT and C= together: the plain character)
     .byte >keytab,>keytab_shift,>keytab_cbm,>keytab
 .org $E300                  ; loaders point $0300 here or at $E302, to come back
@@ -893,10 +897,12 @@ br_loop:
 ctl_codes:
     .byte $14,$13,$93,$12,$92,$1D,$9D,$11,$91,$0D
     .byte $0E,$8E,$08,$09,$94,$8D
+.table
 ctl_lo:
     .byte <ch_del+$FFFF, <scr_home+$FFFF, <do_clr+$FFFF, <ch_rvs+$FFFF, <ch_rvs+$FFFF
     .byte <ch_right+$FFFF, <ch_left+$FFFF, <ch_down+$FFFF, <ch_up+$FFFF, <ch_cr+$FFFF
     .byte <ch_case+$FFFF, <ch_case+$FFFF, <ch_lock+$FFFF, <ch_unlock+$FFFF, <ch_insert+$FFFF, <ch_cr+$FFFF
+.table
 ctl_hi:
     .byte >ch_del+$FFFF, >scr_home+$FFFF, >do_clr+$FFFF, >ch_rvs+$FFFF, >ch_rvs+$FFFF
     .byte >ch_right+$FFFF, >ch_left+$FFFF, >ch_down+$FFFF, >ch_up+$FFFF, >ch_cr+$FFFF
@@ -1041,8 +1047,9 @@ do_ioinit:
     stx $DC03               ; port B (keyboard rows) all inputs
     dex                     ; ($FF stays in X: programs use it)
     stx $DC02               ; port A (keyboard columns) all outputs
-.pin $FDD5, io_port         ; (the 6510 port and the jiffy timer alone)
-io_port:
+    jmp io_port
+.org $FDD5                  ; (the 6510 port and the jiffy timer alone; a game
+io_port:                    ; patches the value at $FDD6 in a copy in RAM)
     lda #$E7                ; port value first: setting the DDR first would
     sta $01                 ; drive 0s and bank the KERNAL out under us
     lda #$2F

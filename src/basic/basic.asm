@@ -208,8 +208,6 @@ clr_ptrs:
 ; the M0 corpus survey: unpacked programs restart BASIC through them). The
 ; assembler keeps the code around each pin flowing past it.
 .pin $A533, relink          ; rebuild the line links
-.pin $A659, run_clr         ; TXTPTR to the start, CLR, empty BASIC stack
-.pin $A660, clr_stack       ; CLR, empty BASIC stack
 .pin $A3BF, blk_up          ; move a block up in memory
 .pin $A474, ready
 .pin $A81D, do_restore      ; RESTORE
@@ -224,6 +222,8 @@ clr_ptrs:
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement
 
+.org $A657                  ; ($A657) the end of the program is A * 256 + VARTAB
+    sta VARTAB+1
 run_clr:                    ; (the caller's return address is kept)
     jsr txt_top
     lda #0
@@ -302,6 +302,8 @@ load_ready:
     beq rdy_main            ; (always)
 ready:
     jsr ready_msg
+    lda #$80                ; the KERNAL's messages: on from READY. to RUN
+    jsr $FF90
 rdy_main:
     jmp (IMAIN)
 
@@ -392,8 +394,10 @@ cr_norm:
     lda #$99                ; ? is PRINT
     bne cr_copy
 cr_n3:
+    cmp #$FF                ; pi stays, other codes from $80 on (such as
+    beq cr_copy             ; SHIFT + space) are left out
     cmp #$80
-    bcs cr_copy
+    bcs cr_skip
     cmp #$30
     bcc cr_try
     cmp #$3C                ; digits, colon, semicolon: never keywords
@@ -417,6 +421,7 @@ cr_copy:
     ldx SCR1
     sta BUF,x
     inc SCR1
+cr_skip:
     inc TXTPTR
     bne cr_next
     inc TXTPTR+1
@@ -467,22 +472,13 @@ km_skip:
     bpl km_skip
 km_next:
     tya                     ; PTRA + Y: the next entry
-    clc
-    adc PTRA
-    sta PTRA
-    bcc km_entry
-    inc PTRA+1
-    bne km_entry
+    ldx #PTRA
+    jsr add16
+    jmp km_entry
 km_full:
     dey                     ; TXTPTR + (length - 1)
 km_hit:
-    tya
-    clc
-    adc TXTPTR
-    sta TXTPTR
-    bcc km_tok
-    inc TXTPTR+1
-km_tok:
+    jsr add_txtptr
     lda CNT
     sec
     rts
@@ -521,11 +517,8 @@ lg_loop:
     asl LINNUM
     rol LINNUM+1            ; * 10
     pla
-    clc
-    adc LINNUM
-    sta LINNUM
-    bcc lg_next
-    inc LINNUM+1
+    ldx #LINNUM
+    jsr add16
 lg_next:
     jsr CHRGET
     jmp lg_loop

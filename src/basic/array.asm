@@ -85,6 +85,8 @@ ar_esz:
     lda #2
 ar_esz2:
     sta ESIZE
+    jmp ar_search           ; (a routine cut in two finds room more easily)
+ar_search:
     lda ARYTAB
     ldx ARYTAB+1
 ar_find:
@@ -163,18 +165,14 @@ ae_loop:
     bne ae_loop
     jsr ar_mulsz
     tya                     ; VARPNT = PTRB + 2n + offset
+    ldx #PTRB
+    jsr add16
+    lda ARES
     clc
     adc PTRB
     sta VARPNT
-    lda PTRB+1
-    adc #0
-    sta VARPNT+1
-    lda ARES
-    clc
-    adc VARPNT
-    sta VARPNT
     lda ARES+1
-    adc VARPNT+1
+    adc PTRB+1
     sta VARPNT+1
 ar_drop:                    ; drop the subscripts and the five saved bytes
     tsx
