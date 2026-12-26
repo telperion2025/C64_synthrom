@@ -1465,6 +1465,8 @@ chrget_rom:
 .org $E388
 cold_ready:
     jmp B_ready
+.pin $E302, tbt_ret        ; loaders point $0300 here (or at $E300) to come
+                            ; back quietly from a LOAD ERROR of their own making
 .pin $E37B, B_warm
 .org $E37E                  ; (tape loaders come in here)
     jmp B_warm
