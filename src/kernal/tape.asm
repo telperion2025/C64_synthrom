@@ -619,9 +619,11 @@ t_srch:                     ; (t_msg and t_name test MSGFLG)
     lda FNLEN
     beq tname_done
     ldy #m_for
+    bne t_label             ; (always)
+t_saving:                   ; SAVING name
+    ldy #m_save
+t_label:
     jsr t_msg
-    jmp t_name
-
 t_name:                     ; the file name from SETNAM
     bit MSGFLG
     bpl tname_done
@@ -651,8 +653,7 @@ thn_done:
 
 ; wait for a datasette button; X = prompt. C set if STOP was pressed.
 t_button:
-    lda $01
-    and #$10
+    jsr t_down
     beq tbt_ok
     txa
     pha
@@ -664,8 +665,7 @@ t_button:
 tbt_wait:
     jsr t_stopkey
     bcs tbt_ret
-    lda $01
-    and #$10
+    jsr t_down
     bne tbt_wait
     ldy #m_ok
     jsr t_msg
@@ -806,7 +806,8 @@ t_play:
     jsr t_begin
     jsr t_range
     jmp tl_read
-.org $F82E                  ; Z set: a datasette button is down
+.org $F82E
+t_down:                     ; Z set: a datasette button is down
     lda #$10
     bit $01
     rts
@@ -838,11 +839,6 @@ ts_addr:
     dex
     bpl ts_addr
     rts
-
-t_saving:                   ; SAVING name
-    ldy #m_save
-    jsr t_msg
-    jmp t_name
 
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
 ; header type 1 (relocatable) or 3 when SA bit 0 is set; an end-of-tape

@@ -22,6 +22,7 @@ INDX   = $C8        ; end (exclusive) of that line
 LXSP   = $C9        ; $C9 row / $CA column where keyboard input began
 BLNSW  = $CC        ; 0: the cursor flashes
 BLNCT  = $CD        ; jiffies to the next flash
+GDBLN  = $CE         ; the cell under the cursor, as last seen
 BLNON  = $CF        ; nonzero: the cursor cell is shown reversed now
 LDTB1  = $D9        ; $D9-$F2: per row, bit 7 set when it starts a logical line
 COLOR  = $0286      ; current text colour
@@ -314,6 +315,7 @@ cur_flash:
 cf_flip:
     ldy PNTR
     lda (PNT),y
+    sta GDBLN               ; (programs find the character under it here)
     eor #$80
     sta (PNT),y
 cf_done:
@@ -477,13 +479,17 @@ scn_ctl_key:
     cmp #$3E
     bcc scn_cdig
     cmp #$5F
-    bcs scn_cno
+    bcs scn_chigh
     and #$1F
     bpl scn_have            ; (always)
 scn_cdig:
     tax
     lda ctrl_30+$FFD0,x     ; (ctrl_30 - $30)
     bne scn_have
+scn_chigh:
+    bne scn_cno
+    lda #6                  ; CTRL and the left arrow, as stock
+    bne scn_have            ; (always)
 scn_cno:
     lda #0
     beq scn_have            ; (always)
@@ -1320,6 +1326,9 @@ nmi_source:                 ; ($FE51, for handlers that saved A/X/Y already)
     lda $DD0D               ; reading acknowledges CIA 2
     and ENABL
     bne nmi_rs
+    lda ENABL               ; a source that RS-232 has not turned on comes once
+    eor #$7F                ; and is then masked: Zulu looks at its timer's flag
+    sta $DD0D               ; from the IRQ instead
 ; RESTORE: an autostart cartridge gets it through
 ; ($8002); otherwise, with RUN/STOP held, the machine warm starts: vectors,
 ; I/O and screen set up again, then BASIC's warm start ($A002), which keeps

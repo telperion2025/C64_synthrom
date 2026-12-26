@@ -64,7 +64,8 @@ rs_rate_lo:
 rs_rate_hi:
     .byte $27,$1A,$11,$0E,$0C,$06,$02,$01,$00,$00
     .byte $26,$19,$11,$0D,$0C,$06,$02,$01,$00,$00
-.table
+.org $FF43                  ; (Rollin tests the joystick with single bytes of
+    .byte $08               ; the ROM: 8 here, 2 at $FF09, 4 at $FF4F, 1 at $FF50)
 rs_wl_mask:                 ; data bits above the word length read as 1s
     .byte $00,$80,$C0,$E0
 .table

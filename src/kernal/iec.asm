@@ -282,8 +282,7 @@ ciout_store:
 
 iec_unlsn:
     lda #$3F
-    jsr iec_atn_cmd
-    jmp iec_release
+    bne iec_letgo           ; (always)
 
 iec_untlk:
     php
@@ -292,6 +291,7 @@ iec_untlk:
     jsr atn_lo
     plp
     lda #$5F
+iec_letgo:
     jsr iec_atn_cmd
 iec_release:
     jsr atn_hi
@@ -301,19 +301,6 @@ iec_release:
     jmp data_hi
 
 ; --- small setters -------------------------------------------------------
-do_readst:                  ; RS-232: its own status, cleared by reading
-    lda FA
-    cmp #2
-    bne readst_st
-    lda RSSTAT
-    pha
-    lda #0
-    sta RSSTAT
-    pla
-    rts
-readst_st:
-    lda STATUS
-    rts
 st_or:                      ; add the bits in A to ST
     ora STATUS
     sta STATUS
@@ -531,8 +518,9 @@ do_chkout:
     bne chkout_set
     lda T_FILE              ; tape: a file open for writing
     beq chkout_bad
-    bmi chkout_bad
-    bne chkout_set          ; (always)
+    bpl chkout_set
+chkout_bad:
+    jmp err_not_output
 chkout_iec:
     jsr iec_listen
     lda SA
@@ -543,15 +531,12 @@ chkout_nosa:
     jsr atn_hi
 chkout_check:
     lda STATUS
-    bpl chkout_set
-    bmi chkin_absent        ; (always)
+    bmi chkin_absent
 chkout_set:
     lda FA
     sta DFLTO
     clc
     rts
-chkout_bad:
-    jmp err_not_output
 
 ; LOAD and SAVE: STATUS cleared; Z set for the tape; a serial device with a
 ; name returns Z clear; anything else leaves with the error
@@ -848,4 +833,20 @@ save_end:
     jsr iec_unlsn
     jmp ser_close           ; channel 1 (SA is $61); C clear
 save_ret:
+    rts
+
+; (its CMP #2 is the 2 at $FF09 that a game reads; see rs_wl_mask)
+.org $FF06
+do_readst:                  ; RS-232: its own status, cleared by reading
+    lda FA
+    cmp #2
+    bne readst_st
+    lda RSSTAT
+    pha
+    lda #0
+    sta RSSTAT
+    pla
+    rts
+readst_st:
+    lda STATUS
     rts

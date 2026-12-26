@@ -508,6 +508,28 @@ def test_serial_lines_let_go_one_by_one():
         assert mem[0xDD00] & 0x38 == 0x38 & ~bit, name
 
 
+def test_nmi_masks_what_rs232_has_not_enabled():
+    # a program's CIA 2 timer interrupt comes once and is then masked (Zulu)
+    for enabl in (0x00, 0x12):
+        cpu, mem = sim6502.boot(KERNAL, BASIC)
+        mem[0x02A1], mem[0xDD0D] = enabl, 0
+        cpu.pc, cpu.sp = label("nmi_source"), 0xF0
+        cpu.run(7)
+        assert mem[0xDD0D] == 0x7F ^ enabl
+
+
+def test_single_bytes_used_as_joystick_masks():
+    rom = open(KERNAL, "rb").read()                 # (Rollin)
+    assert [rom[a - 0xE000] for a in (0xFF09, 0xFF43, 0xFF4F, 0xFF50)] == [2, 8, 4, 1]
+
+
+def test_what_ready_leaves_in_the_zero_page():
+    _, mem = call(label("ready_msg", "basic"))
+    assert (mem[0x17], mem[0x16]) == (0x16, 0x19)
+    text = mem[0x1A] | mem[0x1B] << 8
+    assert bytes(mem[text:text + 7]) == b"\rREADY."
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

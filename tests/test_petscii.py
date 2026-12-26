@@ -87,7 +87,7 @@ def test_shifted_and_graphics_codes():
 
 # Keyboard matrix positions (column = $DC00 bit, row = $DC01 bit), PRG.
 KEY = {"A": (1, 2), "K": (4, 5), "Q": (7, 6), "1": (7, 0), "9": (4, 0),
-       "+": (5, 0), "SPACE": (7, 4), "LSHIFT": (1, 7), "CBM": (7, 5), "CTRL": (7, 2),
+       "+": (5, 0), "SPACE": (7, 4), "LSHIFT": (1, 7), "CBM": (7, 5), "CTRL": (7, 2), "LARROW": (7, 1),
        "STOP": (7, 7), "RSHIFT": (6, 4)}
 
 
@@ -160,6 +160,7 @@ def test_ctrl_key_colours_rvs_and_letters():
     assert scan("CTRL", "9")[0] == [0x12]          # RVS ON
     assert scan("CTRL", "A")[0] == [0x01]
     assert scan("CTRL", "Q")[0] == [0x11]          # cursor down
+    assert scan("CTRL", "LARROW")[0] == [0x06]     # (Grandmaster Chess)
 
 
 def test_shift_cbm_switches_character_set():

@@ -289,6 +289,10 @@ warm:
 ready_msg:
     lda #<ready_txt
     ldy #>ready_txt
+    sta TEMPST+1            ; as if it were a temporary string: two games take
+    sty TEMPST+2            ; what that leaves as their first values
+    ldx #TEMPPT
+    stx INSTMT
     jmp strout
 ; LOAD in direct mode ends here: READY. comes before the program is changed,
 ; because files loaded over CHROUT's vector start themselves through it
