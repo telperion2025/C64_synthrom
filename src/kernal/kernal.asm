@@ -154,11 +154,15 @@ do_iobase:
     ldx #$00
     ldy #$DC
     rts
+.org $E55E                  ; CLR after the line links: Questprobe replaces this
+clr_rows:                   ; too, in its copy of the KERNAL, for text windows
+    ldx #24
+    jmp clr_row
 .org $E566
 scr_home:                   ; cursor to row 0, column 0
-    ldx #0
-    stx PNTR
-    stx ROW
+    ldy #0                  ; (Questprobe has its own code at $E568: Y = 0)
+    sty ROW
+    sty PNTR
 .org $E56C
     jmp home_row            ; PNT and USER from the cursor row
 .include "../basic/fileio.asm"
@@ -931,8 +935,8 @@ clr_link:
 clr_same:
     dex
     bpl clr_link
-    ldx #24
-clr_row:
+    jmp clr_rows
+clr_row:                    ; rows X to 0, then HOME
     jsr blank_row
     dex
     bpl clr_row

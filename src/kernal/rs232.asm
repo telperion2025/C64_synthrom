@@ -57,16 +57,17 @@ RS_PORT_B = $DD01
 rs_rate_lo:
     .byte $8F,$3E,$C5,$76,$ED,$45,$F0,$46,$B8,$71
     .byte $18,$44,$1A,$EB,$70,$06,$D1,$37,$AE,$69
-; Questprobe patches its RAM copy of the KERNAL at $E55E-$E563, $E568-$E56B,
-; $E701-$E706 and $E836-$E838, for text windows of its own. Only RS-232 parts
-; that it does not use are there
+; Questprobe patches its RAM copy of the KERNAL at $E701-$E706 and
+; $E836-$E838 too (see clr_rows), for the cursor in its text windows. Only
+; RS-232 parts, which it does not use, are there
 .org $E701
 rs_rate_hi:
     .byte $27,$1A,$11,$0E,$0C,$06,$02,$01,$00,$00
     .byte $26,$19,$11,$0D,$0C,$06,$02,$01,$00,$00
-.org $E55E
+.table
 rs_wl_mask:                 ; data bits above the word length read as 1s
     .byte $00,$80,$C0,$E0
+.table
 rs_par_bit:                 ; the parity bit's place for word length 7, 6, 5
     .byte $00,$80,$40,$20
 
