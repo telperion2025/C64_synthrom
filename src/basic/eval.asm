@@ -486,8 +486,8 @@ facint16:
     cmp $63
     bne fi_illq
     clc                     ; (C clear, as stock)
-    ldy $65
-    lda $64                 ; (Z from the high byte)
+    lda $64
+    ldy $65                 ; (N and Z from the low byte, as stock)
     rts
 fi_illq:
     jmp illq_err
@@ -499,6 +499,7 @@ getbyt:
     jsr frmnum
 conint:
     jsr facint16
+    tax
     bne fi_illq
     tya
     tax
