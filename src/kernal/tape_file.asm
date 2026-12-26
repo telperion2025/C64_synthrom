@@ -191,7 +191,8 @@ tpz_loop:
     lda $DC01
     and #$20
     beq tpz_go
-    jsr t_icr
+    lda $DC0D
+    jsr t_flags
     lda T_TICK
     cmp #<600
     lda T_TICKH

@@ -65,7 +65,7 @@ fd_zero:
 .pin $B86A, fp_add          ; FAC = ARG + FAC
 .pin $BA28, fp_mulmem       ; FAC = (A/Y) * FAC
 .pin $BC0C, fp_movaf        ; ARG = FAC, rounded
-.pin $BC39, K_fn_sgn        ; FAC = SGN(FAC)
+.pin $BC39, fn_sgn        ; FAC = SGN(FAC)
 .pin $B9EA, K_fn_log        ; FAC = LOG(FAC)
 .pin $BF71, K_fn_sqr        ; FAC = SQR(FAC)
 .pin $BF7B, K_m_pow         ; FAC = ARG ^ FAC

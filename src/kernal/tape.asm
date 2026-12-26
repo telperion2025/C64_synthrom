@@ -118,7 +118,9 @@ t_stopkey:
 
 ; --- one pulse in: A = 0 short, 1 medium, 2 long, 3 no edge for 65 ms -----
 tape_read_pulse:
-    jsr t_icr
+    lda $DC0D               ; (a tight loop: its length is the error of the
+    beq tape_read_pulse     ; measurement)
+    jsr t_flags
     bcs trp_gap             ; timer B ran out: a gap
     and #$04                ; FLAG: an edge from the read line
     beq tape_read_pulse
@@ -156,9 +158,9 @@ trp_gap:
     lda #3
     rts
 
-; the CIA 1 flags >> 2 (so C = timer B ran out); a jiffy (timer A) is counted
-t_icr:
-    lda $DC0D
+; A = CIA 1's flags: back with them >> 2 (so C = timer B ran out); a jiffy
+; (timer A) is counted
+t_flags:
     lsr a
     bcc ti_nt
     inc T_TICK
@@ -183,7 +185,9 @@ t_put:
     sta $DC07
     jsr t_half
 t_half:
-    jsr t_icr
+    lda $DC0D
+    beq t_half
+    jsr t_flags
     bcc t_half
     lda $01
     eor #$08
@@ -365,11 +369,6 @@ trk_rd:
     jsr tape_read_pulse
     cmp #3
     beq trk_sync
-    lda T_CNT
-    bne trk_lead
-    lda T_EL                ; the first pulse: the average starts here
-    bcc trk_avg             ; (always: C from cmp #3)
-trk_lead:
     lda T_AVG               ; a leader pulse is within 1/4 of the average
     lsr a
     lsr a
@@ -385,15 +384,21 @@ trk_long:                   ; pulse - 1/4 >= average: too long (C is set)
     bcc trk_near
     cmp T_AVG
     bcs trk_jump
-trk_near:                   ; the average follows the pulses 1 at a time:
-    lda T_AVG               ; + 1 if it is below this one, else - 1
-    cmp T_EL
+trk_near:                   ; the average follows the pulses by 1/16 at a
+    lda T_AVG               ; time (whole steps would let jitter pull it off
+    cmp T_EL                ; too far): up if it is below this one, else down
+    lda T_AVG+1             ; its fraction
     bcc trk_up
-    sbc #3                  ; (C stays set: - 3 + 1 + C)
+    sbc #$10
+    bcs trk_avg
+    dec T_AVG
+    bcc trk_avg             ; (always)
 trk_up:
-    adc #1
+    adc #$10
+    bcc trk_avg
+    inc T_AVG
 trk_avg:
-    sta T_AVG
+    sta T_AVG+1
 trk_more:
     inc T_CNT               ; (stays at 255)
     bne trk_s
@@ -401,11 +406,19 @@ trk_more:
     bne trk_s               ; (always)
 trk_rs:
     jmp trk_sync
-trk_jump:                   ; the leader ends: a long pulse starts a byte
-    lda T_CNT
+trk_jump:
+    lda T_CNT               ; a first pulse unlike the last leader's starts a
+    bne trk_lend            ; new average; else that one goes on (the 79
+    lda T_EL                ; pulses before a repeat are too few to find it)
+    sta T_AVG
+    bne trk_more            ; (always)
+trk_lend:                   ; the leader ends: a long pulse starts a byte
     cmp #16
     bcc trk_rs
-    lda T_AVG               ; thresholds from the average
+    lda T_AVG               ; thresholds from the average. About 14 cycles of
+                            ; each pulse go uncounted while timer B is read
+                            ; and the divisions drop fractions: 2 and 5 units
+                            ; on top put them half-way again
     lsr a
     sta T_ML                ; 1/2
     lsr a
@@ -414,10 +427,12 @@ trk_jump:                   ; the leader ends: a long pulse starts a byte
     lsr a
     clc
     adc T_AVG               ; 1 + 1/16
+    adc #2
     tax
     adc T_SM
     sta T_SM
     txa
+    adc #3
     adc T_ML
     sta T_ML
     jsr t_class

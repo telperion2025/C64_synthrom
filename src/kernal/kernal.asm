@@ -57,6 +57,8 @@ chknum = B_chknum
 illq_err = B_illq_err
 ev_loop = B_ev_loop
 fc_one = B_fc_one
+fp_from_ay_sx = B_fp_from_ay_sx
+chk_direct = B_chk_direct
 fc_half = B_fc_half
 basic_error = B_basic_error
 ERR_DIV0 = 20
@@ -116,14 +118,6 @@ jt_lo:
     .byte $95,$25
 jt_hi:
     .byte $42,$40
-
-; (BASIC routines kept here for room in BASIC's 8K)
-.zp on
-do_restore:
-    jsr tt_m1
-    stx DATPTR
-    sta DATPTR+1
-    rts
 
 ; Internal entry points that programs call directly. The addresses are a
 ; published interface (memory maps list them); the routines are ours.
@@ -219,20 +213,6 @@ mb_set:
     sty $0282
     rts
 
-; (BASIC routines kept here for room in BASIC's 8K)
-.zp on
-fn_sgn:
-    jsr fp_sign
-    tay
-; Y = 0 / 1 / $FF -> FAC
-fp_from_ay_sx:
-    tya
-    bpl fy_pos
-    lda #$FF
-    .byte $2C
-fy_pos:
-    lda #0
-    jmp fp_from_ay
 
 .org $E716
 scr_out:                    ; screen editor: output the character in A
@@ -1248,16 +1228,6 @@ kc_done:
 .zp on
 .include "../basic/entries_k.asm"
 .zp on
-; (BASIC routines kept here for room in BASIC's 8K)
-.zp on
-chk_direct:
-    ldx CURLIN+1
-    inx
-    bne cd_ok
-    ldx #ERR_DIRECT
-    jmp basic_error
-cd_ok:
-    rts
 
 .org $FE43
 nmi_entry:
@@ -1303,21 +1273,6 @@ warm_start:                 ; ($032E) the same warm start
 .zp on
 .include "../basic/deffn.asm"
 .zp on
-; (BASIC routines kept here for room in BASIC's 8K)
-.zp on
-fn_peek:
-    jsr facadr
-    ldy #0
-    lda (LINNUM),y
-    jmp fac_byte
-fn_abs:
-    lda #0
-    sta FACSGN
-    rts
-fn_pos:
-    lda $D3
-    jmp fac_byte
-
 ; STOP ($F6ED) and what programs reach by changing only the low byte of its
 ; vector to switch the RUN/STOP key off (POKE 808,225 / 234 / 251 / 252 /
 ; 254): each of those must return "not pressed" (Z clear)
@@ -1328,12 +1283,13 @@ fn_pos:
     lda #1
     rts
 .org $F6ED
-do_stop:                    ; Z set (and A = $7F) when RUN/STOP is down
+do_stop:                    ; Z set when RUN/STOP is down
     lda $91
     cmp #$7F
     bne stop_ret
     jsr do_clrchn
-    sta NDX                 ; (CLRCHN ends with A = 0: Z set)
+    sta NDX                 ; (CLRCHN ends with A = 0)
+    cmp NDX                 ; Z set, and C as the test above leaves it
 stop_ret:
     rts
 .org $F6FB

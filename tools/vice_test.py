@@ -1348,6 +1348,7 @@ def case_keyboard_matrix(v):
     exercises CIA 1 setup, SCNKEY, debounce, SHIFT (the quote) and the IRQ."""
     # minus: unshifted on the host and on the C64. (Host-shifted keys such
     # as * race VICE's SHIFT mapping and sometimes arrive shifted.)
+    v.poke(0x028A, [0x40])      # no key repeats: in warp a tap lasts seconds
     v.press_keys(["p", "r", "i", "n", "t", "space", "5", "0", "minus", "8", "Return"])
     s = v.screen()
     i = _find(s, "PRINT 50-8")
@@ -1361,6 +1362,15 @@ def case_keyboard_matrix(v):
     assert i >= 0, "shifted quote not typed:\n" + "\n".join(s)
     j = _find(s, "RUN")
     assert j > i and s[j + 1].strip() == "OK", "\n".join(s)
+
+
+def case_key_repeat(v):
+    """A held SPACE repeats; a held letter does not (RPTFLG 0, the start-up
+    value). In warp a tap here lasts seconds of the C64's time."""
+    v.press_keys(["a", "space", "b"])
+    text = " ".join(v.screen()).rsplit("READY.", 1)[1].strip()
+    assert text.count("A") == text.count("B") == 1, text
+    assert text.index("B") - text.index("A") > 2, text
 
 
 def _rows(v):
@@ -1893,7 +1903,7 @@ CASES = [
     case_insert_line_between,
     case_screen_scrolls,
     case_screen_is_40_columns,
-    case_keyboard_matrix,
+    case_keyboard_matrix, case_key_repeat,
     case_keyboard_cbm_ctrl_keys,
     case_stop_restore_warm_start,
     case_brk_warm_start,

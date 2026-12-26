@@ -22,6 +22,25 @@ def test_boot_shows_banner_and_ready():
     assert "READY." in text, text[:200]
 
 
+def test_stop_key():
+    """STOP ($FFE1): Z set and the keyboard queue emptied with RUN/STOP down,
+    Z clear and nothing changed without it."""
+    test_boot_shows_banner_and_ready()
+    from sim6502 import boot
+    cpu, mem = boot("/tmp/boot-kernal.bin", "/tmp/boot-basic.bin", max_steps=100000)
+    for row, queue in ((0x7F, 0), (0xFF, 2)):
+        mem[0xC000:0xC008] = bytes([0x20, 0xE1, 0xFF, 0x08, 0x4C, 0x04, 0xC0, 0])
+        mem[0x91], mem[0xC6] = row, 2
+        cpu.pc, cpu.sp = 0xC000, 0xF0
+        for _ in range(2000):
+            if cpu.pc == 0xC004:
+                break
+            cpu.step()
+        assert cpu.pc == 0xC004, "STOP did not return"
+        assert bool(mem[0x1F0] & 2) == (row == 0x7F), "Z flag, $91 = $%02X" % row
+        assert mem[0xC6] == queue
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

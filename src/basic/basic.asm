@@ -1060,3 +1060,43 @@ os_right:
     lda #$1D
     jmp CHROUT
 
+fn_sgn:
+    jsr fp_sign
+    tay
+; Y = 0 / 1 / $FF -> FAC
+fp_from_ay_sx:
+    tya
+    bpl fy_pos
+    lda #$FF
+    .byte $2C
+fy_pos:
+    lda #0
+    jmp fp_from_ay
+
+chk_direct:
+    ldx CURLIN+1
+    inx
+    bne cd_ok
+    ldx #ERR_DIRECT
+    jmp basic_error
+cd_ok:
+    rts
+
+fn_peek:
+    jsr facadr
+    ldy #0
+    lda (LINNUM),y
+    jmp fac_byte
+fn_abs:
+    lda #0
+    sta FACSGN
+    rts
+fn_pos:
+    lda $D3
+    jmp fac_byte
+
+do_restore:
+    jsr tt_m1
+    stx DATPTR
+    sta DATPTR+1
+    rts
