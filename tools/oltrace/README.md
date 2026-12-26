@@ -58,5 +58,5 @@ The `.log` of a run (zlib-packed) has a line for each ROM address the program ju
 (`C <address> <times> <opcode it came by> <from> <first frame> <last frame> <A> <X> <Y>`) and for
 each ROM byte it read as data (`D <address> <times> <from> <first frame>`). An address that only one
 run has is the usual lead. `OL_TRACE` then records every instruction outside ROM, `OL_TRACEROM` those
-inside it from a given frame on; the first record that differs between the two runs is the cause or
+inside it from a given frame on and `OL_TRACEFROM` starts at a frame; the first record that differs between the two runs is the cause or
 just after it.

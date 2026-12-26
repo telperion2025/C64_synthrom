@@ -696,6 +696,7 @@ load_byte:
     lda EAL                 ; STOP, through its vector: files that load over
     cmp #$29                ; $0328 start themselves here (but not with only
     beq load_rx             ; one half of it in)
+    lda #0                  ; (Z set, as stock: one loader branches on it)
     jsr $FFE1
     beq load_stop
 load_rx:
@@ -718,9 +719,8 @@ load_next:
     bne load_eoi_chk
     inc EAL+1
 load_eoi_chk:
-    lda STATUS
-    and #$40
-    beq load_byte
+    bit STATUS
+    bvc load_byte
 load_end:                   ; no interrupt from here to the return, and
     sei                     ; the stack no deeper than stock's ($01ED): a
     jsr iec_untlk           ; program loaded over page 1 relies on it
