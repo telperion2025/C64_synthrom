@@ -382,11 +382,9 @@ cl_rts:
 
 do_new:
     bne cl_rts
+new_go:                     ; ($A644)
     jsr scrub
-    ldx #STKTOP
-    txs
-    jsr txt_top
-    jmp newstt
+    jmp run_clr             ; (back to a caller as well: programs call $A644)
 
 ; --- FOR / NEXT ------------------------------------------------------------------
 ; FOR frame on the stack, 18 bytes, token on top:

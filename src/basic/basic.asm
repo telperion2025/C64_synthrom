@@ -186,6 +186,7 @@ scr_zero:
 ; CLR: forget variables, arrays and strings
 clr_vars:
     jsr CLALL               ; open files are forgotten (through $032C)
+clr_ptrs:
     lda VARTAB
     ldx VARTAB+1
     sta ARYTAB
@@ -208,7 +209,6 @@ clr_vars:
 .pin $A533, relink          ; rebuild the line links
 .pin $A659, run_clr         ; TXTPTR to the start, CLR, empty BASIC stack
 .pin $A660, clr_stack       ; CLR, empty BASIC stack
-.pin $A67A, stk_init
 .pin $A3BF, blk_up          ; move a block up in memory
 .pin $A474, ready
 .pin $A81D, do_restore      ; RESTORE
@@ -227,9 +227,15 @@ clr_vars:
 run_clr:                    ; (the caller's return address is kept)
     jsr txt_top
     lda #0
-    bne stk_ret             ; ($A65E: programs come in with Z clear to do nothing)
+    bne clr_none            ; ($A65E: programs come in with Z clear to do nothing)
 clr_stack:                  ; $A660
-    jsr clr_vars
+    jsr CLALL
+    jsr clr_ptrs            ; $A663
+    jmp stk_init
+clr_none:
+    rts
+.org $A677                  ; RESTORE, then an empty stack
+    jsr do_restore
 stk_init:                   ; ($A67A) empty BASIC stack
     tsx
     ldy $0101,x             ; the return address moves to the top of the stack

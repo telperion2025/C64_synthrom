@@ -39,6 +39,18 @@ def test_stop_key():
         assert cpu.pc == 0xC004, "STOP did not return"
         assert bool(mem[0x1F0] & 2) == (row == 0x7F), "Z flag, $91 = $%02X" % row
         assert mem[0xC6] == queue
+    # programs switch the key off by pointing the vector at other code that
+    # comes back with Z clear, whatever is in memory
+    for at in (0xF6E1, 0xF6EA, 0xF6EF, 0xF6FB, 0xF6FC, 0xF6FE, 0xF602, 0xFE27, 0xFFED):
+        for fill in (0x00, 0x01, 0x02):
+            mem[0x02A7:0x0300] = bytes([fill]) * 0x59
+            mem[0x91], mem[0x0328], mem[0x0329] = 0xFF, at & 0xFF, at >> 8
+            cpu.pc, cpu.sp, cpu.a = 0xC000, 0xF0, 0xFF
+            for _ in range(200):
+                if cpu.pc == 0xC004:
+                    break
+                cpu.step()
+            assert cpu.pc == 0xC004 and not mem[0x1F0] & 2, "STOP vector $%04X" % at
 
 
 def main():

@@ -94,6 +94,8 @@ cart_sig:                   ; "CBM80" as cartridges carry it: the letters
 ; NTSC ($02A6)
 jiffy_timer:
     ldx $02A6
+    beq jt_set              ; (any value but 0 is PAL: cartridges call IOINIT
+    ldx #1                  ; before anything has set it)
 jt_set:
     lda jt_lo,x
     sta $DC04
@@ -193,14 +195,14 @@ vec_put:
     rts
 
 ; MEMTOP / MEMBOT: C set reads the pointer into X/Y, C clear sets it
+.org $FE25
 do_memtop:
     bcc mt_set
-    ldx $0283
-    ldy $0284
-    rts
-mt_set:
-    stx $0283
+    ldx $0283               ; (a program may point the STOP vector here, at
+    ldy $0284               ; $FE27: Y last, so Z is clear)
+mt_set:                     ; ($FE2D)
     sty $0284
+    stx $0283
     rts
 
 do_membot:
@@ -863,9 +865,15 @@ su_link:
     ora #$80
     sta LDTB1+24
 ; blank row X in the current colour (X kept)
-blank_row:
-    jsr slp_x
+    jmp blank_row
+.org $E9F4                  ; (part of finding a row's address: a program
+    ora HIBASE              ; comes in here with the page in A)
+    sta PNT+1
+    rts
+.org $E9FF
+blank_row:                  ; clear screen row X
     ldy #39
+    jsr slp_x               ; ($EA01: the first Y + 1 columns)
 br_loop:
     lda COLOR
     sta (USER),y
@@ -1098,14 +1106,19 @@ mem_bounds:
 .pin $E51B, scr_init        ; the same without the VIC-II registers
 .pin $E536, scr_colour      ; the same with the text colour in A
 .pin $E5A0, vic_regs
-; the tape and disk messages, as programs' own loaders print them, and the
-; setting half of MEMTOP
+; the tape and disk messages, as programs' own loaders print them
 .pin $F5AF, t_srch
 .pin $F5D2, t_lmsg
-.pin $FE2D, mt_set
 .pin $E453, init_vec      ; BASIC vectors $0300-$030B
 .pin $E3BF, init_ram      ; BASIC's zero page and memory bounds
-.pin $E422, B_init_msg      ; the banner and an empty program
+; the banner and an empty program, once there is room for one. (Cartridges
+; over $A000-$BFFF call this too and wait at $A408 to take over.)
+cold_msg:
+    lda TXTTAB
+    ldy TXTTAB+1
+    jsr $A408
+    jmp B_init_msg
+.pin $E422, cold_msg
 
 ; --- jump table: address-for-address identical to the documented KERNAL table ---
 .include "rs232.asm"
@@ -1299,9 +1312,14 @@ stop_ret:
     rts
 .org $F6FB
     lda #1
-    .byte $2C               ; (BIT abs: skips the LDA)
+    .byte $D0, $05          ; bne $F704 (from $F6FE on: ORA 0, then the LDA)
+    .byte 0
     lda #2
     sec
+    nop
+    rts
+.org $F602
+    lda #1
     rts
 
 ; the standard interrupt exit again, at the address programs end their own
@@ -1351,7 +1369,6 @@ no_cart:
 .pin $FD02, cart_check
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
-.pin $E9FF, blank_row       ; clear screen row X
 .pin $F6BC, udt_stop
 .pin $E130, B_sys_go        ; SYS with the address in LINNUM
 .org $E59A                  ; the screen registers, then the cursor home

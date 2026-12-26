@@ -75,3 +75,5 @@ fd_zero:
 .pin $ACF4, e_extra         ; print ?EXTRA IGNORED
 .pin $AF84, e_ti2fac        ; the jiffy clock into FAC's mantissa
 .pin $BE68, e_getti         ; GETTI: TI$ digits of the clock in FAC at $00FF
+.pin $A644, new_go          ; NEW, past the test for more text
+.pin $A408, room_ay      ; is there room up to A (low) / Y (high)?

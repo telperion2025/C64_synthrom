@@ -722,6 +722,9 @@ put_name:
 
 ; INDEX2 (a new end of variables) must stay at or below FRETOP; collect
 ; the strings once if it does not
+room_ay:                    ; ($A408) the same for A (low) / Y (high)
+    sta INDEX2
+    sty INDEX2+1
 room_check:
     jsr rc_test
     bcs rc_ok
