@@ -1389,6 +1389,7 @@ no_cart:
     cli                     ; I/O, RAM and vectors are set up: let the jiffy IRQ run
     jmp ($A000)
 .pin $FD02, cart_check
+.pin $FD10, cart_sig        ; (a game copies it into a cartridge header of its own)
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
 .pin $F6BC, udt_stop

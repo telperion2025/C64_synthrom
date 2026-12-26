@@ -4,6 +4,7 @@
 
 ; next statement: TXTPTR on the colon or the 0 that ended the last one
 newstt:
+    jsr save_cont           ; (programs find the statement they are in by it)
     jsr STOP
     bne ns_go
     jmp do_break
@@ -33,7 +34,6 @@ ns_eol:
 ns_gone:
     jmp (IGONE)
 ns_end:                     ; the program ran out: as END
-    jsr save_cont
 ns_ready:
     jmp ready
 
@@ -96,7 +96,6 @@ end_go:
 
 ; RUN/STOP between statements: BREAK [IN <line>]
 do_break:
-    jsr save_cont
 brk_ready:
     jsr brk_msg
     jmp ready
