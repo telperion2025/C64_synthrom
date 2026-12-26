@@ -68,22 +68,17 @@ rs_par_bit:                 ; the parity bit's place for word length 7, 6, 5
 
 ; --- OPEN (do_open, FA = 2) -------------------------------------------------
 rs232_open:
-    ldy #3
+    ldy #0                  ; the name's first 4 bytes are the control and
+rso_name:                   ; command registers and the user rate, else 0
     lda #0
-rso_clr:
-    sta M51CTR,y
-    dey
-    bpl rso_clr
-    iny
-rso_name:                   ; up to 4 parameter bytes from the name
     cpy RS_FNLEN
-    bcs rso_named
+    bcs rso_put
     lda (RS_FNADR),y
+rso_put:
     sta M51CTR,y
     iny
     cpy #4
-    bcc rso_name
-rso_named:
+    bne rso_name
     lda M51CTR              ; control bits 6-5 = 8 - word length
     asl a
     rol a
@@ -298,7 +293,7 @@ rsi_ret:
 ; --- the NMI side -----------------------------------------------------------
 ; timer A: one bit out
 rs_tx_bit:
-    lda RS_TXN
+    ldy RS_TXN
     beq rtx_next
     lsr RS_TXH
     ror RS_TXL

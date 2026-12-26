@@ -13,20 +13,7 @@ do_verify:
 do_save:
     lda #2
     sta LSVTOK
-    ldx #1
-    stx LSVDEV
-    dex
-    stx LSVSA
-    jsr $FFBD               ; SETNAM: no name yet (A = 0)
-    jsr CHRGOT
-    beq lsv_go
-    jsr frm_nam
-    jsr lsv_devsa
-lsv_go:
-    lda #0
-    ldx LSVDEV
-    ldy LSVSA
-    jsr $FFBA               ; SETLFS
+    jsr lsv_params
     lda CURLIN+1            ; messages in direct mode only ($80)
     cmp #$FF
     lda #0
@@ -38,6 +25,7 @@ lsv_go:
     ldx TXTTAB
     ldy TXTTAB+1
     jsr $FFD5
+lsv_loaded:                 ; ($E17A)
     bcs lsv_ioe
     stx PTRA                ; the end of what came in
     sty PTRA+1
@@ -82,6 +70,25 @@ lsv_ioe:                    ; A = KERNAL error number
     jmp io_err
 lsv_e:
     jmp basic_error
+
+; the statement's name, device and secondary address to SETNAM and SETLFS
+; ($E1D4: tape loaders that replace LOAD call this and lsv_loaded)
+lsv_params:
+    ldx #1
+    stx LSVDEV
+    dex
+    stx LSVSA
+    jsr $FFBD               ; SETNAM: no name yet (A = 0)
+    jsr CHRGOT
+    beq lsv_go
+    jsr frm_nam
+    jsr lsv_devsa
+lsv_go:
+    lda #0
+    ldx LSVDEV
+    ldy LSVSA
+    jsr $FFBA               ; SETLFS
+    rts
 
 ; [,device[,secondary]] -> LSVDEV, LSVSA; Z set when one more comma follows
 lsv_devsa:

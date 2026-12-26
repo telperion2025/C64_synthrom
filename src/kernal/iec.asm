@@ -46,13 +46,9 @@ port_clear:
     sta IEC_PORT
     rts
 ; read the inputs until two reads agree: C = DATA, N = CLK (1 = released)
-lines_in:
+lines_in:                   ; (no RAM used: a program may keep things in $9F)
     lda IEC_PORT
-    and #$C0
-    sta IECTMP
-    lda IEC_PORT
-    and #$C0
-    cmp IECTMP
+    cmp IEC_PORT
     bne lines_in            ; lines still settling
     asl a
     rts
@@ -95,11 +91,11 @@ tx_wait_ready:
     bit IECEOI
     bpl tx_noeoi
 tx_eoi_ack:                 ; hold off > 200 us: listener pulses DATA low
-    jsr lines_in
-    bcs tx_eoi_ack
+    bit IEC_PORT            ; (tight loops: the pulse is as short as 60 us,
+    bmi tx_eoi_ack          ; and the VIC takes 40 of them now and then)
 tx_eoi_end:
-    jsr lines_in
-    bcc tx_eoi_end
+    bit IEC_PORT
+    bpl tx_eoi_end
 tx_noeoi:
     jsr clk_lo
     lda #8
@@ -130,8 +126,7 @@ tx_ack:                     ; frame handshake: DATA low within 1 ms
     bne tx_ack
     lda #$03                ; write timeout
 tx_error:
-    ora STATUS
-    sta STATUS
+    jsr st_or
     jsr clk_hi
     jsr atn_hi
 tx_done:
@@ -191,8 +186,7 @@ rx_bit_end:
     bpl rx_done
     lda #$40                ; EOI
 rx_status:
-    ora STATUS
-    sta STATUS
+    jsr st_or
 rx_done:
     plp
     lda IECBYT
@@ -272,8 +266,8 @@ iec_ciout:
     pla
 ciout_store:
     sta BSOUR
-    lda #$80
-    sta C3PO
+    sec                     ; (A stays the byte: programs send it again)
+    ror C3PO
     clc
     rts
 
@@ -310,6 +304,10 @@ do_readst:                  ; RS-232: its own status, cleared by reading
     rts
 readst_st:
     lda STATUS
+    rts
+st_or:                      ; add the bits in A to ST
+    ora STATUS
+    sta STATUS
     rts
 
 ; --- error exits: carry set, A = KERNAL error number ----------------------
@@ -368,8 +366,7 @@ do_open:
     cpx #10
     bcs err_too_many
     inc LDTND
-    lda LFN
-    sta LAT,x
+    sta LAT,x               ; (A = LFN still)
     lda SA
     ora #$60
     sta SAT,x
@@ -379,8 +376,7 @@ do_open:
     cmp #1
     bne open_not_tape
     jsr tape_open
-    bcc open_ok
-    dec LDTND               ; no file: give the table entry back
+    bcs open_absent
     rts
 open_not_tape:
     cmp #2
@@ -389,20 +385,19 @@ open_not_tape:
 open_not_rs232:
     cmp #4
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
-    lda SA
-    bmi open_ok             ; SA $FF: no secondary address
     lda FNLEN
     beq open_ok
     lda SA
+    bmi open_ok             ; SA $FF: no secondary address
     ora #$F0                ; OPEN channel
     jsr fa_open
     bcs open_absent
 open_ok:
     clc
     rts
-open_absent:
+open_absent:                ; give the table entry back (A = the error, C set)
     dec LDTND
-    jmp err_not_present
+    rts
 
 ; LISTEN FA, then SECOND A
 fa_listen:
@@ -426,17 +421,15 @@ fa_open:
     ldy #0
 fo_name:
     lda (FNADR),y
-    jsr iec_ciout
     iny
+    jsr iec_ciout           ; (keeps X and Y)
     cpy FNLEN
     bne fo_name
     jsr iec_unlsn
     clc
     rts
-fo_absent:
-    jsr iec_release
-    sec
-    rts
+fo_absent:                  ; (A = the error, C set)
+    jmp chkin_absent
 
 ; CLOSE: A = logical file number
 do_close:
@@ -448,7 +441,7 @@ do_close:
     cmp #1
     bne close_not_tape
     jsr tape_close
-    jmp close_slot
+    bcc close_slot          ; (always)
 close_not_tape:
     cmp #2
     bne close_not_rs232
@@ -488,9 +481,6 @@ do_chkin:
     bmi chkin_set
     jmp err_not_input
 chkin_iec:
-    lda #0
-    sta STATUS
-    lda FA
     jsr iec_talk
     lda SA
     bmi chkin_nosa
@@ -521,12 +511,8 @@ do_chkout:
     lda T_FILE              ; tape: a file open for writing
     beq chkout_bad
     bmi chkout_bad
-    lda FA
-    bne chkout_set
+    bne chkout_set          ; (always)
 chkout_iec:
-    lda #0
-    sta STATUS
-    lda FA
     jsr iec_listen
     lda SA
     bmi chkout_nosa
@@ -553,6 +539,8 @@ chk_none:
     pla
     jmp err_not_open
 chk_lfn:
+    lda #0
+    sta STATUS
     txa
     jsr find_lfn
     bne chk_none
@@ -607,9 +595,7 @@ chrin_not_rs232:
     bcc chrin_none
     lda STATUS
     beq chrin_rx
-    lda #$0D                ; after EOI or an error: end of line
-    clc
-    rts
+    jmp chrin_cr
 chrin_rx:
     jmp iec_acptr
 chrin_none:
@@ -617,6 +603,11 @@ chrin_none:
     clc
     rts
 
+.org $F1B1                  ; (a loader's STOP vector: never pressed)
+chrin_cr:
+    lda #$0D                ; after EOI or an error: end of line
+    clc
+    rts
 .org $F13E
 do_getin:
     lda DFLTN
@@ -645,7 +636,7 @@ chrout_dev:
     cpx #1
     bne chrout_iec
     jsr tape_chrout
-    jmp chrout_done
+    bcc chrout_done         ; (always)
 chrout_iec:
     cpx #2
     bne chrout_serial
@@ -674,13 +665,13 @@ do_load:
     jsr ls_device
     bne load_serial
     jmp tape_load
+load_absent:
+    rts
 load_serial:
     jsr t_srch              ; (direct mode only, as on tape)
     lda #$F0                ; OPEN channel 0 (load)
     jsr fa_open
-    bcc load_present
-    jmp err_not_present
-load_present:
+    bcs load_absent
     lda FA
     jsr iec_talk
     lda #$60                ; data on channel 0
@@ -690,8 +681,7 @@ load_present:
     lda STATUS
     and #$02
     beq load_hdr_hi
-    jsr iec_untlk           ; nothing came: file not found
-    jsr load_close
+    jsr load_close          ; nothing came: file not found
     jmp err_not_found
 load_hdr_hi:
     jsr t_lmsg
@@ -708,6 +698,12 @@ load_data:
     and #$42
     bne load_end            ; file shorter than its header
 load_byte:
+    lda EAL                 ; STOP, through its vector: files that load over
+    cmp #$29                ; $0328 start themselves here (but not with only
+    beq load_rx             ; one half of it in)
+    jsr $FFE1
+    beq load_stop
+load_rx:
     jsr iec_acptr
     ldx STATUS
     cpx #$02
@@ -721,8 +717,7 @@ load_verify:
     cmp (EAL),y
     beq load_next
     lda #$10                ; verify error
-    ora STATUS
-    sta STATUS
+    jsr st_or
 load_next:
     inc EAL
     bne load_eoi_chk
@@ -738,11 +733,12 @@ load_end:                   ; no interrupt from here to the return, and
     jsr fa_listen           ; (not fa_close: the stack stays shallow)
     jsr iec_unlsn
     cli
-    ldx EAL
-    ldy EAL+1
-    clc
-    rts
+    jmp load_done
+load_stop:
+    jsr load_close
+    jmp t_break             ; A = 0, C set
 load_close:
+    jsr iec_untlk
     lda #$E0
     jmp fa_close
 
@@ -768,6 +764,13 @@ lsd_noname:
     pla
     pla
     jmp err_no_name
+
+.org $F5A9                  ; (programs end their own loaders here)
+load_done:
+    clc
+    ldx EAL
+    ldy EAL+1
+    rts
 
 ; What LOAD and SAVE do before they go through their vectors: programs that
 ; put their own routine there find the address in MEMUSS, or the range in
@@ -795,9 +798,7 @@ do_save:
 save_serial:
     lda #$F1                ; OPEN channel 1 (save)
     jsr fa_open
-    bcc save_present
-    jmp err_not_present
-save_present:
+    bcs save_ret            ; not present
     lda #$61                ; data on channel 1
     jsr fa_listen
     lda STAL
@@ -822,4 +823,5 @@ save_end:
     lda #$E1                ; CLOSE channel 1
     jsr fa_close
     clc
+save_ret:
     rts

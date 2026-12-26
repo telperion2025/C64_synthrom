@@ -24,7 +24,6 @@ DFLTO  = $9A        ; current output device (3 = screen)
 IECBYT = $A4        ; byte being shifted in or out
 IECCNT = $A5        ; bit counter
 IECEOI = $A3        ; bit 7: EOI seen in the current ACPTR
-IECTMP = $9F        ; line-settle scratch (shared with tape block scratch; never at the same time)
 EAL    = $AE        ; $AE/$AF load/save pointer
 STAL   = $C1        ; $C1/$C2 save start
 MEMUSS = $C3        ; $C3/$C4 LOAD address from X/Y
@@ -52,16 +51,17 @@ BUFPNT   = $A6          ; data file: index of the next byte in the tape buffer
 T_WANT   = $BD          ; header search: 0 a program (type 1/3), 4 a data file
 T_TICK   = $96          ; jiffy ticks seen while interrupts were off
 T_TICKH  = $BE
-T_MODE   = $92          ; 0 store, 1 compare (VERIFY)
-T_ERR    = $97          ; errors in the copy just read (ST bits; bit 0 = verify mismatch)
+T_MODE   = $A9          ; 0 store, 1 compare (VERIFY)
+T_ERR    = $A8          ; errors in the copy just read (ST bits; bit 0 = verify mismatch)
 T_XTRA   = $B5          ; bytes read beyond the block end
 T_LOCK   = $C0          ; motor interlock: set by a tape operation until the buttons are let go
 ; pulse timing, in units of 4 cycles. The thresholds are set from each
 ; block's leader (speed tracking). All in the zero page: tape
-; loaders load over $02A3-$0313 (LOAD must not keep anything there)
+; loaders load over $02A3-$0313 (LOAD must not keep anything there). A
+; program finds 0 in $A8 and $A9 and $80 in $AA after a good load
 T_EL     = $A7          ; length of the pulse just read
-T_SM     = $A8          ; shorter than this: short
-T_ML     = $A9          ; shorter than this: medium; else long
+T_SM     = $97          ; shorter than this: short
+T_ML     = $92          ; shorter than this: medium; else long
 T_AVG    = $AA          ; leader: running average of the pulse length
 T_TMP    = $B4          ; scratch
 

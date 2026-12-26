@@ -14,17 +14,8 @@ tape_open:
     lda #6
     sta T_WANT
     jsr t_search
-    bcs to_ret
-    pha
+    bcs to_ret              ; STOP, or the end of the tape: error 5
     jsr t_end
-    pla
-    cmp #5
-    bne to_found
-    lda #5                  ; end of tape: error 5, as for LOAD
-    sec
-to_ret:
-    rts
-to_found:
     lda #192                ; buffer used up: the first read fetches a block
     sta BUFPNT
     lda #$80
@@ -39,15 +30,14 @@ to_write:
     bcs to_stop
     lda #4
     jsr t_hdr_go
-    php
-    jsr t_empty
-    plp
-    bcs to_stop
-    rts
+    jsr t_emptyp
+    bcc to_ret
 to_stop:
     lda #0
     sta T_FILE
     jmp t_break
+to_ret:
+    rts
 
 ; the buffer as a type-2 block; then an empty buffer. C set: STOP
 t_wdata:
@@ -55,6 +45,7 @@ t_wdata:
     sta TAPE_BUF
     jsr t_begin
     jsr t_wbuf
+t_emptyp:                   ; t_empty with C kept
     php
     jsr t_empty
     plp
@@ -71,8 +62,7 @@ t_rd_again:
     and #$3C
     beq t_rd_ok
     ora #$10
-    ora STATUS
-    sta STATUS
+    jsr st_or
 t_rd_ok:
     lda TAPE_BUF
     cmp #2
@@ -125,9 +115,8 @@ tci_peek:
     lda T_FILE
     ora #$40
     sta T_FILE
-    lda STATUS
-    ora #$40
-    sta STATUS
+    lda #$40
+    jsr st_or
 tci_out:
     pla
 tci_ret:
@@ -138,9 +127,8 @@ tci_ret:
     clc
     rts
 tci_end:
-    lda STATUS
-    ora #$40
-    sta STATUS
+    lda #$40
+    jsr st_or
     lda #$0D
     bne tci_ret             ; (always)
 

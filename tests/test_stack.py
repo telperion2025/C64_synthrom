@@ -213,8 +213,10 @@ def test_serial_load_loop_stays_above_stock_depth():
     # serial bus commands never flush one (the PHA / JSR iec_flush in
     # iec_atn_cmd, 5 bytes before ac_go, is not reached)
     # (a BRK is not an interrupt that can happen here: it just returns)
-    dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48},
-                never={k["ac_go"] - 5} if "ac_go" in k else ())
+    dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48, 0x0328: 0xF6ED},
+                # (with STOP pressed nothing is started any more: $F6F3 is the
+                # JSR to CLRCHN)
+                never={k["ac_go"] - 5, k["load_stop"], 0xF6F3})
     deep, deep_irq, _ = dep.routine(k["load_byte"], 0)
     worst = max(deep, deep_irq)
     lowest = 0x0100 + LOAD_SP - worst + 1

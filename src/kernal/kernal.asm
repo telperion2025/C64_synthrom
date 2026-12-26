@@ -263,10 +263,12 @@ upd_cram:
 irq_main:
     jsr do_udtim
     jsr cur_flash
+    jmp irq_motor
+.org $EA60                  ; (a file loaded over the IRQ vector can leave it
+    nop                     ; here until its last byte is in)
 irq_motor:                  ; ($EA61: programs that keep the clock and the
     jsr tape_irq_motor      ; cursor themselves come in here)
     jmp irq_keys
-.pin $EA61, irq_motor
 
 ; flash the cursor cell every 20 jiffies while BLNSW is 0
 cur_flash:
@@ -1468,6 +1470,16 @@ cold_ready:
     jmp B_warm
 .pin $E38B, B_err_def       ; the default of the vector $0300
 ; the serial bus lines, for programs with their own transfer code
+.pin $E1D4, lsv_params
+.pin $E17A, lsv_loaded
+.pin $ED09, iec_talk        ; the serial routines behind the jump table (fast
+.pin $ED0C, iec_listen      ; loaders call them directly)
+.pin $EDB9, do_second
+.pin $EDC7, do_tksa
+.pin $EDDD, iec_ciout
+.pin $EDEF, iec_untlk
+.pin $EDFE, iec_unlsn
+.pin $EE13, iec_acptr
 .pin $EE85, clk_hi          ; release CLK
 .pin $EE8E, clk_lo
 .pin $EE97, data_hi         ; release DATA

@@ -91,10 +91,12 @@ to_noirq:
 t_end:
     lda #1
     sta T_LOCK
+    lda #$80                ; (what a program finds here after a load)
+    sta T_AVG
     jsr tape_off
 ; (the clock stands still during a tape operation, as with the stock ROM)
     cli
-    ldx #17                 ; wait for an interrupt: a loader whose file went
+    ldx #20                 ; wait for an interrupt: a loader whose file went
 te_wait:                    ; over the vectors has to start from it before
     jsr delay_1ms           ; anything uses the others
     dex
@@ -110,8 +112,11 @@ stop_row:
 ; C set if the STOP key (alone) is down
 t_stopkey:
     jsr stop_row
-    eor #$80                ; $7F -> $FF: the only value that sets C
-    cmp #$FF
+    jsr $FFE1               ; (through its vector: Z set when pressed)
+    clc
+    bne tst_ret
+    sec
+tst_ret:
     rts
 
 ; --- one pulse in: A = 0 short, 1 medium, 2 long, 3 no edge for 65 ms -----
@@ -233,17 +238,13 @@ t_first:
     lda #0
     sta T_CHK
     rts
-t_wlead:
-    ldx #0
+t_wlead:                    ; T_LEAD + 256 * T_LEADH short pulses (T_LEAD 0:
+    ldx #0                  ; 256 more)
     jsr t_put
-    lda T_LEAD
-    bne twl_dec
-    dec T_LEADH
-twl_dec:
     dec T_LEAD
-    lda T_LEAD
-    ora T_LEADH
     bne t_wlead
+    dec T_LEADH
+    bpl t_wlead
     rts
 
 ; --- one block out, both copies: T_BEG..T_END, first leader T_LEAD --------
@@ -304,17 +305,16 @@ twk_stop:
     rts
 
 ; --- one byte in, after its L pulse --------------------------------------
-; C clear: A = byte. C set: A = $FF end-of-data marker, $FE bad pulses
+; C clear: A = byte. C set: Z set for the end-of-data marker, clear for bad
+; pulses
 t_rbyte:
     jsr tape_read_pulse
+    beq trb_sec
     cmp #1
     beq trb_data
-    cmp #0
-    bne trb_bad
-    lda #$FF
-    .byte $2C               ; (BIT abs: skips the LDA)
 trb_bad:
-    lda #$FE
+    lda #1
+trb_sec:
     sec
     rts
 trb_data:
@@ -468,7 +468,6 @@ trk_data:
     bne trk_bad
     jsr t_rbyte
     bcc trk_byte
-    cmp #$FF
     beq trk_eod
 trk_bad:
     lda #$10
@@ -500,9 +499,15 @@ trk_cmp:
     jsr trk_err
 trk_adv:
     inc T_RUN
-    bne trk_data
+    bne trk_stop
     inc T_RUN+1
-    bne trk_data            ; (always)
+trk_stop:                   ; after each byte: a file loaded over $0328 may
+    lda T_RUN               ; start itself through the STOP vector (but not
+    cmp #$29                ; with only one half of it in)
+    beq trk_data
+    jsr t_stopkey
+    bcc trk_data
+    rts
 trk_over:
     inc T_XTRA
     bne trk_data
@@ -670,8 +675,8 @@ t_button:
     tay
     jsr t_msg
 tbt_wait:
-    jsr $FFE1               ; STOP (vectored): Z set when pressed
-    beq tbt_stop
+    jsr t_stopkey
+    bcs tbt_ret
     lda $01
     and #$10
     bne tbt_wait
@@ -679,9 +684,7 @@ tbt_wait:
     jsr t_msg
 tbt_ok:
     clc
-    rts
-tbt_stop:
-    sec
+tbt_ret:
     rts
 
 ; Z set when the header name starts with the FNLEN characters of SETNAM
@@ -702,11 +705,10 @@ tm_no:
 ; --- header search ----------------------------------------------------
 ; Prompts for PLAY, then reads headers until one of the wanted kind
 ; (T_WANT: 3 program, 6 data file) whose name starts with the SETNAM name.
-; Leaves the tape running (t_begin done). Returns C clear, A = header type
-; (5: the end-of-tape header came first); or C set, A = 0: STOP.
+; Leaves the tape running (t_begin done) and returns C clear; or C set, the
+; tape off and A = 0: STOP, 5: the end-of-tape header came first.
 t_search:
-    ldx #m_play
-    jsr t_button
+    jsr t_play
     bcs t_break
     jsr t_srch
 tsr_any:
@@ -718,7 +720,7 @@ tsr_find:
     bne tsr_find
     lda TAPE_BUF
     cmp #5
-    beq tsr_found            ; end of tape
+    beq tl_eot
     ora #2                  ; 1 or 3 -> 3 (program), 4 -> 6 (data file)
     cmp T_WANT
     bne tsr_find
@@ -730,10 +732,11 @@ tsr_cand:
     bcs tl_stop
     jsr t_match
     bne tsr_find
-    lda TAPE_BUF
-tsr_found:
     clc
     rts
+tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
+    jsr t_end
+    jmp err_not_present
 tl_stop:
     jsr t_end
 t_break:
@@ -758,23 +761,18 @@ tape_load:
     sta T_WANT
     jsr t_search
     bcs tl_ret
-    cmp #5
-    beq tl_eot
-tl_prg:
-    lda TAPE_BUF+1          ; where it goes
-    sta T_BEG
-    lda TAPE_BUF+2
-    sta T_BEG+1
+    ldx TAPE_BUF+1          ; where it goes
+    ldy TAPE_BUF+2
     lda TAPE_BUF
     cmp #3                  ; type 3: always at its own address
     beq tl_abs
     lda SA
     bne tl_abs
-    lda MEMUSS
-    sta T_BEG
-    lda MEMUSS+1
-    sta T_BEG+1
+    ldx MEMUSS
+    ldy MEMUSS+1
 tl_abs:
+    stx T_BEG
+    sty T_BEG+1
     lda TAPE_BUF+3          ; end = start + (header end - header start)
     sec
     sbc TAPE_BUF+1
@@ -800,8 +798,7 @@ tl_read:
     ora #$10
     and #$3C
 tl_st:
-    ora STATUS
-    sta STATUS
+    jsr st_or
     jsr t_end
     ldx T_END
     ldy T_END+1
@@ -809,21 +806,28 @@ tl_st:
     sty EAL+1
     clc
     rts
-tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
-    jsr t_end
-    jmp err_not_present
 
-; Tape loaders reach past the jump table for these three (documented in
+; Tape loaders reach past the jump table for these (documented in
 ; memory maps): PRESS PLAY and wait for it; one block from the tape to
 ; STAL..EAL, errors into ST; the address at $AC/$AD against the end at
 ; $AE/$AF (C clear: below it), and one more
 .org $F817
+t_play:
     ldx #m_play
     jmp t_button
 .org $F84A
     jsr t_begin
     jsr t_range
     jmp tl_read
+.org $F82E                  ; Z set: a datasette button is down
+    lda #$10
+    bit $01
+    rts
+.org $F92C                  ; the stock tape IRQ: loaders put this address
+    jmp irq_ack_exit        ; back into $0314, so it has to end an IRQ
+.org $E68E                  ; (a loader's STOP vector, 37 of the collection's
+    lda #1                  ; tapes: never pressed)
+    rts
 .org $FCD1
     lda $AC
     cmp $AE
@@ -880,10 +884,10 @@ t_hdr_go:
     jsr t_mkhdr
     jsr t_begin
 t_whdr:                     ; the tape buffer as a block after a header leader
-    lda #$6A
+    lda #$69
     .byte $2C               ; BIT abs: skip the next two bytes
 t_wbuf:                     ; the tape buffer as a block after a data leader
-    lda #$15
+    lda #$14
     jsr t_bufptr            ; (keeps A)
 t_wlen:                     ; T_BEG..T_END after a leader of A * 256 shorts
     sta T_LEADH
@@ -905,7 +909,7 @@ tape_save:
     jsr t_hdr_go
     bcs ts_stop
     jsr t_range
-    lda #$15
+    lda #$14
     jsr t_wlen
     bcs ts_stop
     lda SA

@@ -202,11 +202,7 @@ clr_ptrs:
     ldx MEMSIZ+1
     sta FRETOP
     stx FRETOP+1
-    lda #TEMPST
-    sta TEMPPT
-    lda #0
-    sta OLDTXT+1            ; nothing to continue
-    jmp do_restore
+    rts
 
 ; Entry points that programs call at the stock ROM's addresses (found by
 ; the M0 corpus survey: unpacked programs restart BASIC through them). The
@@ -234,16 +230,19 @@ run_clr:                    ; (the caller's return address is kept)
 clr_stack:                  ; $A660
     jsr CLALL
     jsr clr_ptrs            ; $A663
-    jmp stk_init
+    jmp stk_restore
 clr_none:
     rts
 .org $A677                  ; RESTORE, then an empty stack
+stk_restore:
     jsr do_restore
-stk_init:                   ; ($A67A) empty BASIC stack
-    tsx
-    ldy $0101,x             ; the return address moves to the top of the stack
-    lda $0102,x
+stk_init:                   ; ($A67A) no temporary strings,
+    lda #TEMPST
+    sta TEMPPT
+    pla                     ; ($A67E) empty BASIC stack: the return address
+    tay                     ; moves to its top
     ldx #STKTOP
+    pla
     txs
     pha
     tya

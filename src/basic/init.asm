@@ -17,9 +17,9 @@ c_adray:
     lda #$4C                ; USR: JMP to ?ILLEGAL QUANTITY until set
     sta USRJMP
     sta $54                 ; (stock keeps a JMP here too; programs use it)
-    lda #<usr_default
+    lda #$48                ; ($B248: one tape loader looks at its high byte)
     sta USRJMP+1
-    lda #>usr_default
+    lda #$B2
     sta USRJMP+2
     lda #0
     sta CHANNL
