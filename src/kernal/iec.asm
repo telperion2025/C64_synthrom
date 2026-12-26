@@ -686,8 +686,6 @@ chrout_drop:
 ; Returns X/Y = end address + 1, carry clear; or carry set, A = error.
 do_load:
     sta VERCK
-    stx MEMUSS
-    sty MEMUSS+1
     jsr ls_device
     bne load_serial
     jmp tape_load
@@ -785,9 +783,14 @@ lsd_noname:
     pla
     jmp err_no_name
 
-; --- SAVE -------------------------------------------------------------------
-; A = zero-page address of the start pointer, X/Y = end address + 1
-do_save:
+; What LOAD and SAVE do before they go through their vectors: programs that
+; put their own routine there find the address in MEMUSS, or the range in
+; STAL and EAL, as after the stock entries
+load_go:
+    stx MEMUSS
+    sty MEMUSS+1
+    jmp ($0330)
+save_go:
     stx EAL
     sty EAL+1
     tax
@@ -795,6 +798,11 @@ do_save:
     sta STAL+1
     lda $00,x
     sta STAL
+    jmp ($0332)
+
+; --- SAVE -------------------------------------------------------------------
+; (entered through $0332, with the range in STAL and EAL)
+do_save:
     jsr ls_device
     bne save_serial
     jmp tape_save

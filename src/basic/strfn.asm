@@ -18,24 +18,6 @@ st_len:
     lda SALEN
     jmp str_made
 
-; CHR$(n)
-fn_chr:
-    jsr conint
-; a new one-character string holding A
-chr_str:
-    pha
-    lda #1
-    jsr str_alloc
-    pla
-    ldy #0
-    sta (FRESPC),y
-    lda #1
-; the temporary for the A bytes just allocated at FRESPC
-str_made:
-    ldx FRESPC
-    ldy FRESPC+1
-    jmp str_mktemp
-
 ; VAL(s$): the number at the start of s$ (0 when none), read as FIN reads
 ; program text: the byte after the string is 0 while it is read
 fn_val:

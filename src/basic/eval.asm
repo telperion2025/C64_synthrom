@@ -442,6 +442,24 @@ ef_go:
     pha
     rts
 
+; CHR$(n)
+fn_chr:
+    jsr conint
+; a new one-character string holding A
+chr_str:
+    pha
+    lda #1
+    jsr str_alloc
+    pla
+    ldy #0
+    sta (FRESPC),y
+    lda #1
+; the temporary for the A bytes just allocated at FRESPC
+str_made:
+    ldx FRESPC
+    ldy FRESPC+1
+    jmp str_mktemp
+
 fn_fre:
     lda VALTYP              ; FRE(x): free bytes after a collection, as a
     bpl ff_num              ; signed 16-bit number (stock's quirk)

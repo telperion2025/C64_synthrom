@@ -41,7 +41,7 @@ def test_stop_key():
         assert mem[0xC6] == queue
     # programs switch the key off by pointing the vector at other code that
     # comes back with Z clear, whatever is in memory
-    for at in (0xF6E1, 0xF6EA, 0xF6EF, 0xF6FB, 0xF6FC, 0xF6FE, 0xF602, 0xFE27, 0xFFED):
+    for at in (0xF6DF, 0xF6E1, 0xF6EA, 0xF6EF, 0xF6FB, 0xF6FC, 0xF6FE, 0xF602, 0xFE27, 0xFFED):
         for fill in (0x00, 0x01, 0x02):
             mem[0x02A7:0x0300] = bytes([fill]) * 0x59
             mem[0x91], mem[0x0328], mem[0x0329] = 0xFF, at & 0xFF, at >> 8
@@ -51,6 +51,31 @@ def test_stop_key():
                     break
                 cpu.step()
             assert cpu.pc == 0xC004 and not mem[0x1F0] & 2, "STOP vector $%04X" % at
+
+
+def test_load_save_through_vectors():
+    """LOAD and SAVE leave the address in $C3/$C4, and the range in $C1/$C2
+    and $AE/$AF, before they go through $0330/$0332: a loader hooked there
+    reads them, with A as the caller passed it to LOAD."""
+    test_boot_shows_banner_and_ready()
+    from sim6502 import boot
+    cpu, mem = boot("/tmp/boot-kernal.bin", "/tmp/boot-basic.bin", max_steps=100000)
+    mem[0x0330:0x0334] = bytes([0x00, 0xC1, 0x00, 0xC1])
+    mem[0xFB], mem[0xFC] = 0x01, 0x08
+    for entry, a, cells in ((0xD5, 0, {0xC3: 0x34, 0xC4: 0x12}),
+                            (0xD8, 0xFB, {0xC1: 0x01, 0xC2: 0x08, 0xAE: 0x34, 0xAF: 0x12})):
+        for at in cells:
+            mem[at] = 0
+        mem[0xC000:0xC003] = bytes([0x20, entry, 0xFF])
+        cpu.pc, cpu.sp, cpu.a, cpu.x, cpu.y = 0xC000, 0xF0, a, 0x34, 0x12
+        for _ in range(100):
+            if cpu.pc == 0xC100:
+                break
+            cpu.step()
+        assert cpu.pc == 0xC100, "$FF%02X did not go through its vector" % entry
+        assert entry != 0xD5 or cpu.a == a
+        for at, want in cells.items():
+            assert mem[at] == want, "$%02X = $%02X after $FF%02X" % (at, mem[at], entry)
 
 
 def main():

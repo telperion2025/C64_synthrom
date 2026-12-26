@@ -1365,7 +1365,9 @@ nmi_exit:
 .pin $F157, do_chrin
 .pin $F1CA, do_chrout
 .pin $F32F, do_clall
+.pin $F49E, load_go
 .pin $F4A5, do_load
+.pin $F5DD, save_go
 .pin $F5ED, do_save
 .pin $FE66, brk_handler
 ; Reset. Programs and cartridges come in at each step after the cartridge
@@ -1516,8 +1518,8 @@ CHKOUT: jmp ($0320)
 CLRCHN: jmp ($0322)
 CHRIN:  jmp ($0324)
 CHROUT: jmp ($0326)
-LOAD:   jmp ($0330)
-SAVE:   jmp ($0332)
+LOAD:   jmp load_go
+SAVE:   jmp save_go
 SETTIM: jmp do_settim
 RDTIM:  jmp do_rdtim
 STOP:   jmp ($0328)

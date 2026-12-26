@@ -591,7 +591,9 @@ tmsg_done:
 
 ; "SEARCHING [FOR name]" and "LOADING" / "VERIFYING" (VERCK), for the tape
 ; and for serial devices
-t_srch:
+t_srch:                     ; (silent: A = 0, X and Y kept)
+    lda MSGFLG
+    bpl tname_done
     ldy #m_search
     jsr t_msg
     lda FNLEN

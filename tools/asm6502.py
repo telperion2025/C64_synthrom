@@ -379,6 +379,7 @@ def _repack(rooms, groups):
     the groups of each room, or None."""
     if sum(rooms) < sum(g["size"] for g in groups):
         return None
+    best = None
     for seed in range(400):
         rng = random.Random(seed)
         gap = list(rooms)
@@ -405,6 +406,32 @@ def _repack(rooms, groups):
                 gap[i] -= g["size"]
         if not rest:
             return out
+        left = sum(g["size"] for g in rest)
+        if best is None or left < best[0]:
+            best = (left, out, rest)
+    return best and _improve(rooms, *best[1:])
+
+
+def _improve(rooms, out, rest):
+    """From a packing that leaves the groups in rest over: empty three rooms
+    at a time and fill them anew with their groups and those left over,
+    keeping what is no worse, until all fit. None if that does not happen."""
+    rng = random.Random(1)
+    size = lambda gs: sum(g["size"] for g in gs)
+    for _ in range(20000):
+        some = rng.sample(range(len(rooms)), min(3, len(rooms)))
+        pool = rest + [g for i in some for g in out[i]]
+        new = {}
+        for i in some:
+            rng.shuffle(pool)
+            new[i] = [pool[j] for j in _fill([g["size"] for g in pool], rooms[i])]
+            pool = [g for g in pool if not any(g is h for h in new[i])]
+        if size(pool) <= size(rest):
+            rest = pool
+            for i in some:
+                out[i] = new[i]
+            if not rest:
+                return out
     return None
 
 
