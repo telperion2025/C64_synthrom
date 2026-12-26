@@ -213,6 +213,7 @@ clr_ptrs:
 .pin $A3BF, blk_up          ; move a block up in memory
 .pin $A474, ready
 .pin $A81D, do_restore      ; RESTORE
+.pin $A82C, stop_stmt       ; the STOP key, asked between statements
 .pin $A871, do_run          ; RUN (flags as from CHRGET)
 .pin $A8BC, goto_line        ; GOTO the line in LINNUM
 .pin $A483, main_def        ; the defaults of the vectors $0302-$030A

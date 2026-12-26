@@ -78,6 +78,7 @@ lsv_params:
     stx LSVDEV
     dex
     stx LSVSA
+    txa
     jsr $FFBD               ; SETNAM: no name yet (A = 0)
     jsr CHRGOT
     beq lsv_go

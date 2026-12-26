@@ -89,6 +89,17 @@ def test_load_parameters():
     assert bytes(mem[name:name + 2]) == b"AB"
 
 
+def test_no_name_is_an_empty_name():
+    # LOAD, VERIFY and SAVE alone, whatever A was
+    def setup(mem):
+        mem[0xC100] = 0
+        mem[0x7A], mem[0x7B] = 0x00, 0xC1
+        mem[0xB7] = 5
+    for a in (0, 1, 2):
+        _, mem = call(0xE1D4, a=a, setup=setup)
+        assert (mem[0xB7], mem[0xBA], mem[0xB9]) == (0, 1, 0), a
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

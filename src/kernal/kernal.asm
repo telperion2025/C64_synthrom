@@ -1472,6 +1472,8 @@ cold_ready:
 ; the serial bus lines, for programs with their own transfer code
 .pin $E1D4, lsv_params
 .pin $E17A, lsv_loaded
+.pin $F750, t_hname
+.pin $F8D3, stop_ret        ; (a loader's STOP vector ends here: Z as it is)
 .pin $ED09, iec_talk        ; the serial routines behind the jump table (fast
 .pin $ED0C, iec_listen      ; loaders call them directly)
 .pin $EDB9, do_second

@@ -242,9 +242,7 @@ do_second:
 do_tksa:
     jsr iec_tx
     bit STATUS
-    bpl tksa_turn
-    rts                     ; nobody answered: do not wait for a talker
-tksa_turn:
+    bmi tksa_ret            ; nobody answered: do not wait for a talker
     php
     sei
     jsr data_lo
@@ -254,6 +252,7 @@ tksa_wait:
     jsr lines_in
     bmi tksa_wait
     plp
+tksa_ret:
     rts
 
 ; CIOUT: buffer one byte so the last one can go out with EOI
@@ -619,7 +618,6 @@ getin_dev:
 do_chrout:
     pha
     lda DFLTO
-    beq chrout_drop         ; the keyboard
     cmp #3
     bne chrout_dev
     pla
@@ -633,6 +631,7 @@ chrout_dev:
     pha
     lda DATA
     ldx DFLTO
+    beq chrout_done         ; the keyboard: dropped
     cpx #1
     bne chrout_iec
     jsr tape_chrout
@@ -650,10 +649,6 @@ chrout_done:
     pla
     tax
     lda DATA
-    clc
-    rts
-chrout_drop:
-    pla
     clc
     rts
 

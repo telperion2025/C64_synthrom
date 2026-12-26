@@ -5,9 +5,7 @@
 ; next statement: TXTPTR on the colon or the 0 that ended the last one
 newstt:
     jsr save_cont           ; (programs find the statement they are in by it)
-    jsr STOP
-    bne ns_go
-    jmp do_break
+    jsr stop_stmt
 ns_go:                      ; ($A7B1)
     lda #TEMPST             ; no temporary strings outlive a statement
     sta TEMPPT
@@ -67,6 +65,15 @@ es_syn:
     jmp syntax_err
 es_done:
     rts
+
+; the STOP key ends the program from here; else back to the caller (a tape
+; loader calls it between two blocks)
+stop_stmt:
+    jsr STOP
+    bne es_done
+    pla
+    pla
+    jmp do_break
 
 ; --- END, STOP, CONT, RUN/STOP ---------------------------------------------------
 do_stop:

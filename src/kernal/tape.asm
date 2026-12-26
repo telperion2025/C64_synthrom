@@ -922,9 +922,8 @@ tape_save:
 ts_done:
     jsr t_end
     clc
+ts_nogo:                    ; (C set: STOP leaves A = 0)
     rts
 ts_stop:
-    jsr t_end
-ts_nogo:
-    jmp t_break
+    jmp tl_stop
 
