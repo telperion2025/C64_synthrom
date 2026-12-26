@@ -9,7 +9,12 @@ do_get:
     jsr CHRGET
     jsr chk_in
     jsr gt_body
-    jmp chan_off
+; output and input back to the screen and keyboard; A = 0
+chan_off:
+    jsr CLRCHN
+    lda #0
+    sta CHANNL
+    rts
 gt_kbd:
     jsr chk_direct
 gt_body:

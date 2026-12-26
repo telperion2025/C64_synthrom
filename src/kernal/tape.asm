@@ -446,8 +446,7 @@ trk_lend:                   ; the leader ends: a long pulse starts a byte
 trk_cd:
     jsr t_rmark
     bcs trk_rs
-    clc
-    adc #1
+    adc #1                  ; (C clear)
     cmp T_CHK
     bne trk_rs
     dec T_CHK
@@ -504,7 +503,7 @@ trk_over:
     inc T_XTRA
     bne trk_data
     dec T_XTRA
-    jmp trk_data
+    bne trk_data            ; (always)
 trk_eod:                    ; data + checksum XOR to zero
     lda T_CHK
     beq trk_sum_ok

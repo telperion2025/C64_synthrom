@@ -39,12 +39,6 @@ data_hi:
 clk_hi:
     lda #$EF
     .byte $2C
-atn_hi:
-    lda #$F7
-port_clear:
-    and IEC_PORT
-    sta IEC_PORT
-    rts
 ; read the inputs until two reads agree: C = DATA, N = CLK (1 = released)
 lines_in:                   ; (no RAM used: a program may keep things in $9F)
     lda IEC_PORT
@@ -83,7 +77,7 @@ tx_masked:
     jsr lines_in
     bcc tx_present          ; a listener holds DATA low: someone is there
     lda #$80                ; device not present
-    jmp tx_error
+    bmi tx_error            ; (always)
 tx_present:
     jsr clk_hi              ; ready to send
 tx_wait_ready:
@@ -245,7 +239,12 @@ cmd_wait:                   ; (P is on the stack)
 ; SECOND: A is sent unchanged under ATN after LISTEN, then ATN released
 do_second:
     jsr cmd_tx
-    jmp atn_hi
+atn_hi:
+    lda #$F7
+port_clear:
+    and IEC_PORT
+    sta IEC_PORT
+    rts
 
 ; TKSA: A sent unchanged after TALK, then turn the bus around: we pull
 ; DATA, release ATN and CLK, and wait for the device to take CLK
@@ -327,9 +326,6 @@ err_too_many:
 err_open:
     ldx #2
     .byte $2C
-err_not_open:
-    ldx #3
-    .byte $2C
 err_not_found:
     ldx #4
     .byte $2C
@@ -341,12 +337,6 @@ err_not_input:
     .byte $2C
 err_not_output:
     ldx #7
-    .byte $2C
-err_no_name:
-    ldx #8
-    .byte $2C
-err_bad_device:
-    ldx #9
     txa                     ; A (and X) = the error number
     sec
     rts
@@ -553,7 +543,7 @@ chkout_nosa:
 chkout_check:
     lda STATUS
     bpl chkout_set
-    jmp chkin_absent
+    bmi chkin_absent        ; (always)
 chkout_set:
     lda FA
     sta DFLTO
@@ -562,12 +552,37 @@ chkout_set:
 chkout_bad:
     jmp err_not_output
 
+; LOAD and SAVE: STATUS cleared; Z set for the tape; a serial device with a
+; name returns Z clear; anything else leaves with the error
+ls_device:
+    lda #0
+    sta STATUS
+    lda FA
+    cmp #1
+    beq lsd_ret
+    cmp #4
+    bcc lsd_bad             ; keyboard, RS-232, screen
+    lda FNLEN
+    beq lsd_noname
+lsd_ret:
+    rts
+; the caller's caller gets the error: file not open, no file name, bad device
+chk_none:
+    ldx #3
+    .byte $2C               ; (BIT abs: skips the LDX)
+lsd_noname:
+    ldx #8
+    .byte $2C
+lsd_bad:
+    ldx #9
+    pla
+    pla
+    txa                     ; A (and X) = the error number
+    sec
+    rts
+
 ; X = logical file number: its device and addresses, A = FA (Z from it);
 ; not open: the error, to CHKIN's or CHKOUT's caller
-chk_none:
-    pla
-    pla
-    jmp err_not_open
 chk_lfn:
     lda #0
     sta STATUS
@@ -776,28 +791,6 @@ load_close:
     jsr iec_untlk
     jmp ser_close           ; channel 0 (SA is $60)
 
-; LOAD and SAVE: STATUS cleared; Z set for the tape; a serial device with a
-; name returns Z clear; anything else leaves with the error
-ls_device:
-    lda #0
-    sta STATUS
-    lda FA
-    cmp #1
-    beq lsd_ret
-    cmp #4
-    bcc lsd_bad             ; keyboard, RS-232, screen
-    lda FNLEN
-    beq lsd_noname
-lsd_ret:
-    rts
-lsd_bad:
-    pla
-    pla
-    jmp err_bad_device
-lsd_noname:
-    pla
-    pla
-    jmp err_no_name
 
 .org $F5A9                  ; (programs end their own loaders here)
 load_done:

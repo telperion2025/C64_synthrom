@@ -279,7 +279,17 @@ et_neg:
     lda #6
     jsr ev_prec
     jsr chknum
-    jmp fp_negop
+; unary minus: zero stays positive
+fp_negop:
+    lda FACEXP
+    beq fn_rts
+; FAC = -FAC (the sign flips even on zero, as subtraction does)
+fp_neg:
+    lda FACSGN
+    eor #$FF
+    sta FACSGN
+fn_rts:
+    rts
 et_not:
     lda #3
     jsr ev_prec
@@ -476,8 +486,8 @@ facint16:
     cmp $63
     bne fi_illq
     clc                     ; (C clear, as stock)
-    lda $64
     ldy $65
+    lda $64                 ; (Z from the high byte)
     rts
 fi_illq:
     jmp illq_err
@@ -489,7 +499,6 @@ getbyt:
     jsr frmnum
 conint:
     jsr facint16
-    cmp #0
     bne fi_illq
     tya
     tax
@@ -685,16 +694,6 @@ vf_zero:
     bne vf_zero
     jmp vf_set
 
-; the name VARNAM at (PTRA); Y = 1
-put_name:
-    ldy #0
-    lda VARNAM
-    sta (PTRA),y
-    iny
-    lda VARNAM+1
-    sta (PTRA),y
-    rts
-
 ; INDEX2 (a new end of variables) must stay at or below FRETOP; collect
 ; the strings once if it does not
 room_ay:                    ; ($A408) the same for A (low) / Y (high)
@@ -753,12 +752,7 @@ str_drop:                   ; (only the descriptor; INDEX set too)
     .byte $2C               ; (BIT abs: skips the LDX)
 str_free:
     ldx #0
-    ldy #2
-    lda ($64),y
-    sta INDEX+1
-    dey
-    lda ($64),y
-    sta INDEX
+    jsr str_ptr
     dey
     lda ($64),y
     pha
@@ -831,12 +825,7 @@ sa_oom:
 ; is taken over; anything else (a literal typed in direct mode, another
 ; variable's text) is copied to the heap.
 str_assign:
-    ldy #2
-    lda ($64),y
-    sta INDEX+1
-    dey
-    lda ($64),y
-    sta INDEX
+    jsr str_ptr
     lda INDEX+1             ; in the program: [TXTTAB, VARTAB)
     cmp TXTTAB+1
     bcc sa_copy0

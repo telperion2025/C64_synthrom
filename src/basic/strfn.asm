@@ -28,6 +28,7 @@ fn_vals:                    ; ($B7B5) A = length, the text at INDEX
     pha                     ; the byte after the string, and its address
     lda #0
     sta (INDEX),y
+    sta VALTYP
     tya
     clc
     adc INDEX
@@ -43,11 +44,7 @@ fn_vals:                    ; ($B7B5) A = length, the text at INDEX
     ldy INDEX+1
     stx TXTPTR
     sty TXTPTR+1
-    ldx #TXTPTR
-    jsr dec16
-    lda #0
-    sta VALTYP
-    jsr CHRGET
+    jsr CHRGOT              ; (skips spaces, as CHRGET does)
     jsr fp_fin
     pla
     sta TXTPTR+1
@@ -152,3 +149,25 @@ ss_g2:
     jsr copy_str
     lda CNT
     jmp str_made
+
+; --- two more from eval.asm, which is full ---
+
+; the name VARNAM at (PTRA); Y = 1
+put_name:
+    ldy #0
+    lda VARNAM
+    sta (PTRA),y
+    iny
+    lda VARNAM+1
+    sta (PTRA),y
+    rts
+
+; INDEX = the address in the descriptor at $64/$65; Y = 1
+str_ptr:
+    ldy #2
+    lda ($64),y
+    sta INDEX+1
+    dey
+    lda ($64),y
+    sta INDEX
+    rts

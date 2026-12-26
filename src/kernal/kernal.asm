@@ -156,9 +156,11 @@ do_iobase:
     rts
 .org $E566
 scr_home:                   ; cursor to row 0, column 0
-    jmp scr_home0
+    ldx #0
+    stx PNTR
+    stx ROW
 .org $E56C
-    jmp set_line_ptrs       ; PNT and USER from the cursor row
+    jmp home_row            ; PNT and USER from the cursor row
 .include "../basic/fileio.asm"
 .zp on
 
@@ -934,11 +936,9 @@ clr_row:
     jsr blank_row
     dex
     bpl clr_row
-; HOME: cursor to row 0, column 0
-scr_home0:
-    ldx #0
-    stx PNTR
-    stx ROW
+    jmp scr_home
+; the rest of HOME: PNT and USER from the cursor row
+home_row:
     lda #39                 ; (programs read the line length, $D5)
     sta LNMX
     jsr set_line_ptrs
@@ -1026,8 +1026,10 @@ vic_init:
 
 ; IOINIT: CIA 1 drives the keyboard columns and makes the 1/60 s jiffy IRQ;
 ; CIA 2 port A bits 0-5 are outputs (VIC bank 0, serial lines released).
+.org $FDA3
 do_ioinit:
-    ldx #$7F
+    lda #$7F
+    tax                     ; ($FDA5: a game calls it with a mask of its own)
     stx $DC0D               ; mask all CIA interrupts
     stx $DD0D
     stx $DC00
@@ -1042,6 +1044,8 @@ do_ioinit:
     stx $DD00
     ldx #$3F                ; CIA 2 port A bits 0-5 out, 6-7 (CLK/DATA in) in
     stx $DD02
+    jmp ioi_ports
+ioi_ports:
     ldx #0
     stx $D418               ; SID volume off
     stx $DD03
@@ -1109,7 +1113,6 @@ mem_bounds:
 ; jump table (they set the machine up themselves, so reset does not). The
 ; addresses are published in memory maps; what each entry sets was checked
 ; against the stock ROM as a black box (case_cart_start_entries).
-.pin $FDA3, do_ioinit
 .pin $FD50, do_ramtas
 ; RAMTAS after its RAM test, top of memory in X/Y: called at $FD8C and $FD8D
 .org $FD8C
@@ -1200,7 +1203,15 @@ kc_wait:
     jsr kbd_getin           ; (lets interrupts in again)
     cmp #$83                ; SHIFT + RUN/STOP: as if LOAD and RUN were typed
     bne kc_typed
-    jmp kc_run
+kc_run:
+    ldx #9
+    stx NDX
+kc_put:
+    lda run_keys+$FFFF,x    ; (run_keys - 1)
+    sta $0276,x
+    dex
+    bne kc_put
+    jmp kc_wait
 kc_typed:
     cmp #$0D
     beq kc_ret
@@ -1281,15 +1292,6 @@ kc_nopi:
 kc_done:
     lda #$0D                ; the cursor to the row after the line; ends CRSW
     jmp scr_chrout          ; and keeps A
-kc_run:
-    ldx #9
-    stx NDX
-kc_put:
-    lda run_keys+$FFFF,x    ; (run_keys - 1)
-    sta $0276,x
-    dex
-    bne kc_put
-    jmp kc_wait
 run_keys:
     .byte $4C,$4F,$41,$44,$0D ; "LOAD", RETURN
     .byte $52,$55,$4E,$0D   ; "RUN", RETURN
@@ -1449,7 +1451,7 @@ no_cart:
 .pin $E130, B_sys_go        ; SYS with the address in LINNUM
 .org $E59A                  ; the screen registers, then the cursor home
     jsr vic_regs
-    jmp scr_home0
+    jmp scr_home
 .pin $FCCA, tape_motor_off
 .pin $FE47, nmi_handler
 .pin $FE51, nmi_source

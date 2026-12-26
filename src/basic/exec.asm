@@ -148,6 +148,22 @@ do_goto:
     jsr linget
 ; continue at line LINNUM: TXTPTR on the 0 before it
 goto_line:
+    lda CURLIN
+    cmp LINNUM
+    lda CURLIN+1
+    sbc LINNUM+1
+    bcs gl_first
+    jsr do_rem              ; a later line: look from the end of this one (a
+    lda TXTPTR              ; program may run away from TXTTAB)
+    ldx TXTPTR+1
+    sec
+    adc #0
+    bcc gl_next
+    inx
+gl_next:
+    jsr fl_loop
+    bcs gl_found            ; (else look from the start)
+gl_first:
     jsr find_line
     bcs gl_found
 gl_undef:
@@ -666,12 +682,3 @@ is_end:
     iny
 is_skip:
     jmp add_txtptr
-
-; end of CONUPK ($BA8C): $6F = sign of ARG xor sign of FAC (bit 7), which
-; compiled BASIC's own add routines read; A = the FAC's exponent
-fp_ldarg_sgn:
-    lda ARGSGN
-    eor FACSGN
-    sta $6F
-    lda FACEXP
-    rts

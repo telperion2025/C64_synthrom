@@ -172,6 +172,18 @@ ba30:                       ; FAC = ARG * FAC
 .pin $A644, new_go          ; NEW, past the test for more text
 .pin $A408, room_ay      ; is there room up to A (low) / Y (high)?
 .pin $A613, e_fndlin        ; the line LINNUM
+.pin $A8A6, goto_line       ; GOTO the line LINNUM
+; shift the four bytes from X + 1 right by -A places (more than 7, zeros in)
+.org $B999
+rshift:
+    lsr $01,x
+    ror $02,x
+    ror $03,x
+    ror $04,x
+    clc
+    adc #1
+    bne rshift
+    rts
 .pin $A8E3, gl_undef        ; ?UNDEF'D STATEMENT ERROR
 .pin $AAA4, pr_item         ; PRINT: the item that starts with A
 .pin $B849, fp_addhalf      ; FAC = FAC + 1/2

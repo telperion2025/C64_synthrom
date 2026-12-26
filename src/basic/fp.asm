@@ -29,7 +29,14 @@ fla_loop:
     sta ARGSGN
     ora #$80
     sta $6A
-    jmp fp_ldarg_sgn
+; end of CONUPK ($BA8C): $6F = sign of ARG xor sign of FAC (bit 7), which
+; compiled BASIC's own add routines read; A = the FAC's exponent
+fp_ldarg_sgn:
+    lda ARGSGN
+    eor FACSGN
+    sta $6F
+    lda FACEXP
+    rts
 
 ; FAC = the packed number at A/Y (rounding byte cleared)
 fp_ldfac:
@@ -313,18 +320,6 @@ fad_subm:
     bpl fad_subm
     jmp fp_norm
 
-; unary minus: zero stays positive
-fp_negop:
-    lda FACEXP
-    beq fn_rts
-; FAC = -FAC (the sign flips even on zero, as subtraction does)
-fp_neg:
-    lda FACSGN
-    eor #$FF
-    sta FACSGN
-fn_rts:
-    rts
-
 ; --- multiply -----------------------------------------------------------
 
 ; FAC = (A/Y) * FAC
@@ -545,8 +540,7 @@ fd_loop:
     lda FPCNT               ; the last 7 (or 6) quotient bits are 0
     cmp FPCUT
     bcc fd_bit
-    sec                     ; remainder - divisor
-    lda $6D
+    lda $6D                 ; remainder - divisor (C set)
     sbc $65
     tay
     lda $6C
@@ -568,11 +562,9 @@ fd_loop:
     sta $6B
     stx $6C
     sty $6D
-    sec
-    bcs fd_bit
+    bcs fd_bit              ; (always)
 fd_nofit:
-    pla
-    clc
+    pla                     ; (C clear)
 fd_bit:
     rol FPRES+4
     rol FPRES+3
@@ -690,12 +682,6 @@ fp_int16:                   ; the same from $62/$63, exponent in X ($BC49)
     lda $62
     sta FACSGN
     bpl ffa_pos
-    sec
-    lda #0
-    sbc $63
-    sta $63
-    lda #0
-    sbc $62
-    sta $62
+    jsr fp_neg32
 ffa_pos:
     jmp fp_norm

@@ -57,14 +57,16 @@ RS_PORT_B = $DD01
 rs_rate_lo:
     .byte $8F,$3E,$C5,$76,$ED,$45,$F0,$46,$B8,$71
     .byte $18,$44,$1A,$EB,$70,$06,$D1,$37,$AE,$69
-.table
+; Questprobe patches its RAM copy of the KERNAL at $E55E-$E563, $E568-$E56B,
+; $E701-$E706 and $E836-$E838, for text windows of its own. Only RS-232 parts
+; that it does not use are there
+.org $E701
 rs_rate_hi:
     .byte $27,$1A,$11,$0E,$0C,$06,$02,$01,$00,$00
     .byte $26,$19,$11,$0D,$0C,$06,$02,$01,$00,$00
-.table
+.org $E55E
 rs_wl_mask:                 ; data bits above the word length read as 1s
     .byte $00,$80,$C0,$E0
-.table
 rs_par_bit:                 ; the parity bit's place for word length 7, 6, 5
     .byte $00,$80,$40,$20
 
@@ -187,12 +189,6 @@ rs_idle:
     sta RS_PORT_A
     rts
 
-; status bits in A on
-rs_status:
-    ora RSSTAT
-    sta RSSTAT
-    rts
-
 ; x-line: C set (and status bit 6 or 4) unless DSR and CTS are both present
 rs_lines:
     lda M51CDR
@@ -210,25 +206,6 @@ rsl_dsr:
     rts
 rsl_ok:
     clc
-    rts
-
-; turn CIA 2 NMI sources in A on (rs_enable) or off (rs_disable), keeping
-; ENABL in step. All sources are masked while ENABL changes, so an NMI
-; cannot change it under us; a flag that latched meanwhile fires afterwards.
-rs_enable:
-    ldx #$7F
-    stx $DD0D
-    ora ENABL
-    bne rs_set              ; (always)
-rs_disable:
-    eor #$FF
-    ldx #$7F
-    stx $DD0D
-    and ENABL
-rs_set:
-    sta ENABL
-    ora #$80
-    sta $DD0D
     rts
 
 ; --- CLOSE ------------------------------------------------------------------
@@ -270,7 +247,25 @@ rso_full:
     lda #$11                ; force load, continuous, start
     sta $DD0E
     lda #$01
-    jmp rs_enable
+; (into rs_enable)
+; turn CIA 2 NMI sources in A on (rs_enable) or off (rs_disable), keeping
+; ENABL in step. All sources are masked while ENABL changes, so an NMI
+; cannot change it under us; a flag that latched meanwhile fires afterwards.
+rs_enable:
+    ldx #$7F
+    stx $DD0D
+    ora ENABL
+    bne rs_set              ; (always)
+rs_disable:
+    eor #$FF
+    ldx #$7F
+    stx $DD0D
+    and ENABL
+rs_set:
+    sta ENABL
+    ora #$80
+    sta $DD0D
+    rts
 rso_running:
     rts
 
@@ -335,9 +330,9 @@ rs_parity:
 rsp_ret:
     rts
 rsp_fixed:
-    lda #0
-    bvs rsp_ret             ; space
-    lda #1                  ; mark
+    lda #1
+    bvc rsp_ret             ; mark
+    lsr a                   ; space
     rts
 
 ; A = byte -> RS_TXL/RS_TXH (data, parity, stop bits; LSB first), RS_TXN
@@ -405,6 +400,7 @@ rs_rx_start:
     rts
 
 ; timer B: one bit in (data bits, the parity bit, the stop bit)
+.org $E836                  ; (see rs_rate_hi)
 rs_rx_bit:
     lda RS_PORT_B
     and #$01
@@ -439,7 +435,11 @@ rrx_p0:
     eor RS_RXM
     beq rrx_ret             ; (an RTS above)
     lda #$01                ; parity error
-    jmp rs_status
+; status bits in A on
+rs_status:
+    ora RSSTAT
+    sta RSSTAT
+    rts
 rrx_stop:
     txa
     bne rrx_store

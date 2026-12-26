@@ -285,13 +285,6 @@ warm:
     ldx #$80                ; (through the error vector: programs take the
     jmp basic_error         ; warm start over there)
 
-; output and input back to the screen and keyboard; A = 0
-chan_off:
-    jsr CLRCHN
-    lda #0
-    sta CHANNL
-    rts
-
 ; --- READY. and the main loop ------------------------------------------------
 ready_msg:
     lda #<ready_txt
@@ -654,13 +647,12 @@ sl_put:
     iny
     lda LINNUM+1
     sta (PTRA),y
-    ldx #0
+    ldx #$FF
 sl_text:
     iny
+    inx
     lda BUF,x
     sta (PTRA),y
-    inx
-    cmp #0
     bne sl_text
 sl_done:
     jsr relink
@@ -677,7 +669,7 @@ rk_line:                    ; X/A = the line; programs find where the program
     ldy #1
     lda (INDEX),y
     beq rk_done
-    ldy #4
+    ldy #5                  ; (a first character 0 does not end the line)
 rk_scan:
     lda (INDEX),y
     beq rk_end
@@ -944,17 +936,6 @@ print_in:
     jsr strout
     lda CURLIN+1
     ldx CURLIN
-    jmp print_ax
-pi_done:
-    rts
-
-out_of_mem:
-    ldx #ERR_OOM
-    bne basic_error         ; (always)
-
-.include "eval.asm"
-.include "get.asm"
-
 ; print A (high) / X (low) as an unsigned number
 print_ax:
     sta $63
@@ -966,6 +947,15 @@ print_ax:
     lda #<FOTXT
     ldy #>FOTXT
     jmp strout
+pi_done:
+    rts
+
+out_of_mem:
+    ldx #ERR_OOM
+    bne basic_error         ; (always)
+
+.include "eval.asm"
+.include "get.asm"
 
 
 ; STROUT (published BASIC entry point): print the zero-terminated string

@@ -61,16 +61,6 @@ is_loop:
     bpl is_loop
     rts
 
-; READ: TXTPTR on the 0 or colon after a statement; on to the next DATA
-rc_data:
-    ldy #0
-    lda (TXTPTR),y
-    bne rd_stmt
-    ldy #2
-    lda (TXTPTR),y          ; next line's link high: 0 ends the program
-    bne rd_line
-    ldx #ERR_DATA
-    jmp basic_error
 rd_line:
     iny
     lda (TXTPTR),y
@@ -89,7 +79,16 @@ rd_stmt:
     jmp rc_data
 rd_skip:
     jsr do_data
-    jmp rc_data
+; READ: TXTPTR on the 0 or colon after a statement; on to the next DATA
+rc_data:
+    ldy #0
+    lda (TXTPTR),y
+    bne rd_stmt
+    ldy #2
+    lda (TXTPTR),y          ; next line's link high: 0 ends the program
+    bne rd_line
+    ldx #ERR_DATA
+    jmp basic_error
 
 ; READ var[,var...]: the next items of the DATA statements
 do_read:
@@ -173,7 +172,20 @@ rc_end:
 e_extra:                    ; ($ACF4) print ?EXTRA IGNORED
     lda #<extra_txt
     ldy #>extra_txt
-    jmp strout
+; --- STROUT and LINPRT ----------------------------------------------------------
+strout:
+    sta INDEX
+    sty INDEX+1
+    ldy #0
+so_loop:
+    lda (INDEX),y
+    beq so_done
+    jsr CHROUT
+    iny
+    bne so_loop
+so_done:
+    tax                     ; (X = 0: programs that print count on it)
+    rts
 rc_rdend:
     lda INPPTR
     sta DATPTR

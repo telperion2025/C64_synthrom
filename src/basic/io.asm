@@ -382,18 +382,3 @@ gcd_take:
 gcd_no:
     rts
 
-; --- STROUT and LINPRT ----------------------------------------------------------
-strout:
-    sta INDEX
-    sty INDEX+1
-    ldy #0
-so_loop:
-    lda (INDEX),y
-    beq so_done
-    jsr CHROUT
-    iny
-    bne so_loop
-so_done:
-    tax                     ; (X = 0: programs that print count on it)
-    rts
-

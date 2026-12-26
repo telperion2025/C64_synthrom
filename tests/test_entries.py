@@ -412,6 +412,94 @@ def test_text_pointer_after_a_typed_load():
     assert cpu.pc == 0xC000 and (mem[0x7A], mem[0x7B]) == (0x00, 0x08)
 
 
+def test_ioinit_with_a_mask_of_the_callers_own():
+    # $FDA5 is past the load of the mask: the CIAs get what is in A
+    for addr, a in ((0xFDA3, 0), (0xFDA5, 0x1F)):
+        cpu, mem = sim6502.boot(KERNAL, BASIC)
+        mem[0xC000:0xC006] = bytes([0x20, addr & 0xFF, addr >> 8, 0x4C, 0x03, 0xC0])
+        cpu.pc, cpu.sp, cpu.a, cpu.x = 0xC000, 0xF0, a, 0
+        seen = []
+        for _ in range(60):
+            before = cpu.pc
+            cpu.run(1)
+            if before >= 0xE000 and open(KERNAL, "rb").read()[before - 0xE000:before - 0xE000 + 3] == bytes([0x8E, 0x0D, 0xDC]):
+                seen.append(cpu.x)
+        assert seen == [a or 0x7F], (hex(addr), seen)
+
+
+def test_home_and_the_cursor_row():
+    def setup(mem):
+        mem[0xD3], mem[0xD6], mem[0xD5] = 7, 9, 0
+    cpu, mem = call(0xE566, setup=setup)
+    assert (mem[0xD3], mem[0xD6], mem[0xD1], mem[0xD2], mem[0xD5]) == (0, 0, 0, 4, 39)
+    _, mem = call(0xE56C, setup=setup)
+    assert (mem[0xD3], mem[0xD6], mem[0xD1] | mem[0xD2] << 8) == (7, 9, 0x0400 + 9 * 40)
+    cpu, mem = call(0xE544, setup=setup)            # clear screen: home too
+    assert (mem[0xD3], mem[0xD6], mem[0xD1], mem[0xD2]) == (0, 0, 0, 4)
+
+
+def test_shift_a_number_right():
+    def setup(mem):
+        mem[0x62:0x66] = bytes([0x81, 0x23, 0x45, 0x67])
+    for n in (1, 5, 8):
+        cpu, mem = call(0xB999, a=256 - n, x=0x61, setup=setup)
+        assert int.from_bytes(bytes(mem[0x62:0x66]), "big") == 0x81234567 >> n
+        assert (cpu.a, cpu.x) == (0, 0x61)
+
+
+def lines(*lines):
+    """Program text at $1000: (number, tokens) each."""
+    out, at = b"", 0x1000
+    for number, text in lines:
+        at += len(text) + 5
+        out += bytes([at & 0xFF, at >> 8, number & 0xFF, number >> 8]) + text + b"\0"
+    return out + b"\0\0"
+
+
+def test_goto_ahead_in_a_program_away_from_the_start_of_basic():
+    # a program that runs at $1000 while TXTTAB still points to $0801: GOTO to
+    # a later line looks from the current line on, as on the stock ROM
+    prog = lines((10, b"\x89 30"), (20, b"\x80"), (30, b"A"))
+    for entry in (0xA8A6, 0xA8BC):
+        def setup(mem):
+            mem[0x1000:0x1000 + len(prog)] = prog
+            mem[0x0800:0x0804] = bytes(4)
+            mem[0x2B], mem[0x2C] = 0x01, 0x08
+            mem[0x39], mem[0x3A], mem[0x14], mem[0x15] = 10, 0, 30, 0
+            mem[0x7A], mem[0x7B] = 0x05, 0x10
+        _, mem = call(entry, setup=setup)
+        want = 0x1000 + prog.index(b"A") - 5
+        assert mem[0x7A] | mem[0x7B] << 8 == want, hex(mem[0x7A] | mem[0x7B] << 8)
+
+
+def test_goto_back_and_to_the_same_line():
+    prog = lines((10, b"A"), (20, b"B"), (30, b"C"))
+
+    def run(now, to):
+        def setup(mem):
+            mem[0x1000:0x1000 + len(prog)] = prog
+            mem[0x2B], mem[0x2C] = 0x00, 0x10
+            mem[0x39], mem[0x3A], mem[0x14], mem[0x15] = now, 0, to, 0
+            at = 0x1004 + (now // 10 - 1) * 6
+            mem[0x7A], mem[0x7B] = at & 0xFF, at >> 8
+        _, mem = call(0xA8A6, setup=setup)
+        return mem[0x7A] | mem[0x7B] << 8
+    for now in (10, 20, 30):
+        for to in (10, 20, 30):
+            assert run(now, to) == 0x1000 + (to // 10 - 1) * 6 - 1, (now, to)
+
+
+def test_relink_a_line_whose_first_character_is_0():
+    prog = lines((10, b"\0AB"), (20, b"C"))
+
+    def setup(mem):
+        mem[0x1000:0x1000 + len(prog)] = prog
+        mem[0x1000], mem[0x1001] = 0xFF, 0xFF
+        mem[0x2B], mem[0x2C] = 0x00, 0x10
+    _, mem = call(0xA533, setup=setup)
+    assert bytes(mem[0x1000:0x1000 + len(prog)]) == prog
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

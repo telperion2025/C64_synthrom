@@ -9,12 +9,11 @@
 ; $62-$65 = FAC rounded down to an integer (two's complement, 32 bits).
 ; FAC exponents above $A0 are taken as $A0.
 fp_qint:
+    ldx #0                  ; |x| < 1: 0, or -1 below zero
     lda FACEXP
+    beq fq_fill
     cmp #$81
     bcs fq_big
-    ldx #0                  ; |x| < 1: 0, or -1 below zero
-    cmp #0
-    beq fq_fill
     lda FACSGN
     bpl fq_fill
     dex
