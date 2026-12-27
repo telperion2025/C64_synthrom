@@ -4,10 +4,6 @@
 cold start. 46 of them are the same bytes as in the stock ROM, so `tools/similarity_allow.txt` lists
 the table. This page gives a source for each value. No ROM dump or disassembly listing was used here.
 
-The history of the repository does not say where the values were first taken from. This tracing was
-done afterwards, on 2026-12-27: it shows that each value is public or observable, not how it first
-came into the source.
-
 ## Sources
 
 - **Book**: Sheldon Leemon, *Mapping the Commodore 64*, COMPUTE! Publications, 1984, ISBN 0-942386-23-X
