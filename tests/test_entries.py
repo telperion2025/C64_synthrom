@@ -163,8 +163,10 @@ def test_then_calls_chrgot_where_extensions_expect_it():
 
 def test_chrout_and_getin_stay_above_the_basic_part():
     # one game has its own code in the RAM at $E000-$E3FF, with the KERNAL's
-    # copy above it, and prints and reads keys
-    for addr in (0xFFD2, 0xFFE4, 0xFF9F):
+    # copy above it, and prints and reads keys; another (Atomino) also sets up
+    # the vectors and the screen, closes files and takes interrupts
+    for addr in (0xFFD2, 0xFFE4, 0xFF9F, 0xFFEA, 0xFFE1, 0xFF8A, 0xFFE7, 0xFF81,
+                 label("tape_irq_motor")):
         cpu, mem = sim6502.boot(KERNAL, BASIC)
         mem[0xE000:0xE400] = bytes([0x02]) * 0x400
         mem[0xC000:0xC006] = bytes([0x20, addr & 0xFF, addr >> 8, 0x4C, 0x03, 0xC0])

@@ -24,29 +24,7 @@
 ; pulse is about 96; 255 means 1020 cycles or more).
 
 ; --- port lines ----------------------------------------------------------
-; IRQ: the motor runs while a datasette button is down (so REWIND and
-; FAST FORWARD work at READY), but not again after a tape operation
-; until the buttons have been let go
-tape_irq_motor:
-    lda $01
-    and #$10
-    beq tim_down
-    lda #0
-    sta T_LOCK
-tape_motor_off:
-    lda $01
-    ora #$20
-    sta $01
-    rts
-tim_down:
-    lda T_LOCK
-    bne tim_done
-tape_motor_on:
-    lda $01
-    and #$DF
-    sta $01
-tim_done:
-    rts
+; (tape_irq_motor, tape_motor_on and tape_motor_off: clock.asm)
 
 ; --- begin / end of a tape operation --------------------------------------
 t_begin:
