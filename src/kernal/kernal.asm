@@ -978,7 +978,8 @@ pd_wait:
 ; the screen editor's variables, without the VIC-II registers; clears the
 ; screen
 scr_init:
-    lda #$0E
+    lda #$06                ; blue on white, cyan border: the VIC-20's
+                            ; colours, chosen so as not to look like stock
 scr_colour:                 ; ($E536: programs come in with their colour in A)
     sta COLOR
     lda #10                 ; the editor's own variables only: programs that
@@ -1027,8 +1028,8 @@ vic_init:                   ; (sources: docs/c64/vic-start-values.md)
     .byte $00               ; $D01A no VIC interrupts
     .byte $00,$00,$00       ; $D01B-$D01D sprite priority, multicolour, X expand
     .byte $00,$00           ; $D01E-$D01F collisions
-    .byte $0E               ; $D020 border light blue
-    .byte $06               ; $D021 background blue
+    .byte $03               ; $D020 border cyan (stock: light blue)
+    .byte $01               ; $D021 background white (stock: blue)
     .byte $01,$02,$03,$04   ; $D022-$D025 other backgrounds, sprite multicolour 0
     .byte $00               ; $D026 sprite multicolour 1
     .byte $01,$02,$03,$04,$05,$06,$07,$0C   ; $D027-$D02E sprite colours

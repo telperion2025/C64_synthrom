@@ -574,6 +574,12 @@ def test_beat_it_reads_its_tune_from_the_basic_rom():
                 or 0x0801 <= p < 0x4000), "$%04X -> $%04X" % (a, p)
 
 
+def test_startup_colours():
+    # (the VIC-20's, not stock's; $ECB9 is where programs copy them from)
+    cpu, mem = sim6502.boot(KERNAL, BASIC)
+    assert (mem[0xD020] & 15, mem[0xD021] & 15, mem[0x0286]) == (3, 1, 6)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
