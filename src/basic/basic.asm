@@ -314,7 +314,9 @@ main_def:
     lda #$FF                ; direct mode
     sta CURLIN+1
     jsr read_line
-    jsr txt_buf
+    lda #0                  ; 1.3 ms: a typed RUN is some 5 ms faster than on
+    jsr delay               ; stock, and at just that speed Luna starts while a
+    jsr txt_buf             ; timer interrupt is due that it does not expect
     jsr CHRGET
     tax
     beq main_def            ; empty line
