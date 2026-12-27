@@ -185,8 +185,8 @@ It was dropped, because old programs rely on stock's light blue:
 - Programs that choose a blue or black background but leave the text colour as they find it lost something
   (Cybermen its maze walls, Richthofen's Revenge the score) or became hard to see (Defender 64, Cybotron).
 
-With the final colours, the games, cartridges, disks and tapes that had looked different were run again.
-Pro Boxing starts and the missing parts are back. What remains comes from the white background, and
+With the final screen, all games and cartridges and the 15 affected disks and tapes were run again: Pro
+Boxing starts, the missing parts are back, and nothing new stopped working. What remains comes from the white background, and
 no game is unplayable for it: white text on it cannot be seen in most of the intro page of two disks of the
 64'er magazine, in Air Support's "is loading" message and in the copyright line of the cartridge Bug Crusher.
 
