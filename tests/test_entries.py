@@ -538,6 +538,15 @@ def test_failed_open_leaves_the_file_in_the_table():
     assert (cpu.a, cpu.c, mem[0x98], mem[0x0259]) == (5, 1, 1, 2)
 
 
+def test_screen_part_of_cint_leaves_the_jiffy_timer_alone():
+    # (it runs on from IOINIT: the Serpentine cartridge copies the character
+    # set without SEI between two interrupts)
+    def setup(mem):
+        mem[0xDC04] = mem[0xDC05] = mem[0xDC0D] = mem[0xDC0E] = 0x55
+    _, mem = call(0xE518, setup=setup)
+    assert [mem[a] for a in (0xDC04, 0xDC05, 0xDC0D, 0xDC0E)] == [0x55] * 4
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

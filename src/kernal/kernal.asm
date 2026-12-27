@@ -958,8 +958,7 @@ home_row:
 
 ; CINT: VIC-II to the text screen at $0400, editor state, clear screen
 do_scinit:
-    jsr vic_regs
-    jsr scr_init
+    jsr $E518
 ; PAL or NTSC: the raster compare is line 311 (vic_init), which only a PAL
 ; VIC-II has: its flag in $D019 is up if that line has gone by since the
 ; registers were set (over a frame ago). $02A6 = 1 PAL, 0 NTSC; the jiffy
@@ -1131,8 +1130,9 @@ mem_bounds:
 .pin $FD15, do_restor
 .pin $FF5B, do_scinit
 .pin $FF5E, pal_detect      ; CINT after the screen: PAL/NTSC and the jiffy timer
-.pin $E518, do_scinit       ; CINT's screen part (here with the PAL check)
-.pin $E51B, scr_init        ; the same without the VIC-II registers
+.org $E518                  ; CINT's screen part; the jiffy timer goes on as it
+    jsr vic_regs            ; was: the Serpentine cartridge counts on that
+    jmp scr_init            ; ($E51B: the same without the VIC-II registers)
 .pin $E536, scr_colour      ; the same with the text colour in A
 .pin $E5A0, vic_regs
 ; the tape and disk messages, as programs' own loaders print them
