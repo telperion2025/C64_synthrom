@@ -75,7 +75,7 @@ The jump table alone is not the contract: much real software JSRs/JMPs straight 
 
 ### 3.3 Screen editor and keyboard [C]
 
-Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. The boot banner is our own: `** C64 SYNTHETIC ROM **` (Andrew, 2026-12-27). The startup screen differs from stock on purpose: the VIC-20's white background and cyan border, with stock's light blue text, which programs rely on (Andrew, 2026-12-27).
+Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. The boot banner is our own: `** C64 SYNTHETIC ROM **`, `COPYRIGHT 2026 DEAD SILICON` and `MIT LICENSE`, a row each (Andrew, 2026-12-27). The startup screen differs from stock on purpose: the VIC-20's white background and cyan border, with stock's light blue text, which programs rely on (Andrew, 2026-12-27).
 
 ### 3.4 BASIC 2.0 dialect (own implementation) [C on the dialect]
 

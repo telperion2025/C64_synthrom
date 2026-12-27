@@ -173,9 +173,10 @@ lines of the serial bus, the π and a tape 25 % too fast.
 ## The new startup screen
 
 After these results the startup screen was changed (Andrew, 2026-12-27): cyan border and white background, as
-on the VIC-20, the text still light blue, and the message `** C64 SYNTHETIC ROM **`. Two colour bytes of the KERNAL
-and the message in the BASIC ROM differ; every address stays as it was. The numbers above were measured
-before the change.
+on the VIC-20, the text still light blue, and a new message: `** C64 SYNTHETIC ROM **`, the copyright and the licence. READY. is two rows lower
+for it. To make room, the error messages now share the words that repeat (FILE, NOT, ILLEGAL and so on);
+they print as before. Two colour bytes of the KERNAL, the texts of the BASIC ROM and the addresses that
+point to them differ; no routine has moved. The numbers above were measured before the change.
 
 The VIC-20's blue text was tried first, on all 2,145 games, the 328 cartridges and the 328 tapes and disks.
 It was dropped, because old programs rely on stock's light blue:
