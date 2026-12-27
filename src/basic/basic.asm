@@ -314,8 +314,10 @@ main_def:
     lda #$FF                ; direct mode
     sta CURLIN+1
     jsr read_line
-    lda #0                  ; 1.3 ms: a typed RUN is some 5 ms faster than on
-    jsr delay               ; stock, and at just that speed Luna starts while a
+    jsr delay               ; 3.1 ms (read_line leaves A = 0): without this a
+    jsr delay_1ms           ; typed RUN is that much faster than on stock, and
+    jsr delay_1ms           ; some programs (Luna, Galaga 2021) hang when they
+                            ; start at another moment of the timer interrupt
     jsr txt_buf             ; timer interrupt is due that it does not expect
     jsr CHRGET
     tax
@@ -408,11 +410,7 @@ cr_n3:
     cmp #$3C                ; digits, colon, semicolon: never keywords
     bcc cr_copy
 cr_try:
-    jsr kw_match
-    bcs cr_tok
-    ldy #0
-    lda (TXTPTR),y
-    bcc cr_copy             ; (always)
+    jmp kw_match            ; goes on at cr_tok or cr_copy
 cr_tok:
     ldx #$20
     cmp #$8F                ; REM
@@ -444,8 +442,8 @@ txt_buf:                    ; TXTPTR = BUF - 1
     sta TXTPTR+1
     rts
 
-; the keyword at TXTPTR: C set, A = its token and TXTPTR on its last
-; character; C clear when none matches
+; the keyword at TXTPTR: to cr_tok with A = its token and TXTPTR on its last
+; character; to cr_copy with A = the character when none matches
 kw_match:
     lda #<kwtab             ; PTRA: the entry
     sta PTRA
@@ -485,11 +483,10 @@ km_full:
 km_hit:
     jsr add_txtptr
     lda CNT
-    sec
-    rts
+    jmp cr_tok
 km_fail:
-    clc
-    rts
+    lda (TXTPTR),y          ; (Y = 0)
+    jmp cr_copy
 
 ; --- program lines -------------------------------------------------------------
 
