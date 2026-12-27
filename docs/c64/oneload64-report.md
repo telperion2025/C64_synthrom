@@ -170,6 +170,31 @@ moving code to make room broke disk LOAD and SAVE for one commit; a check with a
 found it, not the unit tests. All are fixed, and the tests now check what SAVE sends to the drive, the
 lines of the serial bus, the π and a tape 25 % too fast.
 
+## The VIC-20 startup colours
+
+After these results the startup colours were changed to the VIC-20's: blue text on white with a cyan
+border (Andrew, 2026-12-27). Only three bytes of the KERNAL differ, and no timing changes. The numbers
+above were measured with stock's colours. All 2,145 games, the 328 cartridges and the 328 tapes and disks
+were then run again and compared with the runs before.
+
+Nearly all programs set their own colours and look as before. About 50 of the games look different, most of
+them without harm. The blue text harms a few old programs, which choose a blue or black background but
+leave the text colour as they find it:
+
+- Something vanishes, blue on blue: the maze walls in Cybermen, the score line in Richthofen's Revenge,
+  the instructions of Flying Saucers, part of Aqua Racer's menu, four lines of the options menu of the
+  cartridge Tank Wars.
+- Dark blue on black, hard to see: the landscape and scanner of Defender 64, the trees in C5 Clive,
+  parts of Cybotron, Killerwatt and Fruity, the text of the adventure Jewels of Babylon.
+
+On the tapes and disks:
+
+- **Pro Boxing (Artworx) no longer starts.** Its loader decodes itself with the text colour in `$0286` as the
+  key, so it needs stock's 14. After `POKE 646,14`, typed before loading, it starts. No other program run
+  here stopped working.
+- White on white: most of the intro page of two disks of the 64'er magazine, and Air Support's "is loading"
+  message.
+
 ## For review
 
 - `tools/similarity_allow.txt` has new entries: the key tables, which are now identical to stock's
