@@ -173,7 +173,7 @@ lines of the serial bus, the π and a tape 25 % too fast.
 ## The new startup screen
 
 After these results the startup screen was changed (Andrew, 2026-12-27): cyan border and white background, as
-on the VIC-20, the text still light blue, and the message `C64 SYNTHETIC ROM`. Two colour bytes of the KERNAL
+on the VIC-20, the text still light blue, and the message `** C64 SYNTHETIC ROM **`. Two colour bytes of the KERNAL
 and the message in the BASIC ROM differ; every address stays as it was. The numbers above were measured
 before the change.
 
