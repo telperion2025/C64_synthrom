@@ -1261,7 +1261,9 @@ def _find(lines, text):
 
 def case_boot_banner_ready(v):
     s = v.screen()
-    assert _find(s, "** C64 SYNTHETIC ROM **") >= 0, "\n".join(s)
+    rows = [ln.strip() for ln in s[:5]]
+    assert rows == ["** C64 SYNTHETIC ROM **", "COPYRIGHT 2026 DEAD SILICON", "MIT LICENSE", "",
+                    "READY."], "\n".join(s)
     assert _find(s, "READY.") >= 0, "\n".join(s)
 
 

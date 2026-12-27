@@ -891,7 +891,7 @@ tbl_print:
     lda (INDEX2),y
     and #$7F
 tp_loop:
-    jsr CHROUT
+    jsr txt_out
     iny
     lda (INDEX2),y
     beq tp_done
