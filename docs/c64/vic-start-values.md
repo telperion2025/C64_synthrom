@@ -2,8 +2,8 @@
 
 `vic_init` in `src/kernal/kernal.asm` holds the 47 values our KERNAL writes to `$D000`-`$D02E` at a
 cold start. 44 of them are the same bytes as in the stock ROM, so `tools/similarity_allow.txt` lists
-the table. The border and background colours are our own: with the text colour 6 (`$0286`) they are the
-VIC-20's blue on white with a cyan border. This page gives a source for each of the other values.
+the table. The border and background colours are our own choice, the VIC-20's: white with a cyan border. The
+text colour (`$0286`, not in this table) stays 14, light blue. This page gives a source for each of the other values.
 None of the sources below is a ROM dump or a disassembly listing.
 
 ## Sources

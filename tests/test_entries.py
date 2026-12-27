@@ -575,9 +575,10 @@ def test_beat_it_reads_its_tune_from_the_basic_rom():
 
 
 def test_startup_colours():
-    # (the VIC-20's, not stock's; $ECB9 is where programs copy them from)
+    # (border and background are the VIC-20's, the text colour is stock's:
+    # the loader of Pro Boxing decodes itself with it)
     cpu, mem = sim6502.boot(KERNAL, BASIC)
-    assert (mem[0xD020] & 15, mem[0xD021] & 15, mem[0x0286]) == (3, 1, 6)
+    assert (mem[0xD020] & 15, mem[0xD021] & 15, mem[0x0286]) == (3, 1, 14)
 
 
 def main():
