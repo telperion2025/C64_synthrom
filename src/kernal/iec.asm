@@ -362,9 +362,8 @@ do_open:
     sta FAT,x
     cmp #1
     bne open_not_tape
-    jsr tape_open
-    bcs open_absent
-    rts
+    jmp tape_open           ; (a failed OPEN leaves the file in the table, as
+                            ; stock: a program may go on to CHKIN and CLOSE)
 open_not_tape:
     cmp #2
     bne open_not_rs232
@@ -372,13 +371,9 @@ open_not_tape:
 open_not_rs232:
     cmp #4
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
-    jsr ser_open
-    bcs open_absent
+    jmp ser_open
 open_ok:
     clc
-    rts
-open_absent:                ; give the table entry back (A = the error, C set)
-    dec LDTND
     rts
 
 ; LISTEN FA, then SECOND A

@@ -530,6 +530,14 @@ def test_what_ready_leaves_in_the_zero_page():
     assert bytes(mem[text:text + 7]) == b"\rREADY."
 
 
+def test_failed_open_leaves_the_file_in_the_table():
+    def setup(mem):
+        mem[0xB8], mem[0xB9], mem[0xBA], mem[0xB7] = 2, 0, 8, 1
+        mem[0xDD00] = 0xC7                          # (nobody pulls DATA down)
+    cpu, mem = call(0xFFC0, setup=setup)
+    assert (cpu.a, cpu.c, mem[0x98], mem[0x0259]) == (5, 1, 1, 2)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
