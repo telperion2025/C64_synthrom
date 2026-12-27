@@ -1261,7 +1261,7 @@ def _find(lines, text):
 
 def case_boot_banner_ready(v):
     s = v.screen()
-    assert _find(s, "C64 SYNTHETIC ROM") >= 0, "\n".join(s)
+    assert _find(s, "** C64 SYNTHETIC ROM **") >= 0, "\n".join(s)
     assert _find(s, "READY.") >= 0, "\n".join(s)
 
 
@@ -1333,7 +1333,7 @@ def case_screen_scrolls(v):
         v.type_keys("PRINT %d\r" % (n + 1), run_s=0.6)
     s = v.screen()
     # 42 lines of output plus banner: the top must have scrolled away
-    assert _find(s, "C64 SYNTHETIC") < 0, "\n".join(s)
+    assert _find(s, "** C64 SYNTHETIC") < 0, "\n".join(s)
     assert s[-1].strip() == "", "\n".join(s)
     assert s[-2].strip() == "READY." and s[-4].strip() == "14", "\n".join(s)
 

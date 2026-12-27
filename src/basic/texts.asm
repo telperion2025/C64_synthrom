@@ -237,9 +237,9 @@ err_in:
 ; (last, so that READY. is in page $A3: programs find $A3 in $23)
 banner:
     .byte $93
-    .text "C64 SYNTHETIC ROM"
+    .text "** C64 SYNTHETIC ROM **"
     .byte $0D,0
-    .byte 0,0,0,0,0,0,0,0,0,0,0     ; free (the texts below keep their addresses)
+    .byte 0,0,0,0,0           ; free (the texts below keep their addresses)
 ready_txt:
     .byte $0D
     .text "READY."
