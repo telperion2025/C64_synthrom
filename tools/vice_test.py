@@ -1261,7 +1261,7 @@ def _find(lines, text):
 
 def case_boot_banner_ready(v):
     s = v.screen()
-    assert _find(s, "**** SYNTH C64 BASIC V2 ****") >= 0, "\n".join(s)
+    assert _find(s, "C64 SYNTHETIC ROM") >= 0, "\n".join(s)
     assert _find(s, "READY.") >= 0, "\n".join(s)
 
 
@@ -1333,7 +1333,7 @@ def case_screen_scrolls(v):
         v.type_keys("PRINT %d\r" % (n + 1), run_s=0.6)
     s = v.screen()
     # 42 lines of output plus banner: the top must have scrolled away
-    assert _find(s, "**** SYNTH") < 0, "\n".join(s)
+    assert _find(s, "C64 SYNTHETIC") < 0, "\n".join(s)
     assert s[-1].strip() == "", "\n".join(s)
     assert s[-2].strip() == "READY." and s[-4].strip() == "14", "\n".join(s)
 
@@ -1668,7 +1668,7 @@ def _check_cart_start(m):
     assert m[0x0282] == 0x08 and word(0x0283) == 0xA000 and m[0x0288] == 0x04, m[0x0281:0x0289].hex()
     assert m[0x02A6] == 1, "PAL machine not seen ($02A6 = %d)" % m[0x02A6]
     assert m[0x0400:0x07E8] == b" " * 1000, "screen not cleared"
-    assert m[0x0286] == 0x06 and m[0x0289] == 10, "text colour, keyboard buffer size"
+    assert m[0x0286] == 0x0E and m[0x0289] == 10, "text colour, keyboard buffer size"
     assert m[0x00CC] != 0, "the cursor would flash over the cartridge's screen"
     assert word(0x00D1) == 0x0400 and word(0x00F3) == 0xD800 and m[0xD3] == m[0xD6] == 0, "cursor not home"
     assert all(0xA0 <= hi < 0xC0 or hi >= 0xE0 for hi in m[0x0301:0x030C:2]), m[0x0300:0x030C].hex()
@@ -1710,7 +1710,7 @@ def case_cart_start_entries(v):
     v.resume(1.5)
     v.type_keys("PRINT 6*7\r")
     scr = v.screen()
-    assert any("BASIC V2" in ln for ln in scr), "no banner\n" + "\n".join(scr)
+    assert any("SYNTHETIC ROM" in ln for ln in scr), "no banner\n" + "\n".join(scr)
     assert " 42" in scr, "BASIC does not answer\n" + "\n".join(scr)
 
 

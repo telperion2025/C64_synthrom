@@ -170,30 +170,24 @@ moving code to make room broke disk LOAD and SAVE for one commit; a check with a
 found it, not the unit tests. All are fixed, and the tests now check what SAVE sends to the drive, the
 lines of the serial bus, the π and a tape 25 % too fast.
 
-## The VIC-20 startup colours
+## The new startup screen
 
-After these results the startup colours were changed to the VIC-20's: blue text on white with a cyan
-border (Andrew, 2026-12-27). Only three bytes of the KERNAL differ, and no timing changes. The numbers
-above were measured with stock's colours. All 2,145 games, the 328 cartridges and the 328 tapes and disks
-were then run again and compared with the runs before.
+After these results the startup screen was changed (Andrew, 2026-12-27): cyan border and white background, as
+on the VIC-20, the text still light blue, and the message `C64 SYNTHETIC ROM`. Two colour bytes of the KERNAL
+and the message in the BASIC ROM differ; every address stays as it was. The numbers above were measured
+before the change.
 
-Nearly all programs set their own colours and look as before. About 50 of the games look different, most of
-them without harm. The blue text harms a few old programs, which choose a blue or black background but
-leave the text colour as they find it:
+The VIC-20's blue text was tried first, on all 2,145 games, the 328 cartridges and the 328 tapes and disks.
+It was dropped, because old programs rely on stock's light blue:
 
-- Something vanishes, blue on blue: the maze walls in Cybermen, the score line in Richthofen's Revenge,
-  the instructions of Flying Saucers, part of Aqua Racer's menu, four lines of the options menu of the
-  cartridge Tank Wars.
-- Dark blue on black, hard to see: the landscape and scanner of Defender 64, the trees in C5 Clive,
-  parts of Cybotron, Killerwatt and Fruity, the text of the adventure Jewels of Babylon.
+- Pro Boxing (Artworx) did not start. Its loader decodes itself with the text colour in `$0286` as the key.
+- Programs that choose a blue or black background but leave the text colour as they find it lost something
+  (Cybermen its maze walls, Richthofen's Revenge the score) or became hard to see (Defender 64, Cybotron).
 
-On the tapes and disks:
-
-- **Pro Boxing (Artworx) no longer starts.** Its loader decodes itself with the text colour in `$0286` as the
-  key, so it needs stock's 14. After `POKE 646,14`, typed before loading, it starts. No other program run
-  here stopped working.
-- White on white: most of the intro page of two disks of the 64'er magazine, and Air Support's "is loading"
-  message.
+With the final colours, the games, cartridges, disks and tapes that had looked different were run again.
+Pro Boxing starts and the missing parts are back. What remains comes from the white background, and
+no game is unplayable for it: white text on it cannot be seen in most of the intro page of two disks of the
+64'er magazine, in Air Support's "is loading" message and in the copyright line of the cartridge Bug Crusher.
 
 ## For review
 
