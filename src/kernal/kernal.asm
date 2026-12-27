@@ -1013,7 +1013,7 @@ vr_vic:
     bne vr_vic
     rts
 .pin $ECB9, vic_init       ; (programs copy it to $D000 themselves)
-vic_init:
+vic_init:                   ; (sources: docs/c64/vic-start-values.md)
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0   ; sprite positions
     .byte $9B               ; $D011 text on, 25 rows, scroll 3
     .byte $37               ; $D012 (and $D011 bit 7) raster compare: line 311,
