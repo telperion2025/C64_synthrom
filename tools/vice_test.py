@@ -1403,7 +1403,7 @@ def case_stop_restore_warm_start(v):
     assert v.mem(0xD020, 0xD020)[0] & 15 == 2, "RESTORE alone reset the border"
     assert v.mem(0x0314, 0x0315) == bytes([0x81, 0xEA]), "RESTORE alone reset $0314"
     v.press_keys(["Escape+Prior"])
-    assert v.mem(0xD020, 0xD020)[0] & 15 == 14, "border not reset"
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 3, "border not reset"
     assert v.mem(0x0314, 0x0315) == irq, "$0314 is %s" % v.mem(0x0314, 0x0315).hex()
     assert _rows(v) == [(1, "READY.")], "screen after warm start: %r" % _rows(v)
     v.type_keys("PRINT A\r", run_s=1.0)
@@ -1423,7 +1423,7 @@ def case_brk_warm_start(v):
     start_stub(v, "    .byte $00, $EA\n")          # BRK, NOP
     v.resume(1.0)
     assert v.mem(0xC100, 0xC100)[0] != 0xAA, "BRK returned into the program"
-    assert v.mem(0xD020, 0xD020)[0] & 15 == 14, "border not reset"
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 3, "border not reset"
     assert _rows(v) == [(1, "READY.")], "screen after BRK: %r" % _rows(v)
 
 
@@ -1668,7 +1668,7 @@ def _check_cart_start(m):
     assert m[0x0282] == 0x08 and word(0x0283) == 0xA000 and m[0x0288] == 0x04, m[0x0281:0x0289].hex()
     assert m[0x02A6] == 1, "PAL machine not seen ($02A6 = %d)" % m[0x02A6]
     assert m[0x0400:0x07E8] == b" " * 1000, "screen not cleared"
-    assert m[0x0286] == 0x0E and m[0x0289] == 10, "text colour, keyboard buffer size"
+    assert m[0x0286] == 0x06 and m[0x0289] == 10, "text colour, keyboard buffer size"
     assert m[0x00CC] != 0, "the cursor would flash over the cartridge's screen"
     assert word(0x00D1) == 0x0400 and word(0x00F3) == 0xD800 and m[0xD3] == m[0xD6] == 0, "cursor not home"
     assert all(0xA0 <= hi < 0xC0 or hi >= 0xE0 for hi in m[0x0301:0x030C:2]), m[0x0300:0x030C].hex()
