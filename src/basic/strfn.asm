@@ -1,23 +1,5 @@
 ; String functions: STR$, VAL, ASC, CHR$, LEFT$, RIGHT$, MID$.
 
-; STR$(x): x as PRINT shows it (a space or minus first)
-fn_str:
-    jsr fp_fout             ; A/Y = the text, ending in 0
-; a new temporary string holding the zero-terminated text at A/Y
-str_text:
-    sta INDEX
-    sty INDEX+1
-    ldy #$FF
-st_len:
-    iny
-    lda (INDEX),y
-    bne st_len
-    tya
-    jsr str_alloc           ; (a collection keeps INDEX)
-    jsr copy_str
-    lda SALEN
-    jmp str_made
-
 ; VAL(s$): the number at the start of s$ (0 when none), read as FIN reads
 ; program text: the byte after the string is 0 while it is read
 fn_val:

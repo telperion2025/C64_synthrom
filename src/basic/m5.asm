@@ -4,26 +4,7 @@
 ; SYS address: A, X, Y and P come from $030C-$030F and go back there
 do_sys:
     jsr getadr
-sys_go:
-    lda #>sys_back+$FFFF    ; the routine's RTS lands on sys_back
-    pha
-    lda #<sys_back+$FFFF
-    pha
-    ldy $030E
-    ldx $030D
-    lda $030F
-    pha
-    lda $030C
-    plp
-    jmp (LINNUM)
-sys_back:
-    php
-    sty $030E
-    stx $030D
-    sta $030C
-    pla
-    sta $030F
-    rts
+    jmp sys_go              ; (in the KERNAL, at $E130)
 
 ; WAIT address, mask [, xor]: until ((PEEK(address) EOR xor) AND mask) <> 0
 do_wait:

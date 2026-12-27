@@ -243,7 +243,7 @@ def test_small_entries_of_disk_loaders():
     assert mem[0xDC05] == 0x40
     rom = open(KERNAL, "rb").read()
     assert rom[0x0260] == ord("#")                  # a buffer's name for OPEN
-    for a, name in ((0xE12A, "do_sys"), (0xE147, "sys_back"), (0xE16F, "lsv_run"),
+    for a, name in ((0xE12A, "do_sys"), (0xE16F, "lsv_run"),
                     (0xE25A, "nam_str")):
         assert target(rom, a) == label(name, "basic"), "$%04X" % a
 
@@ -547,6 +547,19 @@ def test_screen_part_of_cint_leaves_the_jiffy_timer_alone():
         mem[0xDC04] = mem[0xDC05] = mem[0xDC0D] = mem[0xDC0E] = 0x55
     _, mem = call(0xE518, setup=setup)
     assert [mem[a] for a in (0xDC04, 0xDC05, 0xDC0D, 0xDC0E)] == [0x55] * 4
+
+
+def test_sys_from_linnum_needs_only_the_kernal():
+    # (Bouncing Ball calls it with its own code in place of the BASIC ROM)
+    assert (label("sys_go"), label("sys_back")) == (0xE130, 0xE147)
+
+    def setup(mem):
+        mem[0x14], mem[0x15] = 0x00, 0xC1
+        mem[0x030C:0x0310] = bytes([1, 2, 3, 0x21])
+        mem[0xC100:0xC104] = bytes([0xE8, 0xC8, 0x18, 0x60])    # INX INY CLC RTS
+        mem[0xA000:0xC000] = bytes([0x02]) * 0x2000
+    _, mem = call(0xE130, setup=setup)
+    assert (mem[0x030C], mem[0x030D], mem[0x030E], mem[0x030F] & 1) == (1, 3, 4, 0)
 
 
 def main():

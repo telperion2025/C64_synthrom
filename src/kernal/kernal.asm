@@ -1460,8 +1460,31 @@ no_cart:
 .pin $E5B4, kbd_getkey      ; the first key in the buffer (there is one)
 .pin $FC93, tape_off
 .pin $F6BC, udt_stop
-.pin $E147, B_sys_back      ; (a program loaded over the stack returns here)
-.pin $E130, B_sys_go        ; SYS with the address in LINNUM
+; SYS with the address in LINNUM. All of it is here because compiled programs
+; use it with their own code in the RAM under the BASIC ROM (Bouncing Ball);
+; a program loaded over the stack returns to sys_back, $E147.
+.org $E130
+sys_go:
+    lda #>sys_back+$FFFF    ; the routine's RTS lands on sys_back
+    pha
+    lda #<sys_back+$FFFF
+    pha
+    ldy $030E
+    ldx $030D
+    lda $030F
+    pha
+    lda $030C
+    plp
+    jmp (LINNUM)
+.org $E147
+sys_back:
+    php
+    sty $030E
+    stx $030D
+    sta $030C
+    pla
+    sta $030F
+    rts
 .org $E59A                  ; the screen registers, then the cursor home
     jsr vic_regs
     jmp scr_home
