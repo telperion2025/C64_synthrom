@@ -38,13 +38,13 @@ ns_ready:
 ; A = the statement's first character (flags from CHRGET)
 exec_stmt:
     beq es_done             ; empty statement
-    sec
-    sbc #$80
-    bcc es_let
+    eor #$80
+    bmi es_let
     cmp #$23                ; $80-$A2 have handlers
     bcs es_go
     asl a
     tay
+    nop                     ; (keeps $B560 as Beat It! needs it: test_entries)
     lda stmt_tab+1,y        ; (the table holds each address - 1)
     pha
     lda stmt_tab,y

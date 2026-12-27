@@ -1,6 +1,6 @@
 # OneLoad64: a whole games collection on our ROMs
 
-Run on 2026-12-25/26 with the OneLoad64 Games Collection v5 and VICE 3.9 (x64sc). Every program ran
+Run on 2026-12-25 to 27 with the OneLoad64 Games Collection v5 and VICE 3.9 (x64sc). Every program ran
 twice with the same input at the same frames: once on the stock ROMs (901227-03 and 901226-01) and
 once on ours. Tools: [`tools/oltrace`](../../tools/oltrace/README.md). No game, stock ROM image or
 result is in the repository.
@@ -9,13 +9,14 @@ result is in the repository.
 
 | What | In the collection | Run | Result on our ROMs |
 |---|---|---|---|
-| Single-file games | 2,145 | 2,145 | same: 1,581. Plays, other course: 553. Does not work: 11 |
-| Cartridges | 405 | 328 | same: 246. Plays, other course: 79. Does not work: 3 |
+| Single-file games | 2,145 | 2,145 | same: 1,579. Plays, other course: 555. Does not work: 11 |
+| Cartridges | 405 | 328 | same: 244. Plays, other course: 81. Does not work: 3 |
 | Original disks | 309 | 278 | works: 271. Does not work: 5. Nothing to compare: 2 |
 | Original tapes | 1,794 | 50 | works: 45. Does not work: 4. Nothing to compare: 1 |
 
-All of these runs are of one and the same build, commit 9ff3d2e. The only change after it is that SYS at
-`$E130` sits in the KERNAL altogether.
+All of these runs are of one and the same build, commit ffb1ce8. The only change after it is 11 bytes in one
+routine of BASIC, for Beat It! (below); nothing else in the ROMs moved. Beat It! and 300 other games, picked at
+random, ran again with it: 285 of the 300 ran exactly as before, 15 took another course.
 
 "Same" means that from the third picture on (1,800 frames, seven pictures) our run looks like the stock
 run and ran the same code. "Plays, other course" means that the game runs, but one press of the
@@ -68,6 +69,13 @@ The games found much that our own tests had not. By kind:
   `$F6E6` to switch STOP off, or set the warm start vector to `$A47B` for a quiet return. Rollin uses
   `$FF09`, `$FF43`, `$FF4F` and `$FF50` as the masks for the four joystick directions.
 - **Interrupt timing.** The key scan and CHROUT are as short and as interruptible as stock's.
+- **The moment a typed RUN takes effect.** Ours reached the program some 3 ms before stock's. Some
+  programs switch the timer interrupt off without clearing one that is waiting, and hang if it comes just then.
+  At the old speed Luna hung in 11 of 12 starts, and with half the difference Galaga (2021) in all of 22. Now RUN is within
+  0.3 ms of stock: Luna starts 12 times of 12, Galaga 39 of 40.
+- **ROM bytes taken for data.** Beat It! starts its tune while the BASIC ROM still covers its tables, follows the
+  pointers it finds at `$B500`, `$B530` and `$B560`, and goes round for ever when one leads to `$FF`. That depended on
+  the build; a test now checks it.
 - **Where our code lies.** Atomino copies the KERNAL to the RAM under it, but only from `$E400` on, and
   goes on with that copy. A piece of our interrupt lay below `$E400`, or not, from one build to the next.
   Bouncing Ball calls SYS at `$E130` with the BASIC ROM switched off, so all of SYS is in the KERNAL now.
@@ -113,8 +121,8 @@ These do not work as on stock:
 | Spider | loads and shows its intro; its BASIC extension is a patched copy of the stock BASIC ROM |
 | Rainbow Walker, Necromancer | decode themselves with, or take a memory setting from, bytes of the stock ROMs |
 | Bomb Mania, Pro Boxing | compiled BASIC, see below |
-| Eye of Horus | chance: its loader leaves the interrupt vector half written for a moment. Started a little later, it crashed on stock in 2 of 3 tries and on ours in 1 of 3 |
-| Luna | chance: the game switches the timer interrupt off without clearing one that is waiting, and then hangs. That needs an interrupt in a very short moment: ours hung in 1 of 30 tries, stock in none of 30 |
+| Eye of Horus | chance: its loader leaves the interrupt vector half written for a moment. With RUN typed at 21 moments it crashed 4 times on stock and 7 times on ours |
+| Stealth | chance: the game copies a bit of the raster position into its interrupt setting, and hangs if it does so in the lower border. With RUN typed at 20 moments it started 13 times on stock and 12 times on ours. In the last full run it hung on ours; the table counts it as working |
 | Maxwell Manor | chance: the NTSC version on a PAL machine. With the start moved by a few frames, its loader hung on stock in 2 of 4 tries and on ours in 1 of 4 |
 | Krystals of Zong, Fast Break, Minit Man | stock itself showed only an empty screen here, so nothing to compare |
 | Mission on Thunderhead, Andy Capp | the reverse: garbled or stuck on stock in this rig, plays on ours |

@@ -562,6 +562,18 @@ def test_sys_from_linnum_needs_only_the_kernal():
     assert (mem[0x030C], mem[0x030D], mem[0x030E], mem[0x030F] & 1) == (1, 3, 4, 0)
 
 
+def test_beat_it_reads_its_tune_from_the_basic_rom():
+    # (its player starts with the BASIC ROM still in place of its own tables:
+    # it follows the pointers at these addresses, and goes round for ever when
+    # one of them leads to $FF. In the ROM we know what is there; $0801-$3FFF
+    # is the game itself; the rest of the RAM is anybody's guess)
+    rom = open(BASIC, "rb").read()
+    for a in (0xB500, 0xB530, 0xB560):
+        p = rom[a - 0xA000] | rom[a - 0x9FFF] << 8
+        assert (0xA000 <= p < 0xC000 and rom[p - 0xA000] != 0xFF
+                or 0x0801 <= p < 0x4000), "$%04X -> $%04X" % (a, p)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
