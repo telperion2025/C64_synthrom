@@ -174,7 +174,7 @@ lines of the serial bus, the π and a tape 25 % too fast.
 
 - `tools/similarity_allow.txt` has new entries: the key tables, which are now identical to stock's
   (programs read them), the VIC-II start values, the default vectors, the reset sequence at `$FCEF` and
-  the BASIC start words. Each entry has its reason. They are data or the documented order of calls, but
-  **a person should confirm them**.
+  the BASIC start words. Each entry has its reason. The reset sequence is code in the documented order
+  of calls, the others are data. Andrew accepted all six on 2026-12-27.
 - Both ROMs are full. A fix that needs more than a few bytes needs room made for it first. SAVE to disk
   does not look at the STOP key for that reason.

@@ -1,8 +1,9 @@
-# Where the VIC-II start values come from
+# Public sources for the VIC-II start values
 
 `vic_init` in `src/kernal/kernal.asm` holds the 47 values our KERNAL writes to `$D000`-`$D02E` at a
 cold start. 46 of them are the same bytes as in the stock ROM, so `tools/similarity_allow.txt` lists
-the table. This page gives a source for each value. No ROM dump or disassembly listing was used here.
+the table. This page gives a source for each value. None of the
+sources below is a ROM dump or a disassembly listing.
 
 ## Sources
 
