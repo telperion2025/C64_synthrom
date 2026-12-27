@@ -75,7 +75,7 @@ The jump table alone is not the contract: much real software JSRs/JMPs straight 
 
 ### 3.3 Screen editor and keyboard [C]
 
-Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. **[TBD]** the boot banner: byte-identical text keeps full clone fidelity but embeds a Commodore trademark; candidate resolutions: (a) ship the identical string (behavioural clone; the ROM already clones everything else), (b) a synthetic variant with a build-time switch. Decide at M2.
+Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. **[TBD]** the boot banner: byte-identical text keeps full clone fidelity but embeds a Commodore trademark; candidate resolutions: (a) ship the identical string (behavioural clone; the ROM already clones everything else), (b) a synthetic variant with a build-time switch. Decide at M2. The startup colours differ from stock on purpose: blue text on white with a cyan border, as on the VIC-20 (Andrew, 2026-12-27).
 
 ### 3.4 BASIC 2.0 dialect (own implementation) [C on the dialect]
 
