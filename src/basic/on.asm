@@ -1,8 +1,10 @@
 ; ON expr GOTO / GOSUB
 
 ; --- ON expr GOTO / GOSUB line[,line...] ------------------------------------------
+; The line numbers are counted off; nothing happens when the value is 0 or
+; larger than the list.
 do_on:
-    jsr getbyt
+    jsr getbyt              ; the value, 0 to 255
     stx CNT
     jsr CHRGOT
     cmp #$89                ; GOTO
@@ -11,16 +13,16 @@ do_on:
     beq on_tok
     jmp syntax_err
 on_tok:
-    pha
+    pha                     ; which one
 on_loop:
-    dec CNT
-    bne on_next
+    dec CNT                 ; is it this number?
+    bne on_next             ; 0-255, unsigned
     pla                     ; as if GOTO or GOSUB stood before this number
-    jmp exec_stmt
+    jmp exec_stmt           ; (its handler reads the line number)
 on_next:
     jsr CHRGET
-    jsr linget
-    cmp #$2C
+    jsr linget              ; read a number and forget it
+    cmp #$2C                ; more of them?
     beq on_loop
     pla                     ; past the list: the next statement
     rts

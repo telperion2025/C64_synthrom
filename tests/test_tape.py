@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 import tape
@@ -27,6 +28,7 @@ def test_byte_pulses():
     assert len(p) == 20
 
 
+# The first pulse of each of the nine pairs is medium for a 1.
 def test_check_bit_makes_ones_odd():
     for b in range(256):
         p = tape.byte_pulses(b)
@@ -34,6 +36,7 @@ def test_check_bit_makes_ones_odd():
         assert ones % 2 == 1, "byte $%02X" % b
 
 
+# Type, start, end, 16 characters of name, and spaces to the end.
 def test_header_layout():
     h = tape.header(tape.T_PRG_ABS, 0xC000, 0xC123, "GAME")
     assert len(h) == tape.HEADER_LEN
@@ -43,6 +46,7 @@ def test_header_layout():
     assert h[21:] == b" " * (192 - 21)
 
 
+# Each block is on the tape twice, and both copies are read.
 def test_block_both_copies():
     data = bytes(range(40))
     blocks = tape.decode_blocks(tape.block_pulses(data, leader=100))
@@ -54,15 +58,16 @@ def test_bad_checksum_seen():
     # flip bit 0 of the first data byte in the first copy (both bit pulses);
     # the check bit is flipped too, so parity still passes: only the
     # checksum catches it
-    start = 50 + 9 * 20
-    i = start + 2
+    start = 50 + 9 * 20  # leader, countdown of 9 bytes
+    i = start + 2  # bit 0 of the byte
     p[i:i + 2] = [MEDIUM, SHORT]
-    j = start + 18
+    j = start + 18  # the check bit
     p[j:j + 2] = [MEDIUM, SHORT] if p[j] == SHORT else [SHORT, MEDIUM]
     blocks = tape.decode_blocks(p)
     assert blocks[0][2] is False and blocks[1][2] is True
 
 
+# A program written to a .TAP file and read back.
 def test_tap_roundtrip():
     data = bytes((i * 7 + 3) & 0xFF for i in range(500))
     pulses = tape.program_pulses("PROG", 0x0801, data)
@@ -73,7 +78,7 @@ def test_tap_roundtrip():
     files = tape.files_on_tape(back)
     assert len(files) == 1
     hdr, body = files[0]
-    assert hdr[0] == tape.T_PRG and hdr[1:5] == bytes([0x01, 0x08, 0xF5, 0x09])
+    assert hdr[0] == tape.T_PRG and hdr[1:5] == bytes([0x01, 0x08, 0xF5, 0x09])  # $0801 and $0801 + 500
     assert body == data
 
 
@@ -88,6 +93,8 @@ def test_data_file_blocks():
     assert tape.data_file_bytes(firsts[1:4]) == data
 
 
+# With no fault the pulses stay as they are; with speed, flutter and jitter
+# each one stays within the limits asked for.
 def test_worn_tape():
     p = tape.block_pulses(b"WORN", leader=200)
     assert tape.worn(p) == p
@@ -97,6 +104,9 @@ def test_worn_tape():
     assert slow == tape.worn(p, speed=0.9, flutter=0.03, jitter=24)   # seeded
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

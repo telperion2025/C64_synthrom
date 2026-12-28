@@ -5,6 +5,7 @@ from either tool)."""
 import os
 import sys
 
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 import asm6502
@@ -57,11 +58,13 @@ SIM_INLINE = {0x00, 0xEA, 0x4C, 0x6C, 0x20, 0x60, 0x40, 0x48, 0x68, 0x08, 0x28,
               0x18, 0x38, 0x58, 0x78, 0xB8, 0xD8, 0xF8,
               0xE8, 0xC8, 0xCA, 0x88}
 
+# The modes have the same names in both tables; this list says so for each.
 SIM_MODE_NAMES = {"imm": "imm", "zp": "zp", "zpx": "zpx", "zpy": "zpy",
                   "abs": "abs", "abx": "abx", "aby": "aby",
                   "izx": "izx", "izy": "izy", "acc": "acc", "impl": "impl"}
 
 
+# {opcode: (mnemonic, mode)}; no opcode may stand for two instructions.
 def all_reference_opcodes():
     out = {}
     for mn, modes in REFERENCE.items():
@@ -71,6 +74,7 @@ def all_reference_opcodes():
     return out
 
 
+# The simulator reads operands the right way for every opcode.
 def test_sim_modes_match_reference():
     ref = all_reference_opcodes()
     for op, (mn, mode) in ref.items():
@@ -81,6 +85,7 @@ def test_sim_modes_match_reference():
             "sim $%02X: got %s, want %s (%s)" % (op, sim6502.OP_MODES[op], mode, mn)
 
 
+# And it knows all the official opcodes and no others.
 def test_sim_covers_exactly_the_official_set():
     ref = all_reference_opcodes()
     handled = set(sim6502.OP_MODES) | SIM_INLINE
@@ -89,6 +94,7 @@ def test_sim_covers_exactly_the_official_set():
         sorted(hex(o) for o in handled ^ set(ref))
 
 
+# The four that are easily mixed up: LDX goes with Y, LDY with X.
 def test_sim_late_indexed_modes():
     assert sim6502.OP_MODES[0xB6] == "zpy"   # LDX zp,Y
     assert sim6502.OP_MODES[0xB4] == "zpx"   # LDY zp,X
@@ -96,6 +102,7 @@ def test_sim_late_indexed_modes():
     assert sim6502.OP_MODES[0xBE] == "aby"   # LDX abs,Y
 
 
+# The bits of the status byte that are not real flags.
 def test_sim_pushed_status_has_b_flag():
     cpu = sim6502.CPU(bytearray(65536))
     f = cpu.flags()
@@ -103,6 +110,7 @@ def test_sim_pushed_status_has_b_flag():
     assert f & 0x20 and f & 0x08, "bits 5 and 3 are always set when pushed"
 
 
+# The assembler's table for instructions with several modes.
 def test_assembler_grid_matches_reference():
     for mn, modes in REFERENCE.items():
         for mode, op in modes.items():
@@ -111,6 +119,7 @@ def test_assembler_grid_matches_reference():
                     "asm %s %s: got $%02X want $%02X" % (mn, mode, asm6502.GRID[mn][mode], op)
 
 
+# The assembler's one-byte instructions, shifts on A and branches.
 def test_assembler_implied_matches_reference():
     for mn, modes in REFERENCE.items():
         for mode, op in modes.items():
@@ -125,6 +134,7 @@ def test_assembler_implied_matches_reference():
                     "asm %s rel: got $%02X want $%02X" % (mn, asm6502.OPS.get(mn), op)
 
 
+# The remaining ones that have an immediate or absolute form.
 def test_assembler_derived_imm_abs_match_reference():
     for mn, modes in REFERENCE.items():
         for mode in ("imm", "abs"):
@@ -137,6 +147,9 @@ def test_assembler_derived_imm_abs_match_reference():
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 if __name__ == "__main__":
     failed = 0
     for t in TESTS:

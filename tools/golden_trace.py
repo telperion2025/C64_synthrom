@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from petscii import ram_hash, screen_grid, screen_hash
 from vice_headless import ViceSession
 
+# The parts of memory that are hashed, both addresses included.
 RAM_REGIONS = [
     ("zero_page", 0x0000, 0x00FF),
     ("buffers", 0x0200, 0x03FF),
@@ -19,6 +20,8 @@ RAM_REGIONS = [
 ]
 
 
+# Run the program for some seconds on one ROM set and take the hashes and the
+# screen text.
 def capture_trace(vice_bin, rom_dir, program, run_seconds, port):
     session = ViceSession(vice_bin=vice_bin, port=port,
                           basic=os.path.join(rom_dir, "basic.bin"),
@@ -39,6 +42,9 @@ def capture_trace(vice_bin, rom_dir, program, run_seconds, port):
         session.quit()
 
 
+# The report in Markdown: a table of the regions, and the screen lines that
+# differ. Only the hashes are compared, so the ROMs' own work space shows up
+# as well.
 def diff_traces(oracle, synth):
     lines = ["# Golden-trace diff: %s" % oracle.get("program", "?"), ""]
     keys = [k for k in oracle if k.endswith("_sha256")]
@@ -76,6 +82,7 @@ def main():
     ap.add_argument("--out", required=True, help="report path (.md) or prefix for .json traces")
     args = ap.parse_args()
 
+    # Two runs, one after the other, on different ports.
     oracle = capture_trace(args.vice, args.oracle_rom_dir, args.program, args.run_seconds, 6510)
     synth = capture_trace(args.vice, args.synth_rom_dir, args.program, args.run_seconds, 6511)
 

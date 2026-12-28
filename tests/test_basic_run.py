@@ -3,11 +3,13 @@
 import os
 import sys
 
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 from basic_run import Runner
 
 
+# LET with and without the word.
 def test_let_print():
     r = Runner()
     assert r.run_direct("LET A=5") == ""
@@ -16,11 +18,13 @@ def test_let_print():
     assert r.run_direct("PRINT A+B") == "12"
 
 
+# PRINT works out an expression.
 def test_print_expr():
     r = Runner()
     assert r.run_direct("PRINT 1+2*3") == "7"
 
 
+# Strings, string variables, LEN, and comparing two strings.
 def test_strings():
     r = Runner()
     assert r.run_direct('PRINT "HI"') == "HI"
@@ -31,11 +35,13 @@ def test_strings():
     assert r.run_direct('PRINT "A"=A$') == "0"
 
 
+# Nothing has to be set before it is used.
 def test_undefined_var_is_zero():
     r = Runner()
     assert r.run_direct("PRINT Z") == "0"
 
 
+# INPUT takes a number; text gives the message to try again.
 def test_input():
     r = Runner()
     r.inputs = ["42"]
@@ -45,6 +51,9 @@ def test_input():
     assert r.run_direct("INPUT B") == "?REDO FROM START"
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

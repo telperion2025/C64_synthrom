@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from vice_headless import ViceSession
 
+# The 39 documented KERNAL entries; each gets a breakpoint.
 JUMP_TABLE = [
     ("CINT", 0xFF81), ("IOINIT", 0xFF84), ("RAMTAS", 0xFF87), ("RESTOR", 0xFF8A),
     ("VECTOR", 0xFF8D), ("SETMSG", 0xFF90), ("SECOND", 0xFF93), ("TKSA", 0xFF96),
@@ -24,6 +25,8 @@ JUMP_TABLE = [
     ("SCREEN", 0xFFED), ("PLOT", 0xFFF0), ("IOBASE", 0xFFF3),
 ]
 
+# The system variables programs like to touch; each range gets a watchpoint
+# for stores.
 ZP_RANGES = [
     ("KERNAL I/O area", 0x0090, 0x00A3),
     ("BASIC pointers", 0x002B, 0x003A),
@@ -32,10 +35,13 @@ ZP_RANGES = [
     ("misc system vars", 0x0277, 0x0288),
 ]
 
+# What VICE's list of breakpoints looks like: an address and, further on in
+# the line, its hit count; or just an address.
 _HIT_RE = re.compile(r"\$([0-9A-Fa-f]{4,6}).*?hit\s*count\D*(\d+)", re.IGNORECASE)
 _ADDR_ONLY_RE = re.compile(r"\$([0-9A-Fa-f]{4,6})")
 
 
+# The monitor commands that set all of the above.
 def probe_commands():
     cmds = []
     for name, addr in JUMP_TABLE:
@@ -45,12 +51,14 @@ def probe_commands():
     return cmds
 
 
+# {address: hits} from the monitor's listing. A line without a count is taken
+# as one hit.
 def parse_hits(monitor_listing):
     hits = defaultdict(int)
     for line in monitor_listing.splitlines():
         m = _HIT_RE.search(line)
         if m:
-            hits[int(m.group(1), 16)] += int(m.group(2))
+            hits[int(m.group(1), 16)] += int(m.group(2))  # hex address, decimal count
             continue
         m = _ADDR_ONLY_RE.search(line)
         if m and "break" in line.lower() or (m and "watch" in line.lower()):
@@ -58,6 +66,7 @@ def parse_hits(monitor_listing):
     return hits
 
 
+# The rows of the tab-separated manifest, without comments.
 def load_manifest(path):
     rows = []
     with open(path, newline="") as f:
@@ -67,6 +76,8 @@ def load_manifest(path):
     return rows
 
 
+# Run one program on the ROMs in rom_dir with every probe set, for the given
+# time, and return (name, hits). VICE is stopped whatever happens.
 def run_probe(row, corpus_dir, rom_dir, run_seconds, vice_bin, port):
     name = row["name"]
     kind = row.get("type", "prg")
@@ -76,7 +87,7 @@ def run_probe(row, corpus_dir, rom_dir, run_seconds, vice_bin, port):
                   basic=os.path.join(rom_dir, "basic.bin"),
                   kernal=os.path.join(rom_dir, "kernal.bin"),
                   chargen=os.path.join(rom_dir, "chargen.bin"))
-    if kind == "d64":
+    if kind == "d64":  # a disk goes in drive 8; anything else is autostarted
         kwargs["disk8"] = path
     else:
         kwargs["autostart"] = path
@@ -92,6 +103,8 @@ def run_probe(row, corpus_dir, rom_dir, run_seconds, vice_bin, port):
         session.quit()
 
 
+# The report in Markdown: all programs added up, then the eight most used
+# addresses of each.
 def render_report(results):
     total = defaultdict(int)
     for name, hits in results:
@@ -129,6 +142,7 @@ def main():
     results = []
     for i, row in enumerate(load_manifest(args.manifest)):
         secs = float(row.get("run_seconds") or args.run_seconds)
+        # a port each, in case one is slow to close
         name, hits = run_probe(row, args.corpus_dir, args.rom_dir, secs, args.vice, args.port + i)
         print("%s: %d probed addresses hit" % (name, len(hits)))
         results.append((name, hits))

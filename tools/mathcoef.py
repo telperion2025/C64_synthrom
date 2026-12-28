@@ -46,22 +46,26 @@ CONSTS = [
 CONSTS_LOG = [("c_rsq2", 1 / math.sqrt(2)), ("c_ln2", math.log(2))]
 
 
+# Fit f on [lo, hi] with a polynomial of this degree. 400 Chebyshev nodes
+# (dense at the ends, where a polynomial errs most); each point weighted by
+# 1/|f|, so that the relative error is what gets small.
 def fit(f, lo, hi, deg):
     k = np.arange(400)
     x = (lo + hi) / 2 + (hi - lo) / 2 * np.cos((2 * k + 1) * np.pi / 800)
     y = f(x)
-    c = np.polyfit(x, y, deg, w=1 / np.abs(y))
+    c = np.polyfit(x, y, deg, w=1 / np.abs(y))  # numpy gives the highest power first, as wanted
     return c
 
 
 def cut(v):
     """v packed, one unit of the last mantissa place below rounding (v > 0)."""
     b = bytearray(packed(v))
-    m = int.from_bytes(b[1:], "big") - 1
+    m = int.from_bytes(b[1:], "big") - 1  # the four mantissa bytes as one number, less one
     b[1:] = m.to_bytes(4, "big")
     return bytes(b)
 
 
+# The 5 bytes of v, rounded.
 def packed(v):
     return CbmFloat.from_float(float(v)).to_bytes()
 
@@ -71,6 +75,8 @@ FILES = {"mathtab1.asm": ["consts"], "mathtab2.asm": ["sin_tab", "atn_tab"],
          "mathtab3.asm": ["log_tab", "exp_tab"], "mathtab4.asm": ["consts_log"]}
 
 
+# One table as assembler lines: its label, the number of coefficients, then a
+# .byte line for each with its decimal value as a comment.
 def table(name, f, lo, hi, deg):
     c = fit(f, lo, hi, deg)
     out = ["%s:" % name, "    .byte %d" % len(c)]
@@ -80,10 +86,14 @@ def table(name, f, lo, hi, deg):
     return out
 
 
+# --check prints how good the fits are; --out DIR writes the four files; with
+# neither they are printed.
 def main():
     if "--check" in sys.argv:
         for name, f, (lo, hi), deg in FITS:
             c = fit(f, lo, hi, deg)
+            # The error is measured with the coefficients after rounding to
+            # CBM floats, on many more points than were used to fit.
             xs = np.linspace(lo, hi, 20001)
             q = [CbmFloat.from_bytes(packed(v)).to_float() for v in c]
             err = np.max(np.abs(np.polyval(q, xs) / f(xs) - 1))
@@ -97,8 +107,8 @@ def main():
         for it in items:
             if it.startswith("consts"):
                 for name, *v in CONSTS if it == "consts" else CONSTS_LOG:
-                    b = packed(v[-1])
-                    if v[0] == "cut":
+                    b = packed(v[-1])  # (v is (value,) or ("cut", value))
+                    if v[0] == "cut":  # pi only: one unit lower, see CONSTS
                         b = cut(v[-1])
                     lines.append("%s:\n    .byte %s    ; %.12g" % (name, ",".join(
                         "$%02X" % x for x in b), v[-1]))

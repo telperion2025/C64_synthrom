@@ -38,6 +38,8 @@ JUMP_TABLE = [0xFF81 + 3 * i for i in range(39)]  # $FF81..$FFF3
 CYCLES = 40_000_000          # about 40 s of C64 time
 
 
+# The programs in the list: repository, branch, path, licence and SHA-256 on
+# each line.
 def corpus():
     out = []
     for ln in open(CORPUS):
@@ -49,6 +51,8 @@ def corpus():
     return out
 
 
+# The file from the cache, or from GitHub the first time. The hash is checked
+# both times, so a program that was changed upstream is never run.
 def fetch(e):
     os.makedirs(CACHE, exist_ok=True)
     name = (e["repo"] + "__" + e["path"]).replace("/", "_")
@@ -62,6 +66,7 @@ def fetch(e):
     return dst
 
 
+# Does an address lie in the BASIC or KERNAL ROM?
 def in_rom(a):
     return 0xA000 <= a <= 0xBFFF or a >= 0xE000
 
@@ -73,7 +78,7 @@ def call_sites(data, base):
     BASIC itself runs a JMP at $54 for each function call."""
     t = {}
     for i in range(len(data) - 2):
-        if data[i] in (0x20, 0x4C):
+        if data[i] in (0x20, 0x4C):  # JSR or JMP absolute
             a = data[i + 1] | data[i + 2] << 8
             at = base + i
             if in_rom(a) and (0x100 <= at < 0xA000 or 0xC000 <= at < 0xD000):
@@ -81,20 +86,26 @@ def call_sites(data, base):
     return t
 
 
+# The stock ROMs: from the directory vice_test found, else /tmp/oracle.
 def stock_roms():
     o = vt.ORACLE or "/tmp/oracle"
     return os.path.join(o, "kernal-901227-03.bin"), os.path.join(o, "basic-901226-01.bin")
 
 
+# What the monitor prints when a breakpoint stops the program, and the cycle
+# counter at the end of the register line.
 _STOP = re.compile(r"\(Stop on\s+exec ([0-9a-f]{4})\)")
 _CYC = re.compile(r"^\.;[0-9a-f]{4} .* (\d+)\s*$", re.M)
 
 
+# The machine's cycle counter (reading it stops the machine).
 def cycles(v):
     m = _CYC.search(v.cmd("r", quiet_s=0.2))
     return int(m.group(1)) if m else 0
 
 
+# VICE options: a disk needs a drive with a 1541 ROM, a program is put
+# straight into memory.
 def _args(path):
     if path.lower().endswith(".d64"):
         return ["-chargen", vt.SYNTH_CHARGEN] + vt.drive_args(disk=False)
@@ -116,6 +127,7 @@ def _start(v, path, before_run=None):
     v.type_keys('LOAD"*",8,1\r', run_s=1.0)
     t_end = time.time() + 120
     while time.time() < t_end:
+        # one READY. from the start, one after LOAD
         if sum(ln.startswith("READY.") for ln in v.screen()) >= 2:
             break
         v.resume(1.0)
@@ -126,6 +138,7 @@ def _start(v, path, before_run=None):
     return cycles(v)             # the run is timed from RUN, not from LOAD
 
 
+# Let it run until a breakpoint stops it, or for `secs` seconds.
 def _wait_stop(v, secs):
     out, t_end = "", time.time() + secs
     while time.time() < t_end:
@@ -142,6 +155,8 @@ def ram_sites(path, dumps=5):
     t = {}
     dump = os.path.join(CACHE, "ram-%d.bin" % os.getpid())
     with vt.Vice(extra_args=_args(path), kernal=kern, basic=basic, boot_s=2) as v:
+        # Dump RAM a few times during the run: some programs unpack in stages.
+        # "bank ram" makes the monitor see the RAM under the ROMs.
         start = _start(v, path)
         for i in range(1, dumps + 1):
             goal = start + CYCLES * i // dumps
@@ -152,7 +167,7 @@ def ram_sites(path, dumps=5):
                 os.unlink(dump)
             v.cmd('s "%s" 0 0000 ffff' % dump, quiet_s=1.0)
             v.cmd("bank cpu", quiet_s=0.05)
-            if os.path.exists(dump):
+            if os.path.exists(dump):  # [2:]: the dump starts with its load address
                 t.update(call_sites(open(dump, "rb").read()[2:], 0))
     return t
 
@@ -164,7 +179,7 @@ def survey_calls(path, sites, wall_s=300):
     kern, basic = stock_roms()
     calls = {}
     with vt.Vice(extra_args=_args(path), kernal=kern, basic=basic, boot_s=2) as v:
-        num = {}
+        num = {}  # call site to its breakpoint number
 
         def set_breaks():
             for at in sorted(sites):
@@ -173,22 +188,26 @@ def survey_calls(path, sites, wall_s=300):
                 if m:
                     num[at] = int(m.group(1))
         start = _start(v, path, set_breaks)
-        v.sock.sendall(b"x\n")
+        v.sock.sendall(b"x\n")  # x: leave the monitor and run on
         out = _wait_stop(v, 20)
         deadline = time.time() + wall_s
         while time.time() < deadline and num:
+            # Only the last stop in the output counts.
             m = None
             for m in _STOP.finditer(out):
                 pass
             if m:
                 at = int(m.group(1), 16)
-                code = v.mem(at, at + 2)
+                code = v.mem(at, at + 2)  # what is at the site now
                 port = v.mem(1, 1)[0]
-                tgt = code[1] | code[2] << 8
+                tgt = code[1] | code[2] << 8  # the address it calls
+                # $01 bits 0 and 1 bank the BASIC ROM in, bit 1 the KERNAL.
                 visible = (0xA000 <= tgt < 0xC000 and port & 3 == 3) or (tgt >= 0xE000 and port & 2)
                 if code[0] in (0x20, 0x4C) and in_rom(tgt) and visible:
                     kind = "JSR" if code[0] == 0x20 else "JMP"
                     calls.setdefault(tgt, set()).add(kind)
+                # One hit is enough: without the breakpoint the program goes
+                # on at full speed.
                 if at in num:
                     v.cmd("delete %d" % num.pop(at), quiet_s=0.03)
             if cycles(v) - start > CYCLES:
@@ -198,6 +217,8 @@ def survey_calls(path, sites, wall_s=300):
     return {a: "/".join(sorted(k)) for a, k in calls.items()}
 
 
+# Run a program without the monitor for CYCLES cycles and return the last
+# picture. VICE needs an X server, so a virtual one is started for it.
 def exit_shot(path, kernal, basic, png):
     if os.path.exists(png):
         os.unlink(png)
@@ -205,7 +226,7 @@ def exit_shot(path, kernal, basic, png):
         args = vt.drive_args(disk=False) + ["-8", path, "-keybuf", 'load"*",8,1\nrun\n']
     else:
         args = ["-autostartprgmode", "1", "-drive8type", "0", "-autostart", path]
-    disp = ":%d" % (150 + os.getpid() % 100)
+    disp = ":%d" % (150 + os.getpid() % 100)  # a display number that others are not likely to use
     x = subprocess.Popen(["Xvfb", disp, "-screen", "0", "800x600x24", "-nolisten", "tcp"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -221,6 +242,7 @@ def exit_shot(path, kernal, basic, png):
     return vt.read_png_rgb(png) if os.path.exists(png) else None
 
 
+# The share of equal pixels in two pictures; 0 when one is missing.
 def same_pixels(a, b):
     if a is None or b is None:
         return 0.0
@@ -232,11 +254,14 @@ def same_pixels(a, b):
     return same / tot if tot else 0.0
 
 
+# Both survey steps for one program, with up to three tries; None if VICE
+# never came up.
 def survey(path, data, key):
     for attempt in range(3):     # VICE rigs sometimes fail to come up
         try:
             sites = ram_sites(path)
             if path.lower().endswith(".prg"):
+                # a .PRG starts with its load address
                 sites.update(call_sites(data[2:], data[0] | data[1] << 8))
             return survey_calls(path, sites)
         except (OSError, RuntimeError) as e:
@@ -245,6 +270,9 @@ def survey(path, data, key):
     return None
 
 
+# Go through the list and add each program's result to the JSON file after it
+# has run, so that a stopped survey goes on where it was. With names in
+# `only`, just those are run, again if need be.
 def run(results_path, only=()):
     res = json.load(open(results_path)) if os.path.exists(results_path) else {}
     kern, basic = stock_roms()
@@ -257,7 +285,7 @@ def run(results_path, only=()):
         path = fetch(e)
         data = open(path, "rb").read()
         t0 = time.time()
-        if os.environ.get("M0_SHOTS_ONLY") and key in res:
+        if os.environ.get("M0_SHOTS_ONLY") and key in res:  # pictures only: keep the calls found before
             calls = {int(a, 16): k for a, k in res[key]["calls"].items()}
         else:
             calls = survey(path, data, key)
@@ -270,6 +298,7 @@ def run(results_path, only=()):
             match = 1.0
         else:
             match = same_pixels(st, ours)
+            # Keep both pictures of a program that looks different.
             if match < 0.999:
                 for s in ("stock", "ours"):
                     os.replace(shot + "-%s.png" % s,
@@ -317,6 +346,7 @@ NAMES = {
     0xE26B: "SIN", 0xE2B4: "TAN", 0xE30E: "ATN", 0xBE68: "TI$ digits (GETTI)",
 }
 # BASIC entry points compiled programs call, pinned in src/basic/entries*.asm
+# (the same list as the pins)
 COMPILED = {0xA437, 0xA9E7, 0xAB25, 0xAB3B, 0xAF08, 0xAF7E, 0xAF87, 0xAFE6, 0xAFE9, 0xB1AA,
             0xB248, 0xB391, 0xB395, 0xB3A2, 0xB7F7, 0xB867, 0xBA30, 0xBA8C, 0xBB0F, 0xBB14,
             0xBBA2, 0xBBD4, 0xBBD7, 0xBBFC, 0xBC1B, 0xBC2B, 0xBC58, 0xBC5B, 0xBC9B, 0xBCCC,
@@ -331,9 +361,12 @@ OURS = set(JUMP_TABLE) | {0xE544, 0xE566, 0xE716, 0xEA24, 0xEA31, 0xEA7E, 0xEA81
                           0xE3BF, 0xE422} | COMPILED
 
 
+# Write the report: the addresses by how many programs use them, then the
+# programs.
 def report(res, out):
     from collections import defaultdict
     by = defaultdict(list)
+    # Turn it round: address to the programs that call it.
     for key, r in res.items():
         for a, k in r["calls"].items():
             by[int(a, 16)].append((key, k))

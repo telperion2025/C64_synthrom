@@ -22,6 +22,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 BUILD = os.path.join(ROOT, "build")
 
 
+# An image from build/, with its size checked: a wrong size would put the next
+# one at the wrong address in the chip.
 def read(name, size):
     data = open(os.path.join(BUILD, name), "rb").read()
     if len(data) != size:
@@ -33,14 +35,15 @@ def main():
     basic = read("synth-basic.bin", 8192)
     kernal = read("synth-kernal.bin", 8192)
     chargen = read("synth-chargen.bin", 4096)
-    c64c = basic + kernal
-    out = {"synth-64c-16k.bin": c64c, "synth-64c-27c256.bin": c64c + c64c}
+    c64c = basic + kernal  # BASIC below, KERNAL above
+    out = {"synth-64c-16k.bin": c64c, "synth-64c-27c256.bin": c64c + c64c}  # twice for the 32K chip
     for name, data in out.items():
         with open(os.path.join(BUILD, name), "wb") as f:
             f.write(data)
     sums = {"synth-basic.bin": basic, "synth-kernal.bin": kernal,
             "synth-chargen.bin": chargen}
     sums.update(out)
+    # In the format of md5sum, so that md5sum -c can check it.
     with open(os.path.join(BUILD, "burn.md5"), "w") as f:
         for name in sorted(sums):
             f.write("%s  %s\n" % (hashlib.md5(sums[name]).hexdigest(), name))

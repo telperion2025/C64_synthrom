@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vice_test as vt
 
-JUMP_TABLE = [0xFF81 + 3 * i for i in range(39)]
+JUMP_TABLE = [0xFF81 + 3 * i for i in range(39)]  # $FF81-$FFF3
 
 # documented values after a cold boot (PRG memory map)
 BOOT_VALUES = [
@@ -186,19 +186,23 @@ done:
 ]
 
 
+# vice_test starts VICE with the paths in these three names.
 def use_roms(kernal, basic, chargen):
     vt.KERNAL, vt.BASIC, vt.CHARGEN = kernal, basic, chargen
 
 
+# One ROM set: read memory after boot from one machine, then run every probe
+# in a new one, so that one that crashes does not spoil the rest.
 def survey(label):
     res = {}
     with vt.Vice() as v:
         res["boot"] = {name: v.mem(a, a + n - 1) for name, a, n in BOOT_VALUES}
         jt = v.mem(0xFF81, 0xFFF5)
-        res["jt"] = sum(1 for i in range(39) if jt[3 * i] in (0x4C, 0x6C))
+        res["jt"] = sum(1 for i in range(39) if jt[3 * i] in (0x4C, 0x6C))  # JMP $nnnn or JMP ($nnnn)
         vec = v.mem(0x0314, 0x0333)
+        # the 16 vectors, low byte first
         res["vec"] = [vec[i] | vec[i + 1] << 8 for i in range(0, 32, 2)]
-        hw = v.mem(0xFFFA, 0xFFFF)
+        hw = v.mem(0xFFFA, 0xFFFF)  # NMI, RESET, IRQ
         res["hw"] = [hw[i] | hw[i + 1] << 8 for i in range(0, 6, 2)]
     res["probes"] = {}
     for addr, what, body, ok, want in PROBES:
@@ -206,12 +210,15 @@ def survey(label):
             with vt.Vice() as v:
                 r = vt.run_stub(v, body + "\n", timeout_s=12)
             res["probes"][addr] = ("yes" if ok(r) else "no", " ".join("%02X" % b for b in r[:5]))
+        # A probe that hangs or crashes is a "no", not the end of the survey.
         except Exception as e:
             res["probes"][addr] = ("no", "did not return" if "stub did not finish" in str(e) else repr(e)[:40])
+        # progress, kept apart from the report on stdout
         print("%s %s %s" % (label, addr, res["probes"][addr]), file=sys.stderr)
     return res
 
 
+# Run the survey on both sets and print the Markdown tables.
 def main(argv):
     if not argv:
         print(__doc__)
@@ -223,6 +230,7 @@ def main(argv):
     use_roms(os.path.join(vt.BUILD, "synth-kernal.bin"), os.path.join(vt.BUILD, "synth-basic.bin"),
              os.path.join(vt.BUILD, "synth-chargen.bin"))
     synth = survey("synth")
+    # Bytes as hex text.
     hx = lambda b: " ".join("%02X" % x for x in b)
     out = ["# M0 contract-probe survey", "",
            "Same probes, same VICE 3.7.1 x64sc, stock ROMs (KERNAL 901227-03, BASIC 901226-01;",

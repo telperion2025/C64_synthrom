@@ -4,9 +4,11 @@
 # hashes are public (VICE/TOSEC); extend hooks/known_rom_hashes.txt locally
 # with your privately-held oracle dump hashes. Activate with: make setup
 set -e
+# The list of hashes; without it there is nothing to compare with.
 ROOT=$(git rev-parse --show-toplevel)
 LIST="$ROOT/hooks/known_rom_hashes.txt"
 [ -f "$LIST" ] || exit 0
+# MD5 of what comes in on stdin: md5sum on Linux, md5 on macOS.
 md5_stdin() {
     if command -v md5sum >/dev/null 2>&1; then
         md5sum | cut -d' ' -f1
@@ -14,12 +16,14 @@ md5_stdin() {
         md5 -q
     fi
 }
+# Every file this commit adds, copies or changes. The names are separated by
+# zero bytes, so that any file name works.
 git diff --cached --name-only --diff-filter=ACM -z | while IFS= read -r -d '' f; do
     [ -f "$f" ] || continue
-    h=$(git show ":$f" | md5_stdin)
+    h=$(git show ":$f" | md5_stdin)  # the staged version, not the one in the folder
     if grep -qi "$h" "$LIST"; then
         echo "pre-commit: rejecting $f: staged content matches a known Commodore ROM dump hash" >&2
-        exit 1
+        exit 1  # leaves the loop's subshell; set -e then ends the commit
     fi
 done
 exit 0

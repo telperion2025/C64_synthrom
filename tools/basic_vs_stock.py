@@ -18,6 +18,10 @@ EXPECTED = os.path.join(HERE, "..", "tests", "basic_stock.json")
 
 # One VICE session per script. A line starting with a digit is stored, not
 # run; every other line's output (the rows between it and READY.) is kept.
+# (The \\xcf, \\xde and the like in the scripts are PETSCII: a shifted letter,
+# as in the short form P-shift-O for POKE, and the pi key.)
+# The scripts, in order: expressions and direct-mode errors; program flow,
+# LIST and editing; functions, strings and arrays; DATA, DEF FN and ON; RND.
 SCRIPTS = [
  ["PRINT 1/3;2/3;-1/3", "PRINT 1E9;1E-9;123456789;1234567890", "PRINT .1+.2;100*1.1;3.14159*2", "PRINT 1;2;3:PRINT -1;-2:PRINT \"A\";\"B\"",
   "PRINT 1,2,3,4,5", "PRINT 1<2;2<1;1=1;\"A\"<\"B\"", "PRINT 2>=2;1<>1;3=<2;\"B\">\"A\"",
@@ -75,8 +79,10 @@ SCRIPTS = [
 ]
 
 
+# Type every script into its own VICE and return [line, screen rows] for each
+# line that was carried out at once. Without arguments the ROMs are ours.
 def run_scripts(kernal=None, basic=None):
-    import vice_test as vt
+    import vice_test as vt  # only needed here: it looks for VICE when loaded
     kw = {}
     if kernal:
         kw = dict(kernal=kernal, basic=basic)
@@ -84,10 +90,12 @@ def run_scripts(kernal=None, basic=None):
     for sc in SCRIPTS:
         with vt.Vice(**kw) as v:
             for ln in sc:
-                v.type_keys(ln + "\r", run_s=0.8)
-                if ln[:1].isdigit():
+                v.type_keys(ln + "\r", run_s=0.8)  # with the RETURN key
+                if ln[:1].isdigit():  # a program line prints nothing
                     continue
-                key = ln[:20]
+                key = ln[:20]  # how to find the line on the screen again
+                # Wait up to 10 seconds more for a READY. below the line (the
+                # last one that starts like it).
                 for _ in range(20):
                     s = v.screen()
                     at = [i for i, r in enumerate(s) if r.startswith(key)]
@@ -95,6 +103,8 @@ def run_scripts(kernal=None, basic=None):
                         break
                     v.resume(0.5)
                 s = v.screen()
+                # Take the rows from there to READY. If the line has scrolled
+                # off the top, the whole screen is taken.
                 at = [i for i, r in enumerate(s) if r.startswith(key)]
                 out = []
                 for r in (s[at[-1] + 1:] if at else s):
@@ -118,6 +128,7 @@ NEAR = {
 }
 
 
+# Our run against the recorded one, line by line.
 def check():
     """List of (line, want, got) that differ."""
     want = json.load(open(EXPECTED))
@@ -125,6 +136,8 @@ def check():
     return [(w[0], w[1], g[1]) for w, g in zip(want, got) if w != g]
 
 
+# record: run the stock ROMs and store the result. check (or nothing):
+# compare, and list every difference.
 def main(argv):
     if argv[1:] == ["record"]:
         stock = os.environ["SYNTH_STOCK_ROMS"]
@@ -135,7 +148,7 @@ def main(argv):
         print("%d lines recorded" % len(res))
         return 0
     diffs = check()
-    bad = [d for d in diffs if d[0] not in NEAR]
+    bad = [d for d in diffs if d[0] not in NEAR]  # the ones that count
     for ln, w, g in diffs:
         print("%s %r\n  stock %r\n  ours  %r"
               % ("NEAR" if ln in NEAR else "DIFF", ln, w, g))

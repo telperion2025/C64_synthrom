@@ -6,6 +6,8 @@ ROM entry labels, kept symbolic here. Oracle for do_restor in kernal.asm.
 
 VECTOR_RANGE = range(0x0314, 0x0334)
 
+# Each vector takes two bytes, low byte first. ($0317 is the high byte of
+# BRK's vector, which starts at $0316.)
 DEFAULT_VECTORS = {
     0x0314: "irq",
     0x0317: "brk",
@@ -25,6 +27,8 @@ DEFAULT_VECTORS = {
 }
 
 
+# What RESTOR does, in outline: every vector gets a value (1 stands for "set";
+# the real targets are ROM addresses).
 def restor(mem):
     for addr, label in DEFAULT_VECTORS.items():
         mem[addr] = 1

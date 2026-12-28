@@ -5,6 +5,7 @@ Programmer's Reference Guide and User's Guide (quote mode, INST, the
 character-set codes), written out by hand."""
 import os, sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import sim6502
 
@@ -16,7 +17,7 @@ def chrout(codes):
     """Boot, clear the screen, print codes; return (row 0 screen codes, mem)."""
     cpu, mem = sim6502.boot(KERNAL, BASIC)
     prog = []
-    for c in [0x93] + list(codes):
+    for c in [0x93] + list(codes):  # $93 first: clear the screen
         prog += [0xA9, c, 0x20, 0xD2, 0xFF]          # LDA #c / JSR CHROUT
     end = 0xC000 + len(prog)
     prog += [0x4C, end & 0xFF, end >> 8]             # JMP * (stop here)
@@ -27,13 +28,15 @@ def chrout(codes):
         if cpu.pc == end:
             break
     assert cpu.pc == end, "CHROUT did not return (pc $%04X)" % cpu.pc
-    return list(mem[0x0400:0x0428]), mem
+    return list(mem[0x0400:0x0428]), mem  # the first screen row
 
 
+# PETSCII codes of plain text.
 def s(text):
     return [ord(c) for c in text]
 
 
+# After a quote, control codes are shown instead of carried out.
 def test_quote_mode_shows_clear_as_reversed_heart():
     row, _ = chrout(s('"') + [0x93] + s('"'))
     assert row[:3] == [0x22, 0xD3, 0x22]
@@ -45,11 +48,13 @@ def test_quote_mode_shows_low_codes_reversed():
     assert row[:3] == [0x22, 0x9D, 0x92]
 
 
+# The second quote ends quote mode: cursor right moves again.
 def test_quote_mode_ends_and_codes_act_again():
     row, mem = chrout(s('"A"') + [0x1D] + s("B"))
     assert row[:5] == [0x22, 0x01, 0x22, 0x20, 0x02]
 
 
+# DEL is the exception: it deletes also in quote mode.
 def test_del_works_in_quote_mode():
     row, _ = chrout(s('"AB') + [0x14])
     assert row[:3] == [0x22, 0x01, 0x20]
@@ -65,6 +70,7 @@ def test_insert_opens_a_gap_and_shows_controls():
     assert mem[0xD8] == 0
 
 
+# CHR$(14) lower case, CHR$(142) upper case and graphics.
 def test_charset_codes_switch_d018():
     _, mem = chrout([0x0E])
     assert mem[0xD018] & 0x02
@@ -72,6 +78,7 @@ def test_charset_codes_switch_d018():
     assert not mem[0xD018] & 0x02
 
 
+# CHR$(8) locks SHIFT + C=, CHR$(9) frees it.
 def test_shift_cbm_lock_codes():
     _, mem = chrout([0x08])
     assert mem[0x0291] == 0x80
@@ -98,16 +105,17 @@ class MatrixCPU(sim6502.CPU):
     def rd(self, a):
         a &= 0xFFFF
         if a == 0xDC01:
-            cols = self.mem[0xDC00]
+            cols = self.mem[0xDC00]  # the columns the ROM has selected (low bits)
             v = 0xFF
             for k in self.held:
                 c, r = KEY[k]
-                if not cols & (1 << c):
-                    v &= ~(1 << r) & 0xFF
+                if not cols & (1 << c):  # this key's column is selected
+                    v &= ~(1 << r) & 0xFF  # so its row reads as 0
             return v
         return self.mem[a]
 
 
+# d018: which character set is on; mode: the SHIFT + C= lock ($0291).
 def scan(*keys, d018=None, mode=0):
     """Run SCNKEY ($FF9F) once with keys held; return (buffer, mem)."""
     _, mem = sim6502.boot(KERNAL, BASIC)
@@ -121,7 +129,7 @@ def scan(*keys, d018=None, mode=0):
     cpu.held = keys
     cpu.run(5000)
     assert cpu.pc == 0xC003, "SCNKEY did not return"
-    return list(mem[0x0277:0x0277 + mem[0xC6]]), mem
+    return list(mem[0x0277:0x0277 + mem[0xC6]]), mem  # the keys that got into the buffer
 
 
 def test_stop_key_with_shift_is_not_stop():
@@ -132,7 +140,7 @@ def test_stop_key_with_shift_is_not_stop():
         cpu = MatrixCPU(mem)
         # JSR UDTIM / JSR STOP / JMP *
         mem[0xC000:0xC009] = bytes([0x20, 0xEA, 0xFF, 0x20, 0xE1, 0xFF, 0x4C, 0x06, 0xC0])
-        mem[0xDC00] = 0x7F
+        mem[0xDC00] = 0x7F  # column 7 selected, where STOP is
         cpu.pc, cpu.sp = 0xC000, 0xF0
         cpu.held = keys
         cpu.run(5000)
@@ -141,6 +149,7 @@ def test_stop_key_with_shift_is_not_stop():
         assert mem[0xDC00] == 0x7F, "column 7 no longer selected"
 
 
+# A letter alone and with SHIFT.
 def test_plain_and_shifted_keys():
     assert scan("A")[0] == [0x41]
     assert scan("LSHIFT", "A")[0] == [0xC1]
@@ -165,13 +174,16 @@ def test_ctrl_key_colours_rvs_and_letters():
 
 def test_shift_cbm_switches_character_set():
     _, mem = scan("LSHIFT", "CBM", d018=0x15)
-    assert mem[0xD018] == 0x17
+    assert mem[0xD018] == 0x17  # upper case to lower case
     _, mem = scan("LSHIFT", "CBM", d018=0x17)
-    assert mem[0xD018] == 0x15
+    assert mem[0xD018] == 0x15  # and back
     _, mem = scan("LSHIFT", "CBM", d018=0x15, mode=0x80)   # locked by CHR$(8)
     assert mem[0xD018] == 0x15
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
     bad = 0
