@@ -574,6 +574,29 @@ def test_beat_it_reads_its_tune_from_the_basic_rom():
                 or 0x0801 <= p < 0x4000), "$%04X -> $%04X" % (a, p)
 
 
+def test_every_error_message_in_full():
+    # (the table shares repeated words; $A437 is the published error entry)
+    texts = ["TOO MANY FILES", "FILE OPEN", "FILE NOT OPEN", "FILE NOT FOUND", "DEVICE NOT PRESENT",
+             "NOT INPUT FILE", "NOT OUTPUT FILE", "MISSING FILE NAME", "ILLEGAL DEVICE NUMBER",
+             "NEXT WITHOUT FOR", "SYNTAX", "RETURN WITHOUT GOSUB", "OUT OF DATA", "ILLEGAL QUANTITY",
+             "OVERFLOW", "OUT OF MEMORY", "UNDEF'D STATEMENT", "BAD SUBSCRIPT", "REDIM'D ARRAY",
+             "DIVISION BY ZERO", "ILLEGAL DIRECT", "TYPE MISMATCH", "STRING TOO LONG", "FILE DATA",
+             "FORMULA TOO COMPLEX", "CAN'T CONTINUE", "UNDEF'D FUNCTION", "VERIFY", "LOAD", "BREAK"]
+    cpu, mem = sim6502.boot(KERNAL, BASIC)
+    for n, text in enumerate(texts, 1):
+        cpu.pc, cpu.x = 0xA437, n
+        cpu.run(80000)
+        shown = [ln.strip() for ln in sim6502.screen_text(mem).split("\n") if ln.strip()]
+        assert shown[-2:] == ["?%s  ERROR" % text, "READY."], "%d: %r" % (n, shown[-2:])
+
+
+def test_startup_colours():
+    # (border and background are the VIC-20's, the text colour is stock's:
+    # the loader of Pro Boxing decodes itself with it)
+    cpu, mem = sim6502.boot(KERNAL, BASIC)
+    assert (mem[0xD020] & 15, mem[0xD021] & 15, mem[0x0286]) == (3, 1, 14)
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

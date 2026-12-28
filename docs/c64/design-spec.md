@@ -75,7 +75,7 @@ The jump table alone is not the contract: much real software JSRs/JMPs straight 
 
 ### 3.3 Screen editor and keyboard [C]
 
-Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. **[TBD]** the boot banner: byte-identical text keeps full clone fidelity but embeds a Commodore trademark; candidate resolutions: (a) ship the identical string (behavioural clone; the ROM already clones everything else), (b) a synthetic variant with a build-time switch. Decide at M2.
+Full-screen editor behaviour: 40×25, logical line linking ($D9 screen line-link table), INSERT count $D8, quote mode $D4, RVS, colour RAM conventions ($0286 = COLOR, $0288 = HIBASE), INST/DEL/HOME/CLR/CRSR, STOP key, SHIFT+C= charset switch, SCNKEY scan matrix, key repeat law ($028A–$028C counters), RESTORE, RUN/STOP+RESTORE recovery. Messages: the boot banner and READY./BREAK flow. The boot banner is our own: `** C64 SYNTHETIC ROM **`, `COPYRIGHT 2026 DEAD SILICON` and `MIT LICENSE`, a row each (Andrew, 2026-12-27). The startup screen differs from stock on purpose: the VIC-20's white background and cyan border, with stock's light blue text, which programs rely on (Andrew, 2026-12-27).
 
 ### 3.4 BASIC 2.0 dialect (own implementation) [C on the dialect]
 
@@ -160,7 +160,7 @@ Two regimes:
 | # | Item | Status |
 |---|------|--------|
 | 1 | VICE headless automation law | [S] settled with M0 tooling: drive headless `x64` through the remote-monitor socket (`-remotemonitor`) with ROM-replacement flags; harness in `tools/` |
-| 2 | Boot banner trademark posture (identical banner vs synthetic variant) | TBD, M2 (consistent with §3.3) |
+| 2 | Boot banner trademark posture (identical banner vs synthetic variant) | Settled: our own text, `** C64 SYNTHETIC ROM **` (§3.3) |
 | 3 | $01 port edge cases (CASS WR/MOTOR bit law under all editor states) | [S] to probe M1 |
 | 4 | FP exhaustiveness (RND law, transcendental table behaviour) | [S] reference layer in tools/ (cbm_float.py, cbm_fp_funcs.py). RND law settled at M0: seed times 11879546 plus 3.927677739E-8, mantissa bytes reversed, exponent byte below them, renormalized from $80; RND(-x) and the power-on seed give the stock sequences exactly (a BASIC test suite in the M0 corpus checks it) |
 | 5 | Cycle-identical demand: does any chosen acceptance demo count cycles in ROM? | [S] M0 corpus (docs/c64/m0-corpus-report.md): no program in 61 calls ROM code for timing; the raster demos chain the IRQ through $EA31/$EA81 only. Boot and load times differ from stock, so animated screens are compared by eye |

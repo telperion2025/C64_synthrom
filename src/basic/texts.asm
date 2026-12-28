@@ -147,11 +147,10 @@ kwtab:
     .byte $C7
     .text "O"
     .byte 0
+in_qq:
+    .text "?"
 in_q:
     .text "? "
-    .byte 0
-in_qq:
-    .text "?? "
     .byte 0
 redo_txt:
     .text "?REDO FROM START"
@@ -163,41 +162,58 @@ lsv_oktext:
     .byte $0D
     .text "OK"
     .byte $0D,0
-; error messages in error-number order (1-30), as BASIC V2 words them (bit
-; 7 marks each one's first letter)
+; error messages in error-number order (1-30), as BASIC V2 words them (bit 7
+; marks each one's first byte). A byte under $20 stands for a word of msg_words:
+; its place there, from 1.
 err_msgs:
-    .byte $D4
-    .text "OO MANY FILES"
-    .byte $C6
-    .text "ILE OPEN"
-    .byte $C6
-    .text "ILE NOT OPEN"
-    .byte $C6
-    .text "ILE NOT FOUND"
-    .byte $C4
-    .text "EVICE NOT PRESENT"
-    .byte $CE
-    .text "OT INPUT FILE"
-    .byte $CE
-    .text "OT OUTPUT FILE"
+    .byte w_too+$80
+    .text "MANY "
+    .byte w_file
+    .text "S"
+    .byte w_file+$80
+    .text " OPEN"
+    .byte w_file+$80
+    .text " "
+    .byte w_not
+    .text "OPEN"
+    .byte w_file+$80
+    .text " "
+    .byte w_not
+    .text "FOUND"
+    .byte w_device+$80
+    .byte w_not
+    .text "PRESENT"
+    .byte w_not+$80
+    .text "INPUT "
+    .byte w_file
+    .byte w_not+$80
+    .text "OUTPUT "
+    .byte w_file
     .byte $CD
-    .text "ISSING FILE NAME"
-    .byte $C9
-    .text "LLEGAL DEVICE NUMBER"
+    .text "ISSING "
+    .byte w_file
+    .text " NAME"
+    .byte w_illegal+$80
+    .byte w_device
+    .text "NUMBER"
     .byte $CE
-    .text "EXT WITHOUT FOR"
+    .text "EXT WITH"
+    .byte w_out
+    .text "FOR"
     .byte $D3
     .text "YNTAX"
     .byte $D2
-    .text "ETURN WITHOUT GOSUB"
-    .byte $CF
-    .text "UT OF DATA"
-    .byte $C9
-    .text "LLEGAL QUANTITY"
+    .text "ETURN WITH"
+    .byte w_out
+    .text "GOSUB"
+    .byte w_out+$80
+    .text "OF DATA"
+    .byte w_illegal+$80
+    .text "QUANTITY"
     .byte $CF
     .text "VERFLOW"
-    .byte $CF
-    .text "UT OF MEMORY"
+    .byte w_out+$80
+    .text "OF MEMORY"
     .byte $D5
     .text "NDEF'D STATEMENT"
     .byte $C2
@@ -206,16 +222,20 @@ err_msgs:
     .text "EDIM'D ARRAY"
     .byte $C4
     .text "IVISION BY ZERO"
-    .byte $C9
-    .text "LLEGAL DIRECT"
+    .byte w_illegal+$80
+    .text "DIRECT"
     .byte $D4
     .text "YPE MISMATCH"
     .byte $D3
-    .text "TRING TOO LONG"
+    .text "TRING "
+    .byte w_too
+    .text "LONG"
+    .byte w_file+$80
+    .text " DATA"
     .byte $C6
-    .text "ILE DATA"
-    .byte $C6
-    .text "ORMULA TOO COMPLEX"
+    .text "ORMULA "
+    .byte w_too
+    .text "COMPLEX"
     .byte $C3
     .text "AN'T CONTINUE"
     .byte $D5
@@ -237,7 +257,11 @@ err_in:
 ; (last, so that READY. is in page $A3: programs find $A3 in $23)
 banner:
     .byte $93
-    .text "**** SYNTH C64 BASIC V2 ****"
+    .text "** C64 SYNTHETIC ROM **"
+    .byte $0D
+    .text "COPYRIGHT 2026 DEAD SILICON"
+    .byte $0D
+    .text "MIT LICENSE"
     .byte $0D,0
 ready_txt:
     .byte $0D
@@ -247,3 +271,41 @@ brk_txt:
     .byte $0D
     .text "BREAK"
     .byte 0
+    .byte 0,0,0,0           ; free
+w_file    = 1
+w_not     = 6
+w_illegal = 11
+w_out     = 20
+w_too     = 25
+w_device  = 30              ; (the last that can start under $20)
+; (the words and the code after them end at $A39F: so no routine has to move)
+.org $A367
+msg_words:
+    .text "FILE"
+    .byte 0
+    .text "NOT "
+    .byte 0
+    .text "ILLEGAL "
+    .byte 0
+    .text "OUT "
+    .byte 0
+    .text "TOO "
+    .byte 0
+    .text "DEVICE "
+    .byte 0
+; the character in A, or the word it stands for (called by tbl_print)
+.org $A38C
+txt_out:
+    cmp #$20
+    bcs to_char
+    tax
+to_word:
+    lda msg_words+$FFFF,x   ; (- 1)
+    beq to_done
+    jsr CHROUT
+    inx
+    bne to_word             ; (always)
+to_char:
+    jmp CHROUT
+to_done:
+    rts

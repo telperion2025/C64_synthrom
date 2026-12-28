@@ -18,7 +18,8 @@ def test_boot_shows_banner_and_ready():
     from sim6502 import boot, screen_text
     cpu, mem = boot("/tmp/boot-kernal.bin", "/tmp/boot-basic.bin", max_steps=100000)
     text = screen_text(mem)
-    assert "SYNTH" in text, text[:200]
+    assert text.startswith("** C64 SYNTHETIC ROM ** ")
+    assert "COPYRIGHT 2026 DEAD SILICON" in text and "MIT LICENSE" in text, text[:200]
     assert "READY." in text, text[:200]
 
 

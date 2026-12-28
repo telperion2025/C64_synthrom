@@ -170,6 +170,26 @@ moving code to make room broke disk LOAD and SAVE for one commit; a check with a
 found it, not the unit tests. All are fixed, and the tests now check what SAVE sends to the drive, the
 lines of the serial bus, the π and a tape 25 % too fast.
 
+## The new startup screen
+
+After these results the startup screen was changed (Andrew, 2026-12-27): cyan border and white background, as
+on the VIC-20, the text still light blue, and a new message: `** C64 SYNTHETIC ROM **`, the copyright and the licence. READY. is two rows lower
+for it. To make room, the error messages now share the words that repeat (FILE, NOT, ILLEGAL and so on);
+they print as before. Two colour bytes of the KERNAL, the texts of the BASIC ROM and the addresses that
+point to them differ; no routine has moved. The numbers above were measured before the change.
+
+The VIC-20's blue text was tried first, on all 2,145 games, the 328 cartridges and the 328 tapes and disks.
+It was dropped, because old programs rely on stock's light blue:
+
+- Pro Boxing (Artworx) did not start. Its loader decodes itself with the text colour in `$0286` as the key.
+- Programs that choose a blue or black background but leave the text colour as they find it lost something
+  (Cybermen its maze walls, Richthofen's Revenge the score) or became hard to see (Defender 64, Cybotron).
+
+With the final screen, all games and cartridges and the 15 affected disks and tapes were run again: Pro
+Boxing starts, the missing parts are back, and nothing new stopped working. What remains comes from the white background, and
+no game is unplayable for it: white text on it cannot be seen in most of the intro page of two disks of the
+64'er magazine, in Air Support's "is loading" message and in the copyright line of the cartridge Bug Crusher.
+
 ## For review
 
 - `tools/similarity_allow.txt` has new entries: the key tables, which are now identical to stock's

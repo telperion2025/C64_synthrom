@@ -1,9 +1,10 @@
 # Public sources for the VIC-II start values
 
 `vic_init` in `src/kernal/kernal.asm` holds the 47 values our KERNAL writes to `$D000`-`$D02E` at a
-cold start. 46 of them are the same bytes as in the stock ROM, so `tools/similarity_allow.txt` lists
-the table. This page gives a source for each value. None of the
-sources below is a ROM dump or a disassembly listing.
+cold start. 44 of them are the same bytes as in the stock ROM, so `tools/similarity_allow.txt` lists
+the table. The border and background colours are our own choice, the VIC-20's: white with a cyan border. The
+text colour (`$0286`, not in this table) stays 14, light blue. This page gives a source for each of the other values.
+None of the sources below is a ROM dump or a disassembly listing.
 
 ## Sources
 
@@ -30,8 +31,9 @@ sources below is a ROM dump or a disassembly listing.
 | `$D01A` interrupt mask | 0 | Seen |
 | `$D01B`-`$D01D` sprite priority, multicolour, width | 0 | Seen |
 | `$D01E`, `$D01F` collisions | 0 | **None** (below) |
-| `$D020` border | `$0E` | Book p. 156: 14, light blue. Seen |
-| `$D021`-`$D023` background 0-2 | 6, 1, 2 | Book pp. 156-157: blue, white, red. Seen |
+| `$D020` border | 3 | Our own: cyan. (Stock: 14, light blue, book p. 156) |
+| `$D021` background 0 | 1 | Our own: white. (Stock: 6, blue, book p. 156) |
+| `$D022`, `$D023` background 1-2 | 1, 2 | Book pp. 156-157: white, red. Seen |
 | `$D024` background 3 | 3 | Book p. 157: cyan. Seen |
 | `$D025`, `$D026` sprite multicolour | 4, 0 | Book p. 157: purple, black. Seen |
 | `$D027`-`$D02D` sprites 0-6 | 1-7 | Book pp. 157-158: white to yellow. Seen |

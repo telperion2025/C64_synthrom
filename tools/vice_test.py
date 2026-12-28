@@ -1261,7 +1261,9 @@ def _find(lines, text):
 
 def case_boot_banner_ready(v):
     s = v.screen()
-    assert _find(s, "**** SYNTH C64 BASIC V2 ****") >= 0, "\n".join(s)
+    rows = [ln.strip() for ln in s[:5]]
+    assert rows == ["** C64 SYNTHETIC ROM **", "COPYRIGHT 2026 DEAD SILICON", "MIT LICENSE", "",
+                    "READY."], "\n".join(s)
     assert _find(s, "READY.") >= 0, "\n".join(s)
 
 
@@ -1333,7 +1335,7 @@ def case_screen_scrolls(v):
         v.type_keys("PRINT %d\r" % (n + 1), run_s=0.6)
     s = v.screen()
     # 42 lines of output plus banner: the top must have scrolled away
-    assert _find(s, "**** SYNTH") < 0, "\n".join(s)
+    assert _find(s, "** C64 SYNTHETIC") < 0, "\n".join(s)
     assert s[-1].strip() == "", "\n".join(s)
     assert s[-2].strip() == "READY." and s[-4].strip() == "14", "\n".join(s)
 
@@ -1403,7 +1405,7 @@ def case_stop_restore_warm_start(v):
     assert v.mem(0xD020, 0xD020)[0] & 15 == 2, "RESTORE alone reset the border"
     assert v.mem(0x0314, 0x0315) == bytes([0x81, 0xEA]), "RESTORE alone reset $0314"
     v.press_keys(["Escape+Prior"])
-    assert v.mem(0xD020, 0xD020)[0] & 15 == 14, "border not reset"
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 3, "border not reset"
     assert v.mem(0x0314, 0x0315) == irq, "$0314 is %s" % v.mem(0x0314, 0x0315).hex()
     assert _rows(v) == [(1, "READY.")], "screen after warm start: %r" % _rows(v)
     v.type_keys("PRINT A\r", run_s=1.0)
@@ -1423,7 +1425,7 @@ def case_brk_warm_start(v):
     start_stub(v, "    .byte $00, $EA\n")          # BRK, NOP
     v.resume(1.0)
     assert v.mem(0xC100, 0xC100)[0] != 0xAA, "BRK returned into the program"
-    assert v.mem(0xD020, 0xD020)[0] & 15 == 14, "border not reset"
+    assert v.mem(0xD020, 0xD020)[0] & 15 == 3, "border not reset"
     assert _rows(v) == [(1, "READY.")], "screen after BRK: %r" % _rows(v)
 
 
@@ -1710,7 +1712,7 @@ def case_cart_start_entries(v):
     v.resume(1.5)
     v.type_keys("PRINT 6*7\r")
     scr = v.screen()
-    assert any("BASIC V2" in ln for ln in scr), "no banner\n" + "\n".join(scr)
+    assert any("SYNTHETIC ROM" in ln for ln in scr), "no banner\n" + "\n".join(scr)
     assert " 42" in scr, "BASIC does not answer\n" + "\n".join(scr)
 
 
