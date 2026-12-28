@@ -4,56 +4,71 @@
 ; in $64/$65 (VALTYP $FF). The left operand waits on the 6502 stack: a
 ; number rounded (as stock does before an operator), a string as its
 ; descriptor address.
+;
+; HOW IT WORKS
+; ev_prec reads one term, then looks at the operator behind it. If that binds
+; tighter than the operator the caller is working on, the left operand is
+; pushed and ev_prec calls itself for the right one; otherwise it returns. The
+; number passed in A (and kept on the stack) is the caller's precedence.
+; Example, 2+3*4: the term 2, then + (precedence 5, more than 0): push 2 and
+; evaluate the right side at level 5. There the term is 3, and * (6) binds
+; tighter: push 3, evaluate 4 at level 6. Then 3*4, then 2+12.
 
+; A numeric expression into FAC (?TYPE MISMATCH for a string).
 frmnum:
     jsr frmevl
+; The value just computed must be a number.
 chknum:
     lda VALTYP
-    bmi ck_tm
+    bmi ck_tm               ; bit 7: a string
     rts
+; The value just computed must be a string.
 chkstr:
     lda VALTYP
     bpl ck_tm
-    rts
+    rts                     ; 0-255, unsigned
 ck_tm:
-    jmp tm_err
+    jmp tm_err              ; ?TYPE MISMATCH
 
 ; the expression starting at the current character; TXTPTR ends on the
 ; character after it
 frmevl:
-    ldx #TXTPTR
-    jsr dec16
-    lda #0
+    ldx #TXTPTR             ; one character back: ev_term starts with
+    jsr dec16               ; CHRGET, which steps forward first
+    lda #0                  ; the lowest level: take every operator
 ; A = the lowest operator precedence that may be taken
 ev_prec:
-    pha
+    pha                     ; the level, looked at after each term
     tsx
-    cpx #STKMIN
+    cpx #STKMIN             ; room on the stack for another level?
     bcs ev_room
     jmp out_of_mem
 ev_done:
-    pla
+    pla                     ; the level is no longer needed
     rts
 ev_room:
-    jsr ev_term
+    jsr ev_term             ; the first (or the right) operand
+; After a term, and after each operation: is there an operator?
 ev_loop:
     jsr CHRGOT
     ldx #0
-    stx SCR2
-    cmp #$B1
+    stx SCR2                ; no relations collected yet
+    cmp #$B1                ; ">" is the first of the three tokens
     bcc ev_arith
-    cmp #$B4
+    cmp #$B4                ; above "<": not an operator
     bcs ev_done
     ldx #4                  ; relations: precedence 4, checked before the
     stx SCR1                ; operator characters are taken
-    pla
+    pla                     ; our level
     pha
     cmp SCR1
-    bcs ev_done
+    bcs ev_done             ; the caller's operator goes first
     jsr CHRGOT
+; Relations may be combined (<=, <>, >=, also with a space between): each sign
+; adds its bit.
 ev_rel:                     ; > = <: bits 1 2 4 of the mask
     sec
-    sbc #$B1
+    sbc #$B1                ; 0, 1 or 2
     tax
     lda rel_bits,x
     and SCR2
@@ -61,7 +76,7 @@ ev_rel:                     ; > = <: bits 1 2 4 of the mask
     lda rel_bits,x
     ora SCR2
     sta SCR2
-    jsr CHRGET
+    jsr CHRGET              ; another one?
     cmp #$B1
     bcc ev_relend
     cmp #$B4
@@ -69,111 +84,115 @@ ev_rel:                     ; > = <: bits 1 2 4 of the mask
 ev_relend:
     ldx #TXTPTR             ; the next CHRGET reads this character again
     jsr dec16
-    ldx #7
-    bne ev_push
+    ldx #7                  ; operator 7: compare
+    bne ev_push             ; (always)
 ev_relsyn:
     jmp syntax_err
 ev_arith:
-    cmp #$AA
-    bcc ev_done
-    sbc #$AA
+    cmp #$AA                ; "+" is the first of the arithmetic tokens
+    bcc ev_done             ; below it: not an operator
+    sbc #$AA                ; (C is set)
     tax                     ; 0 + 1 - 2 * 3 / 4 ^ 5 AND 6 OR
 ev_op:
-    lda op_prec,x
+    lda op_prec,x           ; how tightly it binds
     sta SCR1
-    pla
+    pla                     ; our level
     pha
     cmp SCR1
     bcs ev_done             ; binds no tighter than what called us
+; The operator is taken: save the left operand and get the right one.
 ev_push:
-    stx EVOP
+    stx EVOP                ; 0-7
     lda #>ev_loop+$FFFF     ; the operator (below) returns to the loop
     pha
     lda #<ev_loop+$FFFF
     pha
     lda VALTYP
-    bmi ev_pushs
-    jsr fp_round
+    bmi ev_pushs            ; a string
+    jsr fp_round            ; fold the rounding byte in
     ldy #5                  ; sign, mantissa, exponent on top
 ev_pushf:
-    lda FACEXP,y
+    lda FACEXP,y            ; $66 down to $61
     pha
     dey
     bpl ev_pushf
     bmi ev_pusht            ; (always)
 ev_pushs:
-    lda $65
+    lda $65                 ; the address of the descriptor
     pha
     lda $64
     pha
 ev_pusht:
-    lda VALTYP
+    lda VALTYP              ; its type
     pha
-    lda SCR2
+    lda SCR2                ; the relations asked for
     pha
-    lda EVOP
+    lda EVOP                ; the operator
     pha
-    lda SCR1
+    lda SCR1                ; the right side is evaluated at this level
     jsr ev_prec             ; the right operand
     pla
     sta SCR1                ; operator
     pla
     sta SCR2                ; relational mask
     pla
-    eor VALTYP
+    eor VALTYP              ; both of the same type?
     bmi ev_tm
     lda VALTYP
-    bmi ev_str
-    ldy #0
+    bmi ev_str              ; two strings
+    ldy #0                  ; the left operand into ARG
 ev_popf:
     pla
     sta ARGEXP,y
     iny
     cpy #6
     bne ev_popf
-    lda #0
+    lda #0                  ; it was rounded when it was pushed
     sta ARGOV
-    lda SCR1
+    lda SCR1                ; the routine for the operator
     asl a
     tax
     lda num_ops+1,x         ; (address - 1)
     pha
     lda num_ops,x
     pha
-    rts
+    rts                     ; (enters the routine)
+; Two strings: only + and the relations are defined.
 ev_str:
-    pla
+    pla                     ; PTRB = the left descriptor
     sta PTRB
     pla
     sta PTRB+1
     lda SCR1
-    beq ev_concat
-    cmp #7
+    beq ev_concat           ; operator 0: +
+    cmp #7                  ; the relations
     bne ev_tm
-    jsr str_cmp
+    jsr str_cmp             ; A = $FF, 0 or 1
     jmp rel_set
 ev_concat:
     jmp str_concat
 ev_tm:
-    jmp tm_err
+    jmp tm_err              ; ?TYPE MISMATCH
 
 ; numeric operators: FAC = ARG <op> FAC; RTS goes back to the operator
 ; loop (ev_push put its address under the operand). +, *, / and ^ are the
 ; float package's own routines.
 op_sub:
-    jmp fp_sub
+    jmp fp_sub              ; FAC = ARG - FAC
+; AND and OR work bit by bit on 16-bit integers; -1 (true) has all bits set,
+; so they serve as logical operators too.
 op_and:
-    sec
-    .byte $24
+    sec                     ; C set: AND
+    .byte $24               ; (BIT zp: skips the CLC)
 op_or:
-    clc
+    clc                     ; C clear: OR
     php
     jsr facint16            ; right
-    sta CNT
-    sty CNT+1
-    jsr fp_swap
+    sta CNT                 ; high byte
+    sty CNT+1               ; low byte
+    jsr fp_swap             ; the left operand into FAC
     jsr facint16            ; left
-    plp
+    plp                     ; which one?
     bcc oo_or
     and CNT
     pha
@@ -186,30 +205,30 @@ oo_or:
     tya
     ora CNT+1
 oo_done:
-    tay
-    pla
+    tay                     ; low byte in Y
+    pla                     ; high byte in A
     jmp fp_from_ay
 op_rel:
     lda $6A                 ; pack ARG in place, then compare FAC with it
-    asl a
+    asl a                   ; as in a number in memory
     asl ARGSGN
     ror a
     sta $6A
-    ldy #0
+    ldy #0                  ; A/Y = the address of ARG, page 0
     lda #ARGEXP
     jsr fp_cmpmem
 rel_set:                    ; A = $FF left > right, 0 equal, 1 left < right
-    clc
+    clc                     ; 0, 1 or 2
     adc #1
     tax
-    lda rel_bits,x
-    and SCR2
-    beq rs_false
-    lda #$FF
+    lda rel_bits,x          ; 1 for >, 2 for =, 4 for <
+    and SCR2                ; was it asked for?
+    beq rs_false            ; no: A = 0
+    lda #$FF                ; yes: -1
 rs_false:
     tay
     jsr fp_from_ay          ; -1 true, 0 false
-    lda #0
+    lda #0                  ; the result is a number
     sta VALTYP
     rts
 
@@ -218,7 +237,7 @@ frmstr:
     jsr frmevl
 str_chk:
     jsr chkstr
-    jmp str_free
+    jmp str_free            ; A = length, INDEX = the text
 
 ; a string expression as the SETNAM name
 frm_nam:
@@ -227,31 +246,33 @@ nam_str:                    ; ($E25A) the string in FAC
     jsr str_chk
     ldx INDEX
     ldy INDEX+1
-    jmp $FFBD
+    jmp $FFBD               ; SETNAM
 
 ; --- terms -------------------------------------------------------------------
+; One operand: a number, a string in quotes, a variable, a function, a
+; bracket, or one of the signs in front of these.
 ev_term:
-    jmp (IEVAL)
+    jmp (IEVAL)             ; eval_def unless a program changed it
 
 ; IEVAL default, after its first CHRGET (eval_def in entries.asm)
 et_next:
     jmp eval_def
 et_have:
-    bcs et_nd
+    bcs et_nd               ; C clear: a digit
 et_num:
-    jmp fp_fin
+    jmp fp_fin              ; read the number at TXTPTR
 et_nd:
-    cmp #$2E
+    cmp #$2E                ; ".5" is a number, too
     beq et_num
     cmp #$AB                ; unary minus
     beq et_neg
     cmp #$AA                ; unary plus: ignored
     beq et_next
-    cmp #$22
+    cmp #$22                ; "
     beq et_strlit
-    cmp #$A8
+    cmp #$A8                ; NOT
     beq et_not
-    cmp #$28
+    cmp #$28                ; (
     beq et_paren
     cmp #$A5                ; FN
     bne et_nfn
@@ -261,22 +282,22 @@ et_nfn:
     beq et_pi
     cmp #$DE
     beq et_pi
-    cmp #$B4
+    cmp #$B4                ; the functions are $B4 to $CA
     bcc et_letter
     cmp #$CB
     bcs et_letter
     jmp et_func
 et_letter:
-    jsr isletter
+    jsr isletter            ; a letter starts a variable
     bcs et_var
     jmp syntax_err
 et_pi:
     lda #<K_c_pi
     ldy #>K_c_pi
     jsr fp_ldfac
-    jmp CHRGET
+    jmp CHRGET              ; step past it
 et_neg:
-    lda #6
+    lda #6                  ; only ^ binds tighter than a minus sign
     jsr ev_prec
     jsr chknum
 ; unary minus: zero stays positive
@@ -291,33 +312,36 @@ fp_neg:
 fn_rts:
     rts
 et_not:
-    lda #3
+    lda #3                  ; NOT binds looser than the relations
     jsr ev_prec
     jsr chknum
 fac_not:                    ; NOT ($AED4): FAC = NOT FAC
-    jsr facint16
-    eor #$FF
+    jsr facint16            ; A = high, Y = low
+    eor #$FF                ; every bit the other way round
     pha
     tya
     eor #$FF
-    jmp oo_done
+    jmp oo_done             ; back to a number
 et_paren:
-    lda #0
+    lda #0                  ; inside brackets everything is allowed
     jsr ev_prec
+; The current character must be ")"; then the next one.
 chkcls:
     lda #$29
 ; the current character must be A; then the next one
 synchr:
     ldy #0
-    cmp (TXTPTR),y
+    cmp (TXTPTR),y          ; the current character
     bne sy_syn
 sy_get:
     jmp CHRGET
 sy_syn:
     jmp syntax_err
+; The current character must be ","; then the next one.
 chkcom:
     lda #$2C
     bne synchr              ; (always)
+; The current character must be "("; then the next one.
 chkopn:
     lda #$28
     bne synchr              ; (always)
@@ -328,27 +352,27 @@ et_strlit:
     jmp CHRGOT              ; past the closing quote
 
 et_var:
-    jsr parse_name
+    jsr parse_name          ; VARNAM and the type
     lda RSVD
-    bne et_rsvd
-    jsr gv_find
+    bne et_rsvd             ; TI, TI$ or ST
+    jsr gv_find             ; VARPNT = its value (a 0 if there is none)
     lda VALTYP
-    bmi et_svar
+    bmi et_svar             ; a string variable
     bit INTFLG
-    bmi et_ivar
-    lda VARPNT
+    bmi et_ivar             ; an integer variable
+    lda VARPNT              ; a float: unpack it
     ldy VARPNT+1
     jmp fp_ldfac
 et_ivar:
-    ldy #0
+    ldy #0                  ; high byte first
     lda (VARPNT),y
     pha
     iny
     lda (VARPNT),y
-    jmp oo_done
+    jmp oo_done             ; to FAC
 et_svar:
-    lda VARPNT
-    sta $64
+    lda VARPNT              ; the value of a string is the address of
+    sta $64                 ; its descriptor
     lda VARPNT+1
     sta $65
     rts
@@ -364,7 +388,7 @@ et_st:
     lda $90                 ; ST: the I/O status
 ; FAC = A, unsigned byte
 fac_byte:
-    ldy #0
+    ldy #0                  ; the upper two bytes are 0
     sty $62
     sty $63
 ; FAC = $62 $63 (high, middle) and A (low), unsigned 24-bit
@@ -373,27 +397,31 @@ fac_low:
 fac_norm:
     lda #0
     sta $65
-    sta VALTYP
-    lda #$98
-    bne fac_exp
+    sta VALTYP              ; a number
+    lda #$98                ; exponent: the point after 24 bits
+    bne fac_exp             ; (always)
 ; GETTIME ($AF7E jumps here): FAC = the 32-bit integer in $62-$65 (high
 ; first), positive. Programs put the jiffy clock there with COPYTIME, and may
 ; keep something of their own in VALTYP.
 e_gettime:
-    lda #$A0
+    lda #$A0                ; exponent: the point after 32 bits
 fac_exp:
     sta FACEXP
-    lda #0
+    lda #0                  ; positive
     sta FACSGN
     sta FACOV
-    jmp fp_norm
+    jmp fp_norm             ; into the usual form
 
 ; --- functions ($B4-$CA): token ( argument ) ---------------------------------
+;
+; The argument is evaluated here, its type checked, and the routine entered
+; through fn_tab with RTS. The routine's own RTS then goes back to the
+; expression.
 et_func:
-    pha
+    pha                     ; the token, while the argument is read
     jsr CHRGET
     jsr chkopn
-    jsr frmevl
+    jsr frmevl              ; the argument
     pla
     pha
     cmp #$C8                ; LEFT$ RIGHT$ MID$ read the rest themselves
@@ -401,24 +429,24 @@ et_func:
     jsr chkcls
 ef_more:
     pla
-    sec
+    sec                     ; 0 for the first function, SGN
     sbc #$B4
     tay                     ; the argument's type: a string for LEN, VAL,
     lda VALTYP              ; ASC, LEFT$, RIGHT$, MID$; FRE and POS take
     cpy #4                  ; either; a number for the others
     beq ef_go
-    cpy #5
+    cpy #5                  ; POS
     beq ef_go
-    cpy #15
-    beq ef_str
-    cpy #17
-    bcc ef_num
-    cpy #19
-    beq ef_num
+    cpy #15                 ; LEN
+    beq ef_str              ; (15) string wanted
+    cpy #17                 ; STR$ and below
+    bcc ef_num              ; number wanted
+    cpy #19                 ; CHR$
+    beq ef_num              ; number wanted
 ef_str:
-    eor #$FF
+    eor #$FF                ; turn the type over: a string is right now
 ef_num:
-    tax
+    tax                     ; N = the wrong type
     bpl ef_go
     jmp tm_err
 ef_go:
@@ -433,14 +461,14 @@ ef_go:
 
 ; CHR$(n)
 fn_chr:
-    jsr conint
+    jsr conint              ; X = A = the code
 ; a new one-character string holding A
 chr_str:
     pha
     lda #1
-    jsr str_alloc
+    jsr str_alloc           ; FRESPC = one free byte in the heap
     pla
-    ldy #0
+    ldy #0                  ; the character
     sta (FRESPC),y
     lda #1
 ; the temporary for the A bytes just allocated at FRESPC
@@ -449,23 +477,25 @@ str_made:
     ldy FRESPC+1
     jmp str_mktemp
 
+; FRE(x)
 fn_fre:
     lda VALTYP              ; FRE(x): free bytes after a collection, as a
     bpl ff_num              ; signed 16-bit number (stock's quirk)
-    jsr str_free
+    jsr str_free            ; a string argument is released
 ff_num:
     lda #0
     sta VALTYP
-    jsr gc
-    lda FRETOP
+    jsr gc                  ; throw away what is no longer used
+    lda FRETOP              ; the gap between strings and arrays
     sec
     sbc STREND
     tay
     lda FRETOP+1
     sbc STREND+1
     jmp fp_from_ay
+; LEN(x$)
 fn_len:
-    jsr str_free
+    jsr str_free            ; A = the length
     jmp fac_byte
 
 ; --- numbers to integers ----------------------------------------------------
@@ -473,15 +503,15 @@ fn_len:
 ; outside -32768..32767 (the ADRAY1 routine)
 facint16:
     lda FACEXP
-    cmp #$91
+    cmp #$91                ; |x| >= 65536 (exponent over 16 bits)?
     bcs fi_illq
-    jsr fp_qint
+    jsr fp_qint             ; $62-$65 = the integer, rounded down
     lda $64
-    asl a
+    asl a                   ; C = the sign of the 16-bit result
     lda #0
     adc #$FF
     eor #$FF                ; the sign extension of $64
-    cmp $62
+    cmp $62                 ; the two bytes above must be all sign
     bne fi_illq
     cmp $63
     bne fi_illq
@@ -497,9 +527,10 @@ com_byte:                   ; ",byte" -> X
     jsr chkcom
 getbyt:
     jsr frmnum
+; FAC to a byte.
 conint:
-    jsr facint16
-    tax
+    jsr facint16            ; A = high, Y = low
+    tax                     ; 0 to 255 only
     bne fi_illq
     tya
     tax
@@ -510,10 +541,11 @@ illq_err:
     jmp basic_error
 
 ; --- variables -----------------------------------------------------------------
+; Is A a letter (A-Z)? Out: C set = yes. A, X, Y kept.
 isletter:
     cmp #$5B
-    bcs il_no
-    cmp #$41
+    bcs il_no               ; "[" and above
+    cmp #$41                ; C clear below "A"
     rts
 il_no:
     clc
@@ -525,24 +557,24 @@ il_no:
 ; are skipped, as in BASIC V2.
 parse_name:
     jsr CHRGOT
-    jsr isletter
+    jsr isletter            ; it has to start with a letter
     bcs pn_ok
     jmp syntax_err
 pn_ok:
-    sta VARNAM
+    sta VARNAM              ; the first character
     ldx #0
-    stx VALTYP
-    stx INTFLG
-    stx RSVD
-    stx VARNAM+1
+    stx VALTYP              ; a number,
+    stx INTFLG              ; not an integer,
+    stx RSVD                ; not a reserved name,
+    stx VARNAM+1            ; and no second character yet
     jsr CHRGET
-    bcc pn_2nd
+    bcc pn_2nd              ; a digit
     jsr isletter
     bcc pn_sfx
 pn_2nd:
-    sta VARNAM+1
+    sta VARNAM+1            ; the second character
 pn_skip:
-    jsr CHRGET
+    jsr CHRGET              ; skip the rest of the name
     bcc pn_skip
     jsr isletter
     bcs pn_skip
@@ -551,7 +583,7 @@ pn_sfx:
     bne pn_str
     lda #$80
     sta INTFLG
-    ora VARNAM
+    ora VARNAM              ; mark the first byte
     sta VARNAM
     bne pn_hi               ; (always)
 pn_str:
@@ -560,17 +592,17 @@ pn_str:
     lda #$FF
     sta VALTYP
 pn_hi:
-    lda VARNAM+1
+    lda VARNAM+1            ; mark the second byte
     ora #$80
     sta VARNAM+1
     jsr CHRGET
 pn_rsvd:
-    ldx #2
+    ldx #2                  ; three reserved names
 pr_cmp:
-    lda rsvd_names,x
+    lda rsvd_names,x        ; first characters
     cmp VARNAM
     bne pr_nx
-    lda rsvd_names+3,x
+    lda rsvd_names+3,x      ; second characters
     cmp VARNAM+1
     beq pr_hit
 pr_nx:
@@ -578,7 +610,7 @@ pr_nx:
     bpl pr_cmp
     rts
 pr_hit:
-    inx
+    inx                     ; 1 TI, 2 TI$, 3 ST
     stx RSVD
     rts
 
@@ -595,39 +627,39 @@ gv_forpnt:
 ; after parse_name: VARPNT = an array element when "(" follows, else the
 ; simple variable (gv_find: a zero constant when it does not exist)
 gv_create:
-    sec
-    .byte $24
+    sec                     ; C set: create it
+    .byte $24               ; (BIT zp: skips the CLC)
 gv_find:
-    clc
+    clc                     ; C clear: only look
     php
     jsr CHRGOT
     cmp #$28
     bne vf_start
-    plp
-    jmp ary_get
+    plp                     ; (C as asked for)
+    jmp ary_get             ; an array element
 
 ; VARPNT = the value of the variable VARNAM. var_find: a zero constant when
 ; it does not exist; var_create: makes it (7 bytes: name, 5 value bytes),
 ; moving the arrays up.
 var_find:
     clc
-    .byte $24
+    .byte $24               ; (BIT zp: skips the SEC)
 var_create:
     sec
     php
 vf_start:
-    lda VARTAB
+    lda VARTAB              ; the table of simple variables, 7 bytes each
     ldx VARTAB+1
 vf_loop:
     sta PTRA
     stx PTRA+1
-    cpx ARYTAB+1
+    cpx ARYTAB+1            ; at the end?
     bne vf_cmp
     cmp ARYTAB
     beq vf_none
 vf_cmp:
     ldy #0
-    lda (PTRA),y
+    lda (PTRA),y            ; both bytes of the name have to agree
     cmp VARNAM
     bne vf_next
     iny
@@ -635,35 +667,35 @@ vf_cmp:
     cmp VARNAM+1
     beq vf_found
 vf_next:
-    ldx PTRA+1
+    ldx PTRA+1              ; the next one
     lda PTRA
     clc
     adc #7
     bcc vf_loop
     inx
-    bne vf_loop
+    bne vf_loop             ; (always)
 vf_none:
-    plp
+    plp                     ; create it?
     bcc vf_nil
     jmp vf_new
 vf_nil:
-    lda #<zero5
-    sta VARPNT
+    lda #<zero5             ; five bytes of 0: the number 0, or an empty
+    sta VARPNT              ; string
     lda #>zero5
     sta VARPNT+1
     clc                     ; C clear: not found
     rts
 vf_found:
-    plp
+    plp                     ; (C is not needed any more)
 vf_set:
-    lda PTRA
+    lda PTRA                ; the value follows the two bytes of the name
     clc
     adc #2
     sta VARPNT
     lda PTRA+1
     adc #0
     sta VARPNT+1
-    sec
+    sec                     ; C set: found
     rts
 vf_new:
     lda STREND              ; room below the strings for 7 more bytes
@@ -673,23 +705,23 @@ vf_new:
     lda STREND+1
     adc #0
     sta INDEX2+1
-    jsr room_check
+    jsr room_check          ; ?OUT OF MEMORY if there is none
     lda STREND              ; the arrays move up over the new variable
     sta PTRB
     lda STREND+1
     sta PTRB+1
-    jsr move_up
+    jsr move_up             ; [PTRA, PTRB): PTRA is still ARYTAB
     lda INDEX2
     sta STREND
     lda INDEX2+1
     sta STREND+1
     lda #7
     ldx #ARYTAB
-    jsr add16
-    jsr put_name
+    jsr add16               ; the arrays start 7 bytes further up
+    jsr put_name            ; VARNAM at PTRA; Y = 1
     lda #0
 vf_zero:
-    iny
+    iny                     ; value bytes 2 to 6
     sta (PTRA),y
     cpy #6
     bne vf_zero
@@ -703,12 +735,12 @@ room_ay:                    ; ($A408) the same for A (low) / Y (high)
 room_check:
     jsr rc_test
     bcs rc_ok
-    jsr gc
+    jsr gc                  ; collect the garbage, then look again
     jsr rc_test
     bcs rc_ok
     jmp out_of_mem
 rc_test:                    ; C set: it fits
-    lda FRETOP
+    lda FRETOP              ; FRETOP - INDEX2
     cmp INDEX2
     lda FRETOP+1
     sbc INDEX2+1
@@ -718,30 +750,34 @@ rc_ok:
 ; --- strings --------------------------------------------------------------------
 ; temporary descriptor for A bytes at X (low) / Y (high); its address in
 ; $64/$65, VALTYP $FF
+;
+; A string value is a three-byte descriptor: length, address low, high.
+; Results that belong to no variable yet get one of the three temporary
+; descriptors at $19-$21, used as a stack (TEMPPT = the next free one).
 str_mktemp:
-    pha
+    pha                     ; the length
     txa
-    pha
+    pha                     ; the low byte of the address
     ldx TEMPPT
-    cpx #TEMPST+9
+    cpx #TEMPST+9           ; all three taken?
     bcc sm_ok
-    ldx #ERR_COMPLEX
+    ldx #ERR_COMPLEX        ; ?FORMULA TOO COMPLEX
     jmp basic_error
 sm_ok:
     tya
-    sta $02,x
+    sta $02,x               ; address, high
     pla
-    sta $01,x
+    sta $01,x               ; low
     pla
-    sta $00,x
-    stx $64
+    sta $00,x               ; length
+    stx $64                 ; $64/$65 = the descriptor, in page 0
     lda #0
     sta $65
-    inx
+    inx                     ; the next free one
     inx
     inx
     stx TEMPPT
-    lda #$FF
+    lda #$FF                ; the value is a string
     sta VALTYP
     rts
 
@@ -749,32 +785,32 @@ sm_ok:
 ; empty), INDEX = its address. A temporary descriptor on top is released,
 ; and its text too when it is the newest string.
 str_drop:                   ; (only the descriptor; INDEX set too)
-    ldx #$80
+    ldx #$80                ; X bit 7: keep the text
     .byte $2C               ; (BIT abs: skips the LDX)
 str_free:
-    ldx #0
-    jsr str_ptr
+    ldx #0                  ; X = 0: free the text too
+    jsr str_ptr             ; INDEX = the text; Y = 1
     dey
-    lda ($64),y
+    lda ($64),y             ; the length
     pha
-    lda $65
+    lda $65                 ; only page 0 has temporary descriptors
     bne sf_done
     lda $64
     clc
     adc #3
-    cmp TEMPPT
+    cmp TEMPPT              ; the last one made?
     bne sf_done
-    lda $64
+    lda $64                 ; release it
     sta TEMPPT
     txa
-    bmi sf_done
-    lda INDEX
+    bmi sf_done             ; keep the text
+    lda INDEX               ; is it the lowest string in the heap?
     cmp FRETOP
     bne sf_done
     lda INDEX+1
     cmp FRETOP+1
     bne sf_done
-    pla
+    pla                     ; then the heap shrinks by its length
     pha
     clc
     adc FRETOP
@@ -782,25 +818,25 @@ str_free:
     bcc sf_done
     inc FRETOP+1
 sf_done:
-    pla
+    pla                     ; A = the length, and Z from it
     rts
 
 ; room for A bytes at the bottom of the string heap: FRESPC (and FRETOP) =
 ; their address; A kept. Collects once, then ?OUT OF MEMORY.
 str_alloc:
     sta SALEN
-    lda #0
+    lda #0                  ; no collection yet
     sta GCDONE
 sa_try:
-    lda FRETOP
+    lda FRETOP              ; the heap grows downwards
     sec
     sbc SALEN
     tax
     lda FRETOP+1
     sbc #0
     tay
-    bcc sa_full
-    cpy STREND+1
+    bcc sa_full             ; below address 0
+    cpy STREND+1            ; still above the arrays?
     bcc sa_full
     bne sa_ok
     cpx STREND
@@ -813,7 +849,7 @@ sa_ok:
     lda SALEN
     rts
 sa_full:
-    lda GCDONE
+    lda GCDONE              ; a second time?
     bne sa_oom
     inc GCDONE
     jsr gc
@@ -826,10 +862,10 @@ sa_oom:
 ; is taken over; anything else (a literal typed in direct mode, another
 ; variable's text) is copied to the heap.
 str_assign:
-    jsr str_ptr
+    jsr str_ptr             ; INDEX = the text
     lda INDEX+1             ; in the program: [TXTTAB, VARTAB)
     cmp TXTTAB+1
-    bcc sa_copy0
+    bcc sa_copy0            ; below the program
     bne sa_inprog
     lda INDEX
     cmp TXTTAB
@@ -839,30 +875,31 @@ sa_inprog:
     cmp VARTAB
     lda INDEX+1
     sbc VARTAB+1
-    bcc sa_keep
+    bcc sa_keep             ; inside it: the text cannot move
 sa_copy0:
     lda $65                 ; a temporary in the heap: take it over
     bne sa_copy
     lda INDEX
-    cmp FRETOP
+    cmp FRETOP              ; is the text in the heap?
     lda INDEX+1
     sbc FRETOP+1
     bcs sa_keep
 sa_copy:
-    ldy #0
+    ldy #0                  ; its length
     lda ($64),y
-    jsr str_alloc
+    jsr str_alloc           ; room for a copy
     jsr str_free            ; (after the allocation: a collection may move it)
-    jsr copy_str
-    lda FRESPC
+    jsr copy_str            ; (FRESPC) = the text
+    lda FRESPC              ; INDEX = the copy
     sta INDEX
     lda FRESPC+1
     sta INDEX+1
     ldy #0
-    lda ($64),y
+    lda ($64),y             ; the length again
     jmp sa_store
 sa_keep:
-    jsr str_drop
+    jsr str_drop            ; A = the length; the text stays
+; A = length, INDEX = the text: into the variable's descriptor.
 sa_store:
     ldy #0
     sta (FORPNT),y
@@ -877,7 +914,7 @@ sa_store:
 
 ; copy A bytes from (INDEX) to (FRESPC)
 copy_str:
-    tay
+    tay                     ; from the last byte to the first
     beq cs_done
 cs_loop:
     dey
@@ -893,26 +930,26 @@ str_concat:
     ldy #0
     lda (PTRB),y
     clc
-    adc ($64),y
-    bcc sc_len
+    adc ($64),y             ; the two lengths added
+    bcc sc_len              ; no more than 255
 err_long:
     ldx #ERR_LONG
     jmp basic_error
 sc_len:
-    jsr str_alloc
+    jsr str_alloc           ; room for both
     pha
-    jsr str_two
+    jsr str_two             ; left: A and INDEX; right: CNT and RET
     pha
-    jsr copy_str
+    jsr copy_str            ; the left part
     pla
-    ldx #FRESPC
+    ldx #FRESPC             ; FRESPC behind it
     jsr add16
-    lda RET
+    lda RET                 ; INDEX = the right text
     sta INDEX
     lda RET+1
     sta INDEX+1
     lda CNT
-    jsr copy_str
+    jsr copy_str            ; the right part
     pla                     ; the whole string, from FRETOP
     ldx FRETOP
     ldy FRETOP+1
@@ -922,26 +959,26 @@ sc_len:
 ; greater, 0 equal, 1 left smaller
 str_cmp:
     jsr str_two
-    sta STRL
+    sta STRL                ; the length of the left one
     ldy #0
 scm_loop:
-    cpy STRL
+    cpy STRL                ; the left one is at its end
     beq scm_lend
-    cpy CNT
+    cpy CNT                 ; the right one is: the left is longer
     beq scm_gt
     lda (INDEX),y
     cmp (RET),y
     bne scm_diff
     iny
-    bne scm_loop
+    bne scm_loop            ; (always)
 scm_lend:
-    cpy CNT
+    cpy CNT                 ; both at their end?
     beq scm_eq
 scm_lt:
     lda #1
     rts
 scm_diff:
-    bcc scm_lt
+    bcc scm_lt              ; C clear: the left character is smaller
 scm_gt:
     lda #$FF
     rts

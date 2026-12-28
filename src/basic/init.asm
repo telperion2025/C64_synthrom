@@ -19,23 +19,23 @@ c_adray:
     sta $54                 ; (stock keeps a JMP here too; programs use it)
     lda #$48                ; ($B248: one tape loader looks at its high byte)
     sta USRJMP+1
-    lda #$B2
+    lda #$B2                ; USR jumps to $B248
     sta USRJMP+2
     lda #0
-    sta CHANNL
+    sta CHANNL              ; output to the screen
     lda #TEMPST             ; no temporary strings
     sta TEMPPT
     sec                     ; strings below MEMTOP, program from MEMBOT + 1
-    jsr $FF99
+    jsr $FF99               ; MEMTOP: read it
     sty FRETOP+1
-    sty MEMSIZ+1
+    sty MEMSIZ+1            ; the heap is empty
     stx FRETOP
     stx MEMSIZ
     sec
-    jsr $FF9C
+    jsr $FF9C               ; MEMBOT: read it
     stx PTRA
     sty PTRA+1
-    inx
+    inx                     ; the program starts one byte further on
     bne c_bot
     iny
 c_bot:
@@ -58,4 +58,4 @@ vec_init:
     .word $E38B, $A483, $A57C, $A71A, $A7E4, $AE86  ; (pinned: programs that
                             ; save page 3 with their code bring these back)
 adray_init:
-    .word $B1AA, $B391
+    .word $B1AA, $B391      ; FAC to integer, integer to FAC

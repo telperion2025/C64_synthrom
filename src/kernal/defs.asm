@@ -2,20 +2,30 @@
 ; module. Included first so every module can use them.
 
 ; from iec.asm
-IEC_PORT     = $DD00
-IEC_ATN      = $08
-IEC_CLK_OUT  = $10
-IEC_DATA_OUT = $20
-IEC_CLK_IN   = $40
-IEC_DATA_IN  = $80
-SA     = $B9
-FA     = $BA
-FNADR  = $BB
-FNLEN  = $B7
-LFN    = $B8
-STATUS = $90
-MSGFLG = $9D
+; ---------------------------------------------------------------------------
+; Serial (IEC) bus. CIA 2 port A carries the three bus lines. The output bits
+; go through inverting drivers: writing a 1 pulls the line low (asserted),
+; writing a 0 lets it go. The input bits read the line itself: 0 = low, 1 =
+; released.
+; ---------------------------------------------------------------------------
+IEC_PORT     = $DD00        ; CIA 2 port A: VIC bank (bits 0-1), RS-232 TXD (2), serial bus (3-7)
+IEC_ATN      = $08          ; bit 3, output: attention, "the next bytes are commands"
+IEC_CLK_OUT  = $10          ; bit 4, output: clock
+IEC_DATA_OUT = $20          ; bit 5, output: data
+IEC_CLK_IN   = $40          ; bit 6, input: state of the CLK line
+IEC_DATA_IN  = $80          ; bit 7, input: state of the DATA line (so BIT/ASL test it easily)
+;
+; The current file, as SETLFS and SETNAM leave it for OPEN, LOAD and SAVE.
+SA     = $B9                ; secondary address (channel) of the current file
+FA     = $BA                ; device number: 0 keyboard, 1 tape, 2 RS-232, 3 screen, 4+ serial bus
+FNADR  = $BB                ; $BB/$BC -> the file name
+FNLEN  = $B7                ; length of the file name, 0 = no name
+LFN    = $B8                ; logical file number
+STATUS = $90                ; ST: the I/O status byte READST returns and BASIC shows as ST
+MSGFLG = $9D                ; bit 7: control messages (SEARCHING...) on; bit 6: error messages on
 VERCK  = $93        ; 0 = LOAD, 1 = VERIFY
+;
+; State of the serial byte transfer (iec.asm).
 C3PO   = $94        ; bit 7: a byte is buffered in BSOUR for CIOUT
 BSOUR  = $95        ; CIOUT's buffered byte
 LDTND  = $98        ; number of open files
@@ -24,17 +34,28 @@ DFLTO  = $9A        ; current output device (3 = screen)
 IECBYT = $A4        ; byte being shifted in or out
 IECCNT = $A5        ; bit counter
 IECEOI = $A3        ; bit 7: EOI seen in the current ACPTR
+;
+; Load and save pointers, shared by the disk and the tape code.
 EAL    = $AE        ; $AE/$AF load/save pointer
 STAL   = $C1        ; $C1/$C2 save start
 MEMUSS = $C3        ; $C3/$C4 LOAD address from X/Y
-TIMEOUT = $0285
+TIMEOUT = $0285             ; SETTMO's flag (only the IEEE-488 cartridge ever used it)
+;
+; The table of open files: three parallel arrays of ten entries. LDTND says
+; how many are in use; entry n is LAT+n, FAT+n, SAT+n.
 LAT    = $0259      ; logical file numbers
 FAT    = $0263      ; their device numbers
 SAT    = $026D      ; their secondary addresses (| $60)
 T_FILE = $02A5      ; tape data file: 0 none, $80 reading (+$40 at its end), 1 writing, 2 writing + end-of-tape
 
 ; from tape.asm
-TAPE_BUF = $033C
+;
+; ---------------------------------------------------------------------------
+; Tape. The buffer holds one 192-byte block: a header, or a block of a data
+; file. Several addresses below double as serial-bus variables above; that is
+; safe because only one of the two devices can be busy at a time.
+; ---------------------------------------------------------------------------
+TAPE_BUF = $033C            ; start of the 192-byte cassette buffer
 TAPE_END = $03FC        ; TAPE_BUF + 192
 T_RUN    = $AC          ; $AC/$AD running data pointer
 T_BEG    = $B0          ; $B0/$B1 block start
@@ -66,12 +87,15 @@ T_AVG    = $AA          ; leader: running average of the pulse length
 T_TMP    = $B4          ; scratch
 
 ; offsets of the tape prompts in t_msgs (tape.asm)
-m_play = 16
-m_rec = 7
-m_ok = 28
-m_search = 31
-m_for = 42
-m_found = 46
-m_load = 53
-m_verify = 61
-m_save = 71
+;
+; Each value is the distance in bytes from t_msgs to the start of that text,
+; so a routine can pick a message with one 8-bit index.
+m_play = 16                 ; "PRESS PLAY ON TAPE"
+m_rec = 7                   ; "RECORD & PLAY": tail shared with the text before it
+m_ok = 28                   ; "OK"
+m_search = 31               ; "SEARCHING"
+m_for = 42                  ; "FOR", before the wanted file name
+m_found = 46                ; "FOUND"
+m_load = 53                 ; "LOADING"
+m_verify = 61               ; "VERIFYING"
+m_save = 71                 ; "SAVING"

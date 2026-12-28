@@ -7,40 +7,40 @@ do_get:
     cmp #$23                ; GET#
     bne gt_kbd
     jsr CHRGET
-    jsr chk_in
+    jsr chk_in              ; the file becomes the input
     jsr gt_body
 ; output and input back to the screen and keyboard; A = 0
 chan_off:
     jsr CLRCHN
-    lda #0
+    lda #0                  ; 0 = the screen
     sta CHANNL
-    rts
+    rts                     ; 0-255, unsigned
 gt_kbd:
-    jsr chk_direct
+    jsr chk_direct          ; only in a program
 gt_body:
-    jsr gv_forpnt
-    jsr GETIN
+    jsr gv_forpnt           ; FORPNT = the variable
+    jsr GETIN               ; a character, or 0
     bit VALTYP
-    bmi gt_str
+    bmi gt_str              ; a string variable
     tax
-    beq gt_num
+    beq gt_num              ; no key: the number 0
     sec
     sbc #$30
-    cmp #10
+    cmp #10                 ; 0-9?
     bcc gt_num
-    jmp syntax_err
+    jmp syntax_err          ; anything else is ?SYNTAX ERROR
 gt_num:
     jsr fac_byte
     jmp gt_store
 gt_str:
     tax
     beq gt_empty
-    jsr chr_str
+    jsr chr_str             ; a one-character string
     jmp gt_store
 gt_empty:
-    jsr str_mktemp
+    jsr str_mktemp          ; A = 0: a string of length 0
 gt_store:
-    jsr assign
-    jsr lsv_comma
+    jsr assign              ; into the variable
+    jsr lsv_comma           ; one more variable?
     beq gt_body
     rts
