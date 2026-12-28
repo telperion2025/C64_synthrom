@@ -4,10 +4,9 @@
 
 ; next statement: TXTPTR on the colon or the 0 that ended the last one
 newstt:
-    jsr STOP
-    bne ns_go
-    jmp do_break
-ns_go:
+    jsr save_cont           ; (programs find the statement they are in by it)
+    jsr stop_stmt
+ns_go:                      ; ($A7B1)
     lda #TEMPST             ; no temporary strings outlive a statement
     sta TEMPPT
     ldy #0
@@ -33,26 +32,19 @@ ns_eol:
 ns_gone:
     jmp (IGONE)
 ns_end:                     ; the program ran out: as END
-    jsr save_cont
 ns_ready:
     jmp ready
-
-; IGONE default: fetch the statement and run it
-gone_def:
-    jsr CHRGET
-    jsr exec_stmt
-    jmp newstt
 
 ; A = the statement's first character (flags from CHRGET)
 exec_stmt:
     beq es_done             ; empty statement
-    sec
-    sbc #$80
-    bcc es_let
+    eor #$80
+    bmi es_let
     cmp #$23                ; $80-$A2 have handlers
     bcs es_go
     asl a
     tay
+    nop                     ; (keeps $B560 as Beat It! needs it: test_entries)
     lda stmt_tab+1,y        ; (the table holds each address - 1)
     pha
     lda stmt_tab,y
@@ -75,27 +67,25 @@ es_done:
     rts
 
 ; --- END, STOP, CONT, RUN/STOP ---------------------------------------------------
+; the STOP key, asked between statements: Z set ends the program as STOP
+; does, else back to the caller (a tape loader asks between two blocks)
+stop_stmt:
+    jsr STOP
 do_stop:
-    bne es_done             ; something follows: ?SYNTAX from NEWSTT
-    lda #$FF
-    bne end_go
+    bne es_done             ; something follows: ?SYNTAX ERROR
+    sec
+    bcs end_go              ; (always)
 do_end:
     bne es_done
-    lda #0
+    clc
 end_go:
-    tax
-    pla                     ; back to READY. with FOR/GOSUB frames kept
+    pla                     ; back to READY. without returning to NEWSTT
     pla
-    txa
-    pha
+    php
     jsr save_cont
-    pla
-    beq ns_ready
-    bne brk_ready           ; (always)
-
-; RUN/STOP between statements: BREAK [IN <line>]
+    plp
+    bcc ns_ready
 do_break:
-    jsr save_cont
 brk_ready:
     jsr brk_msg
     jmp ready
@@ -141,34 +131,47 @@ dc_go:
 
 ; --- RUN, GOTO, GOSUB, RETURN ---------------------------------------------------
 do_run:
-    php
+    bne run_line            ; (Z from CHRGET: no line number)
+    lda #0                  ; no KERNAL messages while a program runs
+    sta $9D
+    jmp run_clr
+run_line:
+    lda #0
+    sta $9D
     jsr linget
-    jsr clr_vars
-    pla                     ; Z from CHRGET: no line number
-    tay
-    ldx #STKTOP             ; drop the frames and the return address
-    txs
-    tya
-    and #$02
-    bne run_top
+    jsr clr_stack           ; (with RESTORE; drops the frames)
+go_line:
     jsr goto_line
-    jmp newstt
-run_top:
-    jsr run_reset
     jmp newstt
 
 do_goto:
     jsr linget
 ; continue at line LINNUM: TXTPTR on the 0 before it
 goto_line:
+    lda CURLIN
+    cmp LINNUM
+    lda CURLIN+1
+    sbc LINNUM+1
+    bcs gl_first
+    jsr do_rem              ; a later line: look from the end of this one (a
+    lda TXTPTR              ; program may run away from TXTTAB)
+    ldx TXTPTR+1
+    sec
+    adc #0
+    bcc gl_next
+    inx
+gl_next:
+    jsr fl_loop
+    bcs gl_found            ; (else look from the start)
+gl_first:
     jsr find_line
     bcs gl_found
+gl_undef:
     ldx #ERR_UNDEF
     jmp basic_error
 gl_found:
     lda PTRA
-    sec
-    sbc #1
+    sbc #1                  ; (C set)
     sta TXTPTR
     lda PTRA+1
     sbc #0
@@ -205,8 +208,7 @@ do_gosub:
     pha
     lda #$8D
     pha
-    jsr goto_line
-    jmp newstt
+    jmp go_line
 
 do_return:
     pla
@@ -220,10 +222,7 @@ rt_scan:
     beq rt_found
     cmp #$81
     bne rt_err
-    txa                     ; a FOR frame inside the subroutine: drop it
-    clc
-    adc #18
-    tax
+    jsr frame_up                     ; a FOR frame inside the subroutine: drop it
     txs
     bne rt_scan             ; (always)
 rt_found:
@@ -248,25 +247,17 @@ do_if:
     lda VALTYP
     bpl if_num
     jsr str_free            ; a string is true when it is not empty
-    .byte $2C               ; (BIT abs: skips the LDA)
+    sta FACEXP
 if_num:
-    lda FACEXP
-if_test:
-    sta CNT
     jsr CHRGOT
-    cmp #$89                ; GOTO
+    cmp #$89                ; GOTO: a statement
     beq if_tok
-    cmp #$A7                ; THEN
-    beq if_tok
-    jmp syntax_err
+    lda #$A7                ; THEN
+    jsr synchr
 if_tok:
-    ldx CNT
+    lda FACEXP
     beq do_rem              ; false: the rest of the line is skipped
-    jsr CHRGET
-    bcs if_stmt
-    jmp do_goto             ; THEN <line>
-if_stmt:
-    jmp exec_stmt
+    jmp if_then
 
 do_rem:
     ldy #0
@@ -359,9 +350,7 @@ assign:
 as_num:
     bit INTFLG
     bmi as_int
-    ldx FORPNT
-    ldy FORPNT+1
-    jmp fp_stfac
+    jmp fac_forpnt
 as_int:
     jsr facint16
     pha
@@ -380,22 +369,24 @@ tm_err:
 ; --- CLR, NEW ----------------------------------------------------------------------
 do_clr:
     bne cl_rts
-    jsr clr_vars
-    ldx #STKTOP             ; (frames and return address dropped)
-    txs
-    jmp newstt
+    jmp clr_stack           ; (also RESTORE, and an empty stack)
 cl_rts:
     rts
 
 do_new:
     bne cl_rts
+new_go:                     ; ($A644)
     jsr scrub
-    ldx #STKTOP
-    txs
-    jsr txt_top
-    jmp newstt
+    jmp run_clr             ; (back to a caller as well: programs call $A644)
 
 ; --- FOR / NEXT ------------------------------------------------------------------
+; X = the stack pointer above the FOR frame at X; C clear
+frame_up:
+    txa
+    clc
+    adc #18
+    tax
+    rts
 ; FOR frame on the stack, 18 bytes, token on top:
 ;   +0 $81  +1/+2 variable  +3 step sign  +4..+8 step  +9..+13 limit
 ;   +14/+15 text pointer at the end of the FOR statement  +16/+17 line
@@ -412,10 +403,7 @@ do_for:
     pla
     jsr find_for            ; FOR on a variable already looping: that loop
     bcc for_new             ; and the ones inside it end
-    txa
-    clc
-    adc #18
-    tax
+    jsr frame_up
     txs
 for_new:
     jsr stk_check
@@ -498,16 +486,13 @@ ff_loop:
     bne ff_none
     lda FORPNT+1
     beq ff_yes
-    cmp $0103,x
+    eor $0103,x
     bne ff_next
-    lda FORPNT
-    cmp $0102,x
+    lda $0102,x
+    cmp FORPNT
     beq ff_yes
 ff_next:
-    txa
-    clc
-    adc #18
-    tax
+    jsr frame_up
     bcc ff_loop
 ff_none:
     clc
@@ -566,22 +551,18 @@ nx_back:
     bne nx_back
     jmp newstt
 nx_done:
-    txa
-    clc
-    adc #18
-    tax
+    jsr frame_up
     txs
-    jsr CHRGOT
-    cmp #$2C                ; NEXT I,J
+    jsr lsv_comma           ; NEXT I,J
     bne nx_end
-    jsr CHRGET
     jmp nx_var
 nx_end:
     jmp newstt
 
 ; --- PRINT -----------------------------------------------------------------------
+pr_after:
+    jsr CHRGOT
 do_print:
-pr_next:
     beq pr_cr
 pr_item:
     cmp #$A3                ; TAB(
@@ -602,9 +583,7 @@ pr_item:
 pr_str:
     jsr str_free
     jsr str_print
-pr_after:
-    jsr CHRGOT
-    jmp pr_next
+    jmp pr_after
 pr_comma:                   ; to the next 10-column zone
     lda $D3
     sec
@@ -637,6 +616,8 @@ pr_spc:
     beq pr_semi             ; (always: X = 0 after it)
 pr_syn:
     jmp syntax_err
+.pin $AAD7, pr_cr
+.pin $AB47, CHROUT          ; (the character in A)
 pr_cr:
     lda #$0D
     jsr CHROUT
@@ -670,10 +651,9 @@ in_string:
     ldx #$2C
     cmp #$22
     bne is_scan
+    ldx #TXTPTR
+    jsr inc16
     ldx #$22
-    inc TXTPTR
-    bne is_scan
-    inc TXTPTR+1
 is_scan:
     stx CNT
     ldy #0
@@ -702,12 +682,3 @@ is_end:
     iny
 is_skip:
     jmp add_txtptr
-
-; end of CONUPK ($BA8C): $6F = sign of ARG xor sign of FAC (bit 7), which
-; compiled BASIC's own add routines read; A = the FAC's exponent
-fp_ldarg_sgn:
-    lda ARGSGN
-    eor FACSGN
-    sta $6F
-    lda FACEXP
-    rts

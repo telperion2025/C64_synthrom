@@ -28,10 +28,8 @@ in_ask:
     ldy #>in_q
     jsr in_line
     beq in_empty
-    lda #<BUFM1
-    sta INPPTR
-    lda #>BUFM1
-    sta INPPTR+1
+    stx INPPTR              ; (X/Y = BUFM1 from read_line)
+    sty INPPTR+1
     lda #0
     sta INPFLG
     jmp rd_core
@@ -63,16 +61,6 @@ is_loop:
     bpl is_loop
     rts
 
-; READ: TXTPTR on the 0 or colon after a statement; on to the next DATA
-rc_data:
-    ldy #0
-    lda (TXTPTR),y
-    bne rd_stmt
-    ldy #2
-    lda (TXTPTR),y          ; next line's link high: 0 ends the program
-    bne rd_line
-    ldx #ERR_DATA
-    jmp basic_error
 rd_line:
     iny
     lda (TXTPTR),y
@@ -91,7 +79,16 @@ rd_stmt:
     jmp rc_data
 rd_skip:
     jsr do_data
-    jmp rc_data
+; READ: TXTPTR on the 0 or colon after a statement; on to the next DATA
+rc_data:
+    ldy #0
+    lda (TXTPTR),y
+    bne rd_stmt
+    ldy #2
+    lda (TXTPTR),y          ; next line's link high: 0 ends the program
+    bne rd_line
+    ldx #ERR_DATA
+    jmp basic_error
 
 ; READ var[,var...]: the next items of the DATA statements
 do_read:
@@ -161,10 +158,8 @@ rc_err:
 rc_store:
     jsr in_swap
     jsr assign
-    jsr CHRGOT
-    cmp #$2C
+    jsr lsv_comma
     bne rc_end
-    jsr CHRGET
     jmp rd_core
 rc_end:
     bit INPFLG
@@ -177,7 +172,20 @@ rc_end:
 e_extra:                    ; ($ACF4) print ?EXTRA IGNORED
     lda #<extra_txt
     ldy #>extra_txt
-    jmp strout
+; --- STROUT and LINPRT ----------------------------------------------------------
+strout:
+    sta INDEX
+    sty INDEX+1
+    ldy #0
+so_loop:
+    lda (INDEX),y
+    beq so_done
+    jsr CHROUT
+    iny
+    bne so_loop
+so_done:
+    tax                     ; (X = 0: programs that print count on it)
+    rts
 rc_rdend:
     lda INPPTR
     sta DATPTR
@@ -188,3 +196,21 @@ rc_done:
 
 ; RESTORE: READ starts again at the first DATA
 
+; DIM name(size[,size...])[,name(...)...]
+do_dim:
+    jsr parse_name
+    jsr CHRGOT
+    cmp #$28
+    bne dd_syn
+    jsr K_ary_dim
+    jsr lsv_comma
+    beq do_dim
+    rts
+dd_syn:
+    jmp syntax_err
+
+; CLOSE lfn
+bas_close:
+    jsr getbyt
+    txa
+    jmp $FFC3

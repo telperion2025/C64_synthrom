@@ -122,6 +122,37 @@ def test_strings_are_collected():
     assert m.line("RUN") == ["99"]
 
 
+def test_shift_run_stop_loads_and_runs():
+    """SHIFT + RUN/STOP (code $83) types LOAD and RUN."""
+    m = Machine()
+    assert m.line('10 PRINT "RUNNING"') == []
+    end = m.mem[0x2D] | m.mem[0x2E] << 8
+    # a LOAD that leaves the program as it is: LDX #end / LDY #>end / CLC / RTS
+    m.mem[0x033C:0x0342] = bytes([0xA2, end & 0xFF, 0xA0, end >> 8, 0x18, 0x60])
+    m.mem[0x0330:0x0332] = bytes([0x3C, 0x03])
+    m.mem[0x0400:0x07E8] = b"\x20" * 1000
+    assert m.feed("\x83")
+    shown = [r for r in m.rows() if r]
+    assert [r for r in shown if r != "READY."] == ["LOAD", "RUN", "RUNNING"], shown
+
+
+def test_free_zero_page_is_left_alone():
+    """$02 and $FB-$FE belong to programs (interrupt routines count in $02
+    while BASIC runs: Rescue 17)."""
+    free = [0x02, 0xFB, 0xFC, 0xFD, 0xFE]
+    m = Machine()
+    for a in free:
+        m.mem[a] = 0xA5
+    m.line('10 A$="X":DIM B(3,2),C$(4):FOR I=1 TO 3:B(I,1)=RND(1)*7+1:NEXT')
+    m.line('20 C$(2)=LEFT$(A$+STR$(SIN(2)^2/3-1),4):DEF FNA(X)=X*2 AND 255:PRINT FNA(4)')
+    m.line('30 IF A$<"Y" AND NOT I=2 THEN POKE 1024+I*2,PEEK(1024)OR 1:READ Q:DATA 1.5E3')
+    m.line("RUN")
+    m.line("LIST")
+    m.line("PRINT FRE(0);TI$;VAL(\"12\")")
+    for a in free:
+        assert m.mem[a] == 0xA5, "$%02X was written" % a
+
+
 def test_stop_and_cont():
     m = Machine()
     for ln in ('10 PRINT "A":STOP', '20 PRINT "B"'):
@@ -130,6 +161,40 @@ def test_stop_and_cont():
     assert m.line("CONT") == ["B"]
     assert m.line("CONT") == []                     # at the end: nothing left
     assert m.line("CONT") == []
+
+
+def test_run_with_a_line_number_restores():
+    m = Machine()
+    for ln in ("10 READ A:PRINT A:END", "20 DATA 7"):
+        m.line(ln)
+    assert m.line("RUN") == ["7"]
+    assert m.line("RUN 10") == ["7"]                # not ?OUT OF DATA
+
+
+def test_pi():
+    m = Machine()
+    for key in ("\xde", "\xff"):
+        assert m.line("PRINT 2*%s" % key)[-1] == "6.28318531"
+
+
+def test_clr_restores_the_data_pointer():
+    m = Machine()
+    m.line("10 READ A:CLR:READ B:PRINT A;B")
+    m.line("20 DATA 7,8")
+    assert m.line("RUN") == ["0  7"]
+
+
+def test_messages_are_off_while_a_program_runs():
+    m = Machine()
+    assert m.mem[0x9D] == 0x80
+    m.line("10 POKE 828,PEEK(157):POKE 157,64")
+    m.line("RUN")
+    assert m.mem[828] == 0 and m.mem[0x9D] == 0x80
+
+
+def test_shifted_space_in_a_line():
+    m = Machine()                                   # left out, not an error
+    assert m.line("PRINT\xa07")[-1] == "7"
 
 
 def test_screen_editor():

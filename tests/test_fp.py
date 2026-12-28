@@ -202,8 +202,8 @@ def test_from_int16():
 
 
 def install_chrget(rom):
-    at = rom.lbl["chrget_rom"]
-    rom.mem[0x73:0x73 + 24] = rom.mem[at:at + 24]
+    with open(os.path.join(ROOT, "build/synth-kernal.bin"), "rb") as f:
+        rom.mem[0x73:0x73 + 24] = f.read()[0x3A2:0x3A2 + 24]    # ($E3A2)
 
 
 def fac_from(rom, b):

@@ -32,7 +32,7 @@ RIDBE  = $029B          ; receive buffer: next free index
 RIDBS  = $029C          ; receive buffer: next byte to read
 RODBS  = $029D          ; transmit buffer: next byte to send
 RODBE  = $029E          ; transmit buffer: next free index
-RS_B15 = $029F          ; $029F/$02A0 latch for 1.5 bit times (first sample)
+RS_B15 = $02A3          ; $02A3/$02A4 latch for 1.5 bit times (first sample)
 ENABL  = $02A1          ; CIA 2 interrupt sources RS-232 has turned on
 PALNTS = $02A6
 RS_TMP = $02A2          ; scratch for the main-line routines
@@ -57,32 +57,34 @@ RS_PORT_B = $DD01
 rs_rate_lo:
     .byte $8F,$3E,$C5,$76,$ED,$45,$F0,$46,$B8,$71
     .byte $18,$44,$1A,$EB,$70,$06,$D1,$37,$AE,$69
+; Questprobe patches its RAM copy of the KERNAL at $E701-$E706 and
+; $E836-$E838 too (see clr_rows), for the cursor in its text windows. Only
+; RS-232 parts, which it does not use, are there
+.org $E701
 rs_rate_hi:
     .byte $27,$1A,$11,$0E,$0C,$06,$02,$01,$00,$00
     .byte $26,$19,$11,$0D,$0C,$06,$02,$01,$00,$00
+.org $FF43                  ; (Rollin tests the joystick with single bytes of
+    .byte $08               ; the ROM: 8 here, 2 at $FF09, 4 at $FF4F, 1 at $FF50)
 rs_wl_mask:                 ; data bits above the word length read as 1s
     .byte $00,$80,$C0,$E0
+.table
 rs_par_bit:                 ; the parity bit's place for word length 7, 6, 5
     .byte $00,$80,$40,$20
 
 ; --- OPEN (do_open, FA = 2) -------------------------------------------------
 rs232_open:
-    ldy #3
+    ldy #0                  ; the name's first 4 bytes are the control and
+rso_name:                   ; command registers and the user rate, else 0
     lda #0
-rso_clr:
-    sta M51CTR,y
-    dey
-    bpl rso_clr
-    iny
-rso_name:                   ; up to 4 parameter bytes from the name
     cpy RS_FNLEN
-    bcs rso_named
+    bcs rso_put
     lda (RS_FNADR),y
+rso_put:
     sta M51CTR,y
     iny
     cpy #4
-    bcc rso_name
-rso_named:
+    bne rso_name
     lda M51CTR              ; control bits 6-5 = 8 - word length
     asl a
     rol a
@@ -189,12 +191,6 @@ rs_idle:
     sta RS_PORT_A
     rts
 
-; status bits in A on
-rs_status:
-    ora RSSTAT
-    sta RSSTAT
-    rts
-
 ; x-line: C set (and status bit 6 or 4) unless DSR and CTS are both present
 rs_lines:
     lda M51CDR
@@ -212,25 +208,6 @@ rsl_dsr:
     rts
 rsl_ok:
     clc
-    rts
-
-; turn CIA 2 NMI sources in A on (rs_enable) or off (rs_disable), keeping
-; ENABL in step. All sources are masked while ENABL changes, so an NMI
-; cannot change it under us; a flag that latched meanwhile fires afterwards.
-rs_enable:
-    ldx #$7F
-    stx $DD0D
-    ora ENABL
-    bne rs_set              ; (always)
-rs_disable:
-    eor #$FF
-    ldx #$7F
-    stx $DD0D
-    and ENABL
-rs_set:
-    sta ENABL
-    ora #$80
-    sta $DD0D
     rts
 
 ; --- CLOSE ------------------------------------------------------------------
@@ -272,7 +249,25 @@ rso_full:
     lda #$11                ; force load, continuous, start
     sta $DD0E
     lda #$01
-    jmp rs_enable
+; (into rs_enable)
+; turn CIA 2 NMI sources in A on (rs_enable) or off (rs_disable), keeping
+; ENABL in step. All sources are masked while ENABL changes, so an NMI
+; cannot change it under us; a flag that latched meanwhile fires afterwards.
+rs_enable:
+    ldx #$7F
+    stx $DD0D
+    ora ENABL
+    bne rs_set              ; (always)
+rs_disable:
+    eor #$FF
+    ldx #$7F
+    stx $DD0D
+    and ENABL
+rs_set:
+    sta ENABL
+    ora #$80
+    sta $DD0D
+    rts
 rso_running:
     rts
 
@@ -297,7 +292,7 @@ rsi_ret:
 ; --- the NMI side -----------------------------------------------------------
 ; timer A: one bit out
 rs_tx_bit:
-    lda RS_TXN
+    ldy RS_TXN
     beq rtx_next
     lsr RS_TXH
     ror RS_TXL
@@ -337,9 +332,9 @@ rs_parity:
 rsp_ret:
     rts
 rsp_fixed:
-    lda #0
-    bvs rsp_ret             ; space
-    lda #1                  ; mark
+    lda #1
+    bvc rsp_ret             ; mark
+    lsr a                   ; space
     rts
 
 ; A = byte -> RS_TXL/RS_TXH (data, parity, stop bits; LSB first), RS_TXN
@@ -399,22 +394,23 @@ rs_rx_start:
     jsr rs_enable
     lda RS_RXN
     sta RS_RXC
-    lda #0
-    sta RS_RXD
-    sta RS_RX1
-    lda #1
-    sta RS_RXM
+    ldx #0
+    stx RS_RXD
+    stx RS_RX1
+    inx
+    stx RS_RXM
     rts
 
 ; timer B: one bit in (data bits, the parity bit, the stop bit)
+.org $E836                  ; (see rs_rate_hi)
 rs_rx_bit:
     lda RS_PORT_B
     and #$01
     tax                     ; X = RXD
     dec RS_RXC
     beq rrx_stop
-    lda RS_RXC
-    cmp #1
+    ldy RS_RXC
+    dey
     bne rrx_data
     lda M51CDR
     and #$20
@@ -428,6 +424,7 @@ rrx_data:
     inc RS_RX1
 rrx_d0:
     asl RS_RXM
+rrx_ret:
     rts
 rrx_parity:
     lda RS_RX1
@@ -438,10 +435,12 @@ rrx_parity:
     inc RS_RX1              ; (a 1 here: the frame is not a break)
 rrx_p0:
     eor RS_RXM
-    beq rrx_pok
+    beq rrx_ret             ; (an RTS above)
     lda #$01                ; parity error
-    jsr rs_status
-rrx_pok:
+; status bits in A on
+rs_status:
+    ora RSSTAT
+    sta RSSTAT
     rts
 rrx_stop:
     txa
@@ -479,22 +478,3 @@ rrx_listen:
     lda #$10
     jmp rs_enable
 
-; NMI with an RS-232 source (nmi_handler, kernal.asm); A = the sources
-nmi_rs:
-    pha
-    lsr a
-    bcc nmi_no_tx
-    jsr rs_tx_bit
-nmi_no_tx:
-    pla
-    pha
-    and #$02
-    beq nmi_no_rx
-    jsr rs_rx_bit
-nmi_no_rx:
-    pla
-    and #$10
-    beq nmi_done
-    jsr rs_rx_start
-nmi_done:
-    jmp irq_exit

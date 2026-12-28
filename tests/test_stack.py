@@ -212,13 +212,32 @@ def test_serial_load_loop_stays_above_stock_depth():
     # LOAD only talks, so no byte is ever held back for a listener: the
     # serial bus commands never flush one (the PHA / JSR iec_flush in
     # iec_atn_cmd, 5 bytes before ac_go, is not reached)
-    dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFE66}, never={k["ac_go"] - 5} if "ac_go" in k else ())
+    # (a BRK is not an interrupt that can happen here: it just returns)
+    dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48, 0x0328: 0xF6ED},
+                # (with STOP pressed nothing is started any more: $F6F3 is the
+                # JSR to CLRCHN)
+                never={k["ac_go"] - 5, k["load_stop"], 0xF6F3})
     deep, deep_irq, _ = dep.routine(k["load_byte"], 0)
     worst = max(deep, deep_irq)
     lowest = 0x0100 + LOAD_SP - worst + 1
     assert lowest >= DEEPEST, ("the serial LOAD loop reaches $%04X (%d bytes, %d with an "
                                "interrupt of %d); a program loaded over page 1 needs $%04X or above"
                                % (lowest, deep, deep_irq, dep.irq_depth(), DEEPEST))
+
+
+def test_serial_commands_stay_above_stock_depth():
+    """LISTEN, TALK, SECOND and TKSA called by a loader on the stack (Shamus
+    Case II, with SP = $F9): nothing below $01ED is written, as on stock."""
+    mem = bytearray(65536)
+    mem[0xE000:] = open(os.path.join(BUILD, "synth-kernal.bin"), "rb").read()
+    k = kernal_labels()
+    dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48},
+                never={k["ac_go"] - 5})         # (no byte held back)
+    for entry in (0xFFB1, 0xFFB4, 0xFF93, 0xFF96):
+        deep, deep_irq, _ = dep.routine(entry, 0)
+        lowest = 0x01F9 - 2 - max(deep, deep_irq) + 1
+        assert lowest >= DEEPEST, "$%04X reaches $%04X (%d bytes, %d with an interrupt)" % (
+            entry, lowest, deep, deep_irq)
 
 
 def main():

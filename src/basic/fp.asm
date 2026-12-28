@@ -29,7 +29,14 @@ fla_loop:
     sta ARGSGN
     ora #$80
     sta $6A
-    jmp fp_ldarg_sgn
+; end of CONUPK ($BA8C): $6F = sign of ARG xor sign of FAC (bit 7), which
+; compiled BASIC's own add routines read; A = the FAC's exponent
+fp_ldarg_sgn:
+    lda ARGSGN
+    eor FACSGN
+    sta $6F
+    lda FACEXP
+    rts
 
 ; FAC = the packed number at A/Y (rounding byte cleared)
 fp_ldfac:
@@ -51,6 +58,9 @@ flf_loop:
     rts
 
 ; store FAC, rounded, at X (low) / Y (high)
+fac_forpnt:                 ; (FORPNT) = FAC
+    ldx FORPNT
+    ldy FORPNT+1
 fp_stfac:
     stx FPPTR
     sty FPPTR+1
@@ -84,9 +94,11 @@ fst_loop:
 ; fold the rounding byte into the mantissa (bit 7 set: one up)
 fp_round:
     lda FACEXP
+fr_loaded:
     beq fr_done
     asl FACOV
     bcc fr_done
+fr_inc:                     ; ($BC23: round up)
     jsr fp_inc32
     bne fr_done
     lda #$80                ; 1.111...1 + 1: the next power of two
@@ -308,18 +320,6 @@ fad_subm:
     bpl fad_subm
     jmp fp_norm
 
-; unary minus: zero stays positive
-fp_negop:
-    lda FACEXP
-    beq fn_rts
-; FAC = -FAC (the sign flips even on zero, as subtraction does)
-fp_neg:
-    lda FACSGN
-    eor #$FF
-    sta FACSGN
-fn_rts:
-    rts
-
 ; --- multiply -----------------------------------------------------------
 
 ; FAC = (A/Y) * FAC
@@ -358,7 +358,7 @@ fm_go:
     lda $62
     jsr fm_byte
     jsr fp_resfac
-    ldy #0                  ; Y = 1 when one place left was needed
+    ldy #$80                ; $81 when one place left was needed
     lda $62
     bmi fm_exp
     asl FACOV
@@ -372,25 +372,18 @@ fm_exp:
     lda FACSGN
     eor ARGSGN
     sta FACSGN
-    clc                     ; exponent = FAC + ARG - $80 - Y
+    clc                     ; exponent = FAC + ARG - FPCNT
     lda FACEXP
     adc ARGEXP
     tax
     lda #0
     rol a
-    sta FPTMP
-    txa
-    sec
-    sbc #$80
-    tax
-    lda FPTMP
-    sbc #0
-    sta FPTMP
+    tay
     txa
     sec
     sbc FPCNT
     tax
-    lda FPTMP
+    tya
     sbc #0
 fp_setexp:                  ; A:X = the 9-bit exponent (A $FF: negative)
     bmi fse_zero
@@ -468,19 +461,20 @@ fmb_shift:
     bne fmb_loop
     rts
 
-; --- divide -------------------------------------------------------------
+; FAC = FAC + 1/2 ($B849)
+fp_addhalf:
+    lda #<fc_half
+    ldy #>fc_half
+    jmp fp_addmem
 
-; FAC = (A/Y) / FAC
-fp_divmem:
-    jsr fp_ldarg
+; --- divide -------------------------------------------------------------
 
 ; FAC = ARG / FAC (FAC rounded first): the quotient of the mantissas to 33
 ; bits, truncated
 fp_div:
     lda FACEXP
     bne fd_ok
-    ldx #ERR_DIV0
-    jmp basic_error
+    jmp fd_zero
 fd_ok:
     lda ARGEXP
     bne fd_go
@@ -546,8 +540,7 @@ fd_loop:
     lda FPCNT               ; the last 7 (or 6) quotient bits are 0
     cmp FPCUT
     bcc fd_bit
-    sec                     ; remainder - divisor
-    lda $6D
+    lda $6D                 ; remainder - divisor (C set)
     sbc $65
     tay
     lda $6C
@@ -569,11 +562,9 @@ fd_loop:
     sta $6B
     stx $6C
     sty $6D
-    sec
-    bcs fd_bit
+    bcs fd_bit              ; (always)
 fd_nofit:
-    pla
-    clc
+    pla                     ; (C clear)
 fd_bit:
     rol FPRES+4
     rol FPRES+3
@@ -681,21 +672,16 @@ fc_big:
 fp_from_ay:
     sta $62
     sty $63
-    sta FACSGN
+    ldx #$90
+fp_int16:                   ; the same from $62/$63, exponent in X ($BC49)
+    stx FACEXP
     lda #0
     sta $64
     sta $65
     sta FACOV
-    lda #$90
-    sta FACEXP
-    lda FACSGN
+    lda $62
+    sta FACSGN
     bpl ffa_pos
-    sec
-    lda #0
-    sbc $63
-    sta $63
-    lda #0
-    sbc $62
-    sta $62
+    jsr fp_neg32
 ffa_pos:
     jmp fp_norm

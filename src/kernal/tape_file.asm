@@ -13,17 +13,8 @@ tape_open:
     lda #6
     sta T_WANT
     jsr t_search
-    bcs to_ret
-    pha
+    bcs to_ret              ; STOP, or the end of the tape: error 5
     jsr t_end
-    pla
-    cmp #5
-    bne to_found
-    lda #5                  ; end of tape: error 5, as for LOAD
-    sec
-to_ret:
-    rts
-to_found:
     lda #192                ; buffer used up: the first read fetches a block
     sta BUFPNT
     lda #$80
@@ -38,18 +29,14 @@ to_write:
     bcs to_stop
     lda #4
     jsr t_hdr_go
-    php
-    jsr t_end
-    plp
-    bcs to_stop
-    lda #1
-    sta BUFPNT
-    clc
-    rts
+    jsr t_emptyp
+    bcc to_ret
 to_stop:
     lda #0
     sta T_FILE
     jmp t_break
+to_ret:
+    rts
 
 ; the buffer as a type-2 block; then an empty buffer. C set: STOP
 t_wdata:
@@ -57,10 +44,9 @@ t_wdata:
     sta TAPE_BUF
     jsr t_begin
     jsr t_wbuf
+t_emptyp:                   ; t_empty with C kept
     php
-    jsr t_end
-    lda #1
-    sta BUFPNT
+    jsr t_empty
     plp
     rts
 
@@ -75,23 +61,19 @@ t_rd_again:
     and #$3C
     beq t_rd_ok
     ora #$10
-    ora STATUS
-    sta STATUS
+    jsr st_or
 t_rd_ok:
     lda TAPE_BUF
     cmp #2
-    beq t_rd_done
-    lda #0                  ; not a data block: end of file
+    beq t_empty
+t_rd_stop:
+    lda #0                  ; not a data block (or STOP): end of file
     sta TAPE_BUF+1
-t_rd_done:
+t_empty:                    ; the motor off, the buffer at its first byte
     jsr t_end
     lda #1
     sta BUFPNT
     rts
-t_rd_stop:
-    lda #0
-    sta TAPE_BUF+1
-    beq t_rd_done
 
 ; CHROUT with DFLTO = 1
 tape_chrout:
@@ -113,30 +95,20 @@ tape_chrin:
     bit T_FILE
     bvs tci_end             ; already past the end
     ldy BUFPNT
-    cpy #192
-    bcc tci_have
-    jsr t_rdata
-    ldy #1
-tci_have:
-    lda TAPE_BUF,y
+    jsr tci_buf
     pha                     ; (reading the next block uses T_BYTE)
     iny
     sty BUFPNT
-    cpy #192
-    bcc tci_peek
-    jsr t_rdata
-    ldy #1
-tci_peek:
-    lda TAPE_BUF,y
+    jsr tci_buf             ; (the byte after it: 0 at the end)
     bne tci_out
     lda T_FILE
     ora #$40
     sta T_FILE
-    lda STATUS
-    ora #$40
-    sta STATUS
+    lda #$40
+    jsr st_or
 tci_out:
     pla
+tci_ret:
     sta T_BYTE
     pla
     tay
@@ -144,13 +116,18 @@ tci_out:
     clc
     rts
 tci_end:
-    lda STATUS
-    ora #$40
-    sta STATUS
-    pla
-    tay
+    lda #$40
+    jsr st_or
     lda #$0D
-    clc
+    bne tci_ret             ; (always)
+; A = the byte at index Y of the buffer, from the next block at its end
+tci_buf:
+    cpy #192
+    bcc tci_have
+    jsr t_rdata
+    ldy #1
+tci_have:
+    lda TAPE_BUF,y
     rts
 
 ; CLOSE of a tape file
@@ -176,51 +153,6 @@ tcl_done:
     clc
     rts
 
-; --- moved here from tape.asm for space ----------------------------------
-; thresholds from the leader's average pulse, then A = class of T_EL
-t_calib:                    ; (straight-line: it runs between two pulses)
-    lda T_AVG               ; short/medium below avg * 1.1875,
-    sta T_TMP               ; medium/long below avg * 1.5625
-    lda T_AVG+1
-    lsr a                   ; average / 2
-    sta T_TMP+1
-    ror T_TMP
-    clc
-    lda T_AVG
-    adc T_TMP
-    sta T_ML
-    lda T_AVG+1
-    adc T_TMP+1
-    sta T_ML+1
-    lsr T_TMP+1             ; / 8
-    ror T_TMP
-    lsr T_TMP+1
-    ror T_TMP
-    clc
-    lda T_AVG
-    adc T_TMP
-    sta T_SM
-    lda T_AVG+1
-    adc T_TMP+1
-    sta T_SM+1
-    lsr T_TMP+1             ; / 16, added to both
-    ror T_TMP
-    clc
-    lda T_SM
-    adc T_TMP
-    sta T_SM
-    lda T_SM+1
-    adc T_TMP+1
-    sta T_SM+1
-    clc
-    lda T_ML
-    adc T_TMP
-    sta T_ML
-    lda T_ML+1
-    adc T_TMP+1
-    sta T_ML+1
-    jmp t_class
-
 ; After FOUND in direct mode the motor stops until the C= key is pressed
 ; or about 10 s pass (the stock ROM, timed in VICE: ~9.9 s per FOUND).
 ; C set if STOP is pressed meanwhile.
@@ -228,10 +160,11 @@ t_pause:
     bit MSGFLG
     bpl tpz_done
     jsr tape_motor_off
-    lda #<600
-    sta T_CNT
-    lda #>600
-    sta T_ONES
+    sei
+    lda #$A8                ; 600 jiffies to go: up to 0 from -600
+    sta T_TICK
+    lda #$FD
+    sta T_TICKH
 tpz_loop:
     jsr t_stopkey           ; leaves column 7 selected: C= is row 5
     bcs tpz_ret
@@ -239,19 +172,8 @@ tpz_loop:
     and #$20
     beq tpz_go
     lda $DC0D
-    lsr a
-    bcc tpz_loop
-    inc T_TICK
-    bne tpz_t
-    inc T_TICKH
-tpz_t:
-    lda T_CNT
-    bne tpz_dec
-    dec T_ONES
-tpz_dec:
-    dec T_CNT
-    lda T_CNT
-    ora T_ONES
+    jsr t_flags
+    lda T_TICKH
     bne tpz_loop
 tpz_go:
     jsr tape_motor_on

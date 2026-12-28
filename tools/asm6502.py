@@ -13,6 +13,7 @@ only the named input is written. Imported labels are never zero page.
 """
 
 import os
+import random
 import re
 import sys
 
@@ -82,8 +83,13 @@ def parse(path, base=None, top=None):
                 inc = re.search(r'"([^"]+)"', text).group(1)
                 lines.extend(parse(os.path.join(base, inc), base, top))
                 continue
+            if text.lower() == ".table":        # (any constant ends the table before)
+                label, text = None, "table_starts = 0"
             if text.lower() == ".timing":
                 TIMING.add(os.path.normpath(os.path.abspath(path)))
+                continue
+            if text.lower().startswith(".above"):
+                ABOVE[os.path.normpath(os.path.abspath(path))] = _org_addr(text)
                 continue
             if text.lower().startswith(".import"):
                 inc = re.search(r'"([^"]+)"', text).group(1)
@@ -132,6 +138,9 @@ LAST_LABELS = {}
 LAST_CONSTS = {}        # constants (name = value) of the last assemble()
 IMPORTS = {}            # file -> [(imported top-level file, prefix)]
 TIMING = set()          # files marked .timing (cycle-counted code)
+PACKED = {}             # results of _repack
+RAISED = {}             # results of _raise
+ABOVE = {}              # file -> address its blocks go above if they can (.above)
 UNRESOLVED = 0xFFFF     # stand-in for an imported label in the first round
 
 
@@ -244,6 +253,8 @@ def find_blocks(seq, info):
             cur, need_new, after_org = None, True, True
             continue
         if k == "pin":
+            if cur is not None and cur["data"]:
+                need_new = True         # (a table ends at a pin: the next may be pinned)
             if cur is not None:
                 bstart[p] = cur["start"]
             continue
@@ -368,6 +379,144 @@ def _cover(sizes, need):
     return best[min(ok)] if ok else None
 
 
+def _repack(rooms, groups):
+    """Pack all the groups anew into rooms of the given sizes, for an image
+    so full that filling the rooms in order leaves something over: the big
+    groups go where they fit best, then each room is filled as exactly as
+    it can be. Tries fixed pseudo-random orders until one works; returns
+    the groups of each room, or None."""
+    if sum(rooms) < sum(g["size"] for g in groups):
+        return None
+    best = None
+    for seed in range(400):
+        rng = random.Random(seed)
+        gap = list(rooms)
+        out = [[] for _ in rooms]
+        rest = sorted(groups, key=lambda g: (-g["size"], g["id"]))
+        big = rng.choice((25, 40, 60, 90))
+        ok = True
+        while rest and rest[0]["size"] > big:
+            g = rest.pop(0)
+            fit = sorted((gap[i], i) for i in range(len(gap)) if gap[i] >= g["size"])
+            if not fit:
+                ok = False
+                break
+            i = fit[0 if rng.random() < .7 else rng.randrange(len(fit))][1]
+            out[i].append(g)
+            gap[i] -= g["size"]
+        if not ok:
+            continue
+        for i in sorted(range(len(gap)), key=lambda i: gap[i] * rng.uniform(.5, 1)):
+            rng.shuffle(rest)
+            for j in reversed(_fill([g["size"] for g in rest], gap[i])):
+                g = rest.pop(j)
+                out[i].append(g)
+                gap[i] -= g["size"]
+        if not rest:
+            return out
+        left = sum(g["size"] for g in rest)
+        if best is None or left < best[0]:
+            best = (left, out, rest)
+    for seed in range(1, 13) if best else ():
+        found = _improve(rooms, [list(gs) for gs in best[1]], best[2], seed)
+        if found:
+            return found
+    return None
+
+
+def _improve(rooms, out, rest, seed):
+    """From a packing that leaves the groups in rest over: empty a few rooms
+    at a time (one to three, often some with space left) and fill them anew
+    with their groups and those left over, often with the big ones first,
+    until all fit. Keeps what leaves less over, or fewer and larger gaps, and
+    now and then something worse. None if it does not get there."""
+    rng = random.Random(seed)
+    size = lambda gs: sum(g["size"] for g in gs)
+    gap = [r - size(gs) for r, gs in zip(rooms, out)]
+    for _ in range(200000):
+        loose = [i for i in range(len(rooms)) if gap[i]]
+        some = []
+        for _ in range(rng.choice((1, 2, 2, 3))):
+            i = rng.choice(loose) if loose and rng.random() < .6 else rng.randrange(len(rooms))
+            if i not in some:
+                some.append(i)
+        pool = rest + [g for i in some for g in out[i]]
+        if len(pool) > 40:
+            continue                    # (big rooms take long and seldom help)
+        new = []
+        for i in some:
+            rng.shuffle(pool)
+            if rng.random() < .5:
+                pool.sort(key=lambda g: rng.random() * 8 - g["size"])
+            picks = set(_fill([g["size"] for g in pool], rooms[i]))
+            gs = [g for k, g in enumerate(pool) if k in picks]
+            pool = [g for k, g in enumerate(pool) if k not in picks]
+            new.append((i, gs, rooms[i] - size(gs)))
+        worse = size(pool) - size(rest) + sum(g ** .5 - gap[i] ** .5 for i, _, g in new) * .3
+        if worse <= 0 or rng.random() < 2.718 ** -worse:
+            rest = pool
+            for i, gs, g in new:
+                out[i], gap[i] = gs, g
+            if not rest:
+                return out
+    return None
+
+
+def _raise(rooms, starts, out, floor):
+    """The best of a few tries of _raise_once, from different random orders."""
+    best = None
+    for seed in (1, 3, 4, 5):
+        new = [list(gs) for gs in out]
+        cost = _raise_once(rooms, starts, new, floor, seed)
+        if best is None or cost < best[0]:
+            best = (cost, new)
+        if not cost:
+            break
+    out[:] = best[1]
+
+
+def _raise_once(rooms, starts, out, floor, seed):
+    """Move blocks that are to go above an address (floor(group), or None)
+    out of the rooms below it: such a room and one to three others are
+    emptied and filled anew, as long as everything still fits. A block more
+    than a page too low counts four times: it goes first."""
+    rng = random.Random(seed)
+    size = lambda gs: sum(g["size"] for g in gs)
+
+    above = {g["id"]: floor(g) or 0 for gs in out for g in gs}
+
+    def low(i, gs):
+        return sum(g["size"] * (4 if starts[i] < above[g["id"]] - 256 else 1)
+                   for g in gs if starts[i] < above[g["id"]])
+
+    now = [low(i, gs) for i, gs in enumerate(out)]
+    for _ in range(250000):
+        bad = [i for i, n in enumerate(now) if n]
+        if not bad:
+            break
+        i = rng.choice(bad)
+        some = [i] + rng.sample([j for j in range(len(rooms)) if j != i],
+                                min(rng.choice((1, 2, 3)), len(rooms) - 1))
+        pool = [g for j in some for g in out[j]]
+        if len(pool) > 60 and rng.random() < .8:
+            continue                    # (big rooms take long and seldom help)
+        was, new = sum(now[j] for j in some), {}
+        for j in some:
+            rng.shuffle(pool)
+            if rng.random() < .6:
+                pool.sort(key=lambda g: rng.random() * 8 - g["size"])
+            pool.sort(key=lambda g: low(j, [g]) > 0)    # those that may stay first
+            mine = [g for g in pool if not low(j, [g])]
+            if rng.random() < .5:
+                mine = pool
+            new[j] = [mine[k] for k in _fill([g["size"] for g in mine], rooms[j])]
+            pool = [g for g in pool if not any(g is h for h in new[j])]
+        if not pool and sum(low(j, new[j]) for j in some) <= was:
+            for j in some:
+                out[j], now[j] = new[j], low(j, new[j])
+    return sum(now)
+
+
 def _layout(seq, info, lenient):
     """Lay the image out. Each .org starts a region that runs up to the next
     .org above it (or the end of the 8K image). The routine (or table) right
@@ -459,6 +608,10 @@ def _layout(seq, info, lenient):
             done = True
             break
         if not done:
+            at_label = [p for p in range(n) if seq[p][0] == target]
+            if at_label and next((info[p][0] for p in range(at_label[0], n)
+                                  if info[p][0] is not None), None) == "data":
+                raise SyntaxError("no room for the table %s at its pin $%04X" % (target, at))
             if at + 3 > r["end"] or any(f[0] < at + 3 and at < f[0] + f[1] for f in fixed):
                 raise SyntaxError("no room for the JMP of pin $%04X (%s)" % (at, target))
             fixed.append((at, 3, None, target))
@@ -527,11 +680,38 @@ def _layout(seq, info, lenient):
         b["groups"].append(g)
         pool += out_
     left += pool
+    if left:
+        rooms = [b["end"] - b["start"] for b in allbins]
+        every = [g for b in allbins for g in b["groups"]] + left
+        key = (tuple(rooms), tuple((g["id"], g["size"]) for g in every))
+        if key not in PACKED:       # (each pass of an image asks the same again)
+            found = _repack(rooms, every)
+            PACKED[key] = found and [[g["id"] for g in gs] for gs in found]
+        packed = PACKED[key] and [[groups[i] for i in ids] for ids in PACKED[key]]
+        if packed:
+            for b, gs in zip(allbins, packed):
+                b["groups"], left = gs, []
+                for g in gs:
+                    g["moved"] = True
     if left and not lenient:
         raise SyntaxError("out of room: %d bytes of code left over, %d bytes free "
                           "in pieces too small (largest block %d bytes)"
                           % (sum(x["size"] for x in left), sum(free(b) for b in allbins),
                              max(x["size"] for x in left)))
+    floor = lambda g: ABOVE.get(os.path.normpath(os.path.abspath(seq[g["start"]][2])))
+    if ABOVE and not left:
+        out = [b["groups"] for b in allbins]
+        was = {id(g): i for i, gs in enumerate(out) for g in gs}
+        rooms, starts = [b["end"] - b["start"] for b in allbins], [b["start"] for b in allbins]
+        key = (tuple(rooms), tuple(tuple((g["id"], g["size"]) for g in gs) for gs in out))
+        if key not in RAISED:       # (each pass of an image asks the same again)
+            _raise(rooms, starts, out, floor)
+            RAISED[key] = [[g["id"] for g in gs] for gs in out]
+        out = [[groups[i] for i in ids] for ids in RAISED[key]]
+        for i, (b, gs) in enumerate(zip(allbins, out)):
+            b["groups"] = gs
+            for g in gs:
+                g["moved"] = g["moved"] or was[id(g)] != i
     placed = []
     for b in allbins:
         a = b["start"]

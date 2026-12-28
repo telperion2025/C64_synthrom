@@ -49,9 +49,7 @@ fo_down:
     inc FODEXP
     jmp fo_down
 fo_round:
-    lda #<fc_half
-    ldy #>fc_half
-    jsr fp_addmem
+    jsr fp_addhalf
     jsr fp_qint             ; nine digits (or exactly 10^9)
     ldx #3
 fo_e9:
@@ -139,7 +137,8 @@ fo_intdone:
     cpx FOEXP
     bcs fo_end
     inx
-    bne fo_frac             ; (always)
+    jsr fo_frac
+    beq fo_end              ; (always)
 fo_small:
     cmp #$FE                ; -1, -2: a point, zeros, the digits
     bcc fo_sci
@@ -154,17 +153,20 @@ fo_zeros:
     jmp fo_zeros
 fo_alld:
     ldx #0                  ; X = 0: all digits up to the last
-    beq fo_fracd
-fo_frac:                    ; ".": digits X .. FOEXP
+    jsr fo_fracd
+    beq fo_end              ; (always)
+fo_frac:                    ; ".": digits X .. FOEXP; returns Z set
     lda #$2E
     jsr fo_put
 fo_fracd:
     lda FODIG,x
     jsr fo_put
     cpx FOEXP
-    beq fo_end
+    beq fo_fret
     inx
     bne fo_fracd
+fo_fret:
+    rts
 fo_sci:                     ; d[.ddd]E+nn / E-nn
     lda FODIG
     jsr fo_put
@@ -172,15 +174,7 @@ fo_sci:                     ; d[.ddd]E+nn / E-nn
     cpx FOEXP
     beq fo_exp
     inx
-    lda #$2E
-    jsr fo_put
-fo_scid:
-    lda FODIG,x
-    jsr fo_put
-    cpx FOEXP
-    beq fo_exp
-    inx
-    bne fo_scid
+    jsr fo_frac             ; (FOEXP is not 0: it ends at the last digit)
 fo_exp:
     lda #$45
     jsr fo_put

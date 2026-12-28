@@ -14,7 +14,9 @@
 ;   ATN: 1/x above 1, then an odd polynomial on [0, 1]
 ;   RND: the documented multiply-add-and-shuffle law, seed at RNDX
 ;   x^y: e^(y ln x); x < 0 only with a whole y
-; Temporaries: MT1 MT2 (polynomials), MT3 MT4, MSGN, POLYP, POLYN.
+; Temporaries: MT1 MT2 (polynomials), MT4, MSGN, POLYP, POLYN. Compiled BASIC
+; programs keep their own data in $07-$11 and $16-$21 and call these routines,
+; so that nothing here may touch those (stock does not).
 ; This part: the helpers, the polynomials, LOG, EXP and the constants;
 ; math2.asm and math3.asm fill two more gaps.
 
@@ -25,14 +27,18 @@ FACSGN = $66
 FACOV  = $70
 MT1    = $57            ; five-byte packed temporaries
 MT2    = $5C
-MT3    = $4B
-MT4    = $07
+MT4    = $4E
 MSGN   = $12            ; flags
-POLYP  = $17            ; polynomial: coefficient pointer
-POLYN  = $0C            ; and count
+POLYP  = $4B            ; polynomial: coefficient pointer
+POLYN  = $4D            ; and count
 RNDX   = $8B            ; RND: the seed, a packed float ($8B-$8F)
 
 ; FAC -> the zero-page temporary at X / FAC = the one at A
+mst4:
+    ldx #MT4
+    .byte $2C               ; (BIT abs: skips the next LDX)
+mst1:
+    ldx #MT1
 mst:
     ldy #0
     jmp fp_stfac
@@ -41,6 +47,12 @@ mld:
     jmp fp_ldfac
 
 ; FAC = P(FAC); P's table at A/Y: count, then coefficients, highest first
+mmul1:
+    lda #MT1
+mmul:                       ; FAC times the number at A in the zero page
+    ldy #0
+    jmp fp_mulmem
+
 poly:
     sta POLYP
     sty POLYP+1
@@ -60,8 +72,7 @@ py_loop:
     dec POLYN
     beq py_done
     lda #MT2
-    ldy #0
-    jsr fp_mulmem
+    jsr mmul
     lda POLYP
     clc
     adc #5
@@ -80,18 +91,13 @@ poly_odd:
     pha
     tya
     pha
-    ldx #MT1
-    jsr mst
-    lda #MT1
-    ldy #0
-    jsr fp_mulmem
+    jsr mst1
+    jsr mmul1
     pla
     tay
     pla
     jsr poly
-    lda #MT1
-    ldy #0
-    jmp fp_mulmem
+    jmp mmul1
 
 ; LOG(x)
 fn_log:
@@ -117,8 +123,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     ldy #>fc_one
     jsr fp_submem
     jsr fp_neg              ; m - 1
-    ldx #MT1
-    jsr mst
+    jsr mst1
     lda #MT2
     jsr mld
     lda #<fc_one
@@ -130,8 +135,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     lda #<log_tab
     ldy #>log_tab
     jsr poly_odd            ; 2 atanh(t)
-    ldx #MT3
-    jsr mst
+    jsr mst1
     pla
     eor #$80
     tay
@@ -139,7 +143,7 @@ ml_m:                       ; m in [1/sqrt2, sqrt2): LOG(1) is exactly 0
     lda #<c_ln2
     ldy #>c_ln2
     jsr fp_mulmem
-    lda #MT3
+    lda #MT1
     ldy #0
     jmp fp_addmem
 ml_illq:
@@ -159,8 +163,7 @@ m_exp:
 me_over:
     jmp fp_overflow
 me_ok:
-    ldx #MT1
-    jsr mst
+    jsr mst1
     jsr fp_qint             ; n = INT(y), low byte in $65
     lda $65
     pha

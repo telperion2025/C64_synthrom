@@ -16,7 +16,6 @@
 .import "../kernal/kernal.asm" K_ *
 
 ; --- zero page (the documented BASIC locations) ---------------------------
-EVOP   = $02        ; evaluator: operator being pushed
 ADRAY1 = $03        ; vector: FAC to integer in A (high) / Y (low)
 ADRAY2 = $05        ; vector: integer in A / Y to FAC
 SCR1   = $07        ; scratch: evaluator operator, crunch output index
@@ -27,7 +26,7 @@ MODE   = $0B        ; crunch: $80 quotes, $40 DATA, $20 REM
 GCDONE = $0C        ; str_alloc: collected already
 VALTYP = $0D        ; $FF string, $00 number
 INTFLG = $0E        ; $80 integer variable
-QUOTE  = $0F        ; LIST: inside quotes
+QUOTE  = $0B        ; LIST: inside quotes
 RSVD   = $10        ; reserved variable: 1 TI, 2 TI$, 3 ST
 CHANNL = $13        ; current output channel (0 screen)
 LINNUM = $14        ; line number / address
@@ -56,21 +55,24 @@ FORPNT = $49        ; assignment target / FOR variable
 M5A0 = $4B          ; SYS/POKE/WAIT/TI$: 24-bit accumulator
 M5A1 = $4C
 M5A2 = $4D
-M5T0 = $4E          ; 24-bit temporary
-M5T1 = $4F
+M5T0 = $50          ; 24-bit temporary
+M5T1 = $51
 M5T2 = $57
 M5D  = $59          ; divisor / count
 ARES   = $4B        ; arrays: element count, offset, size (2 bytes)
 ANDIM  = $4D        ; arrays: number of subscripts
-A2N    = $4E        ; arrays: bytes of subscripts (2 per subscript)
-AFLAG  = $4F        ; arrays: $80 for DIM
+A2N    = $50        ; arrays: bytes of subscripts (2 per subscript)
+AFLAG  = $51        ; arrays: $80 for DIM
 ESIZE  = $12        ; arrays: bytes per element
 AM1    = $26        ; arrays: multiplication operands (not across a
 AM2    = $28        ; collection)
 GCEND  = $26        ; collection: end of the array being scanned
-PTRA   = $50        ; general pointers
-PTRB   = $52
-CNT    = $54
+PTRA   = $53        ; general pointers (stock leaves $4E-$52 at 0 when a program is
+PTRB   = $4E        ; RUN, and programs count on it: the relinking leaves PTRB 0)
+CNT    = $0F        ; (two bytes)
+MVTO   = $58        ; block move: end of the new place, end of the block and
+MVEND  = $5A        ; its start (the published pointers of $A3BF)
+MVLO   = $5F
 RET    = $55        ; push_fac: the caller's return address
 TMPF   = $57        ; five-byte packed scratch, $57-$5B
 SALEN  = $5C        ; str_alloc: length
@@ -90,6 +92,8 @@ FPRES  = $26
 FPCNT  = $67
 FPTMP  = $71
 FPCUT  = $72
+EVOP   = $5D        ; evaluator: operator being pushed (never $02: it is the
+                    ; one byte stock leaves alone, and interrupts use it)
 FODEXP = $5D        ; decimal exponent while a number is converted
 FOIDX  = $5E        ; FIN: digits after the point; FOUT: output index
 FOFLAG = $5F        ; FIN: bit 7 point seen, bit 6 minus sign
@@ -148,77 +152,23 @@ ERR_LOAD   = 29
 ERR_BREAK  = 30
 
 .org $A000
-    .word cold
-    .word warm
+rom_head:
+    .word $E394             ; cold start (kernal.asm)
+    .word $E37B             ; warm start
     .text "CBMBASIC"
 
-; --- cold start -------------------------------------------------------------
-cold:
-    ldx #STKTOP+1           ; (stock leaves one more byte free after a cold
-    txs                     ; start; a load over the stack relies on it)
-    jsr init_vec
-    jsr init_ram
-    jsr init_msg
-    jmp ready
+; the keywords and messages: the long stretch no published entry point is in
+.org $A00C
+.include "texts.asm"
 
+; --- cold start (its steps are at $E394, kernal.asm) -------------------------
 ; The three parts of a cold start return, because cartridges call them (at
 ; $E453, $E3BF and $E422, pinned in kernal.asm).
-init_ram:
-    ldx #28                 ; CHRGET into zero page, then RND's seed
-c_chrget:
-    lda chrget_rom,x
-    sta $73,x
-    dex
-    bpl c_chrget
-    ldx #3                  ; the conversion vectors at $03-$06
-c_adray:
-    lda adray_init,x
-    sta ADRAY1,x
-    dex
-    bpl c_adray
-    lda #$4C                ; USR: JMP to ?ILLEGAL QUANTITY until set
-    sta USRJMP
-    lda #<usr_default
-    sta USRJMP+1
-    lda #>usr_default
-    sta USRJMP+2
-    lda #0
-    sta CHANNL
-    lda #TEMPST             ; no temporary strings
-    sta TEMPPT
-    sec                     ; strings below MEMTOP, program from MEMBOT + 1
-    jsr $FF99
-    sty FRETOP+1
-    sty MEMSIZ+1
-    stx FRETOP
-    stx MEMSIZ
-    sec
-    jsr $FF9C
-    stx PTRA
-    sty PTRA+1
-    inx
-    bne c_bot
-    iny
-c_bot:
-    stx TXTTAB
-    sty TXTTAB+1
-    lda #0                  ; the byte before the program must be 0
-    tay
-    sta (PTRA),y
-    rts
-init_vec:
-    ldx #11                 ; the BASIC vectors $0300-$030B
-c_vec:
-    lda vec_init,x
-    sta IERROR,x
-    dex
-    bpl c_vec
-    rts
 init_msg:
-    jsr scrub
     lda #<banner
     ldy #>banner
-    jmp strout
+    jsr strout
+    jmp new_go              ; an empty program, with TXTPTR at its start
 
 ; NEW: an empty program (a null link) and no variables. RAM is not zero at
 ; power-on, so the end marker is written, not assumed.
@@ -241,6 +191,7 @@ scr_zero:
 ; CLR: forget variables, arrays and strings
 clr_vars:
     jsr CLALL               ; open files are forgotten (through $032C)
+clr_ptrs:
     lda VARTAB
     ldx VARTAB+1
     sta ARYTAB
@@ -251,38 +202,67 @@ clr_vars:
     ldx MEMSIZ+1
     sta FRETOP
     stx FRETOP+1
-    lda #TEMPST
-    sta TEMPPT
-    lda #0
-    sta OLDTXT+1            ; nothing to continue
-    jmp do_restore
+    rts
 
 ; Entry points that programs call at the stock ROM's addresses (found by
 ; the M0 corpus survey: unpacked programs restart BASIC through them). The
 ; assembler keeps the code around each pin flowing past it.
 .pin $A533, relink          ; rebuild the line links
-.pin $A659, run_clr         ; TXTPTR to the start, CLR, empty BASIC stack
+.pin $A3BF, blk_up          ; move a block up in memory
+.pin $A474, ready
+.pin $A47B, rdy_quiet
+.pin $A81D, do_restore      ; RESTORE
+.pin $A82C, stop_stmt       ; the STOP key, asked between statements
+.pin $A871, do_run          ; RUN (flags as from CHRGET)
+.pin $A8BC, goto_line        ; GOTO the line in LINNUM
+.pin $A483, main_def        ; the defaults of the vectors $0302-$030A
+.pin $A57C, crunch_def
+.pin $A71A, qplop_def
+.pin $A7B1, ns_go
+.pin $A7ED, exec_stmt
 .pin $A68E, txt_top         ; TXTPTR to the start
 .pin $A7AE, newstt          ; run the next statement
+.pin $A7A8, newstt          ; (J-Bird loads over the stack: LOAD returns to $E9E2
+                            ; and then here)
 
+.org $A657                  ; ($A657) the end of the program is A * 256 + VARTAB
+    sta VARTAB+1
 run_clr:                    ; (the caller's return address is kept)
     jsr txt_top
-    jsr clr_vars
-    pla
-    tay
-    pla
+    lda #0
+    bne clr_none            ; ($A65E: programs come in with Z clear to do nothing)
+clr_stack:                  ; $A660
+    jsr CLALL
+    jsr clr_ptrs            ; $A663
+    jmp stk_restore
+clr_none:
+    rts
+.org $A677                  ; RESTORE, then an empty stack
+stk_restore:
+    jsr do_restore
+stk_init:                   ; ($A67A) no temporary strings,
+    lda #TEMPST
+    sta TEMPPT
+    pla                     ; ($A67E) empty BASIC stack: the return address
+    tay                     ; moves to its top
     ldx #STKTOP
+    pla
     txs
     pha
     tya
     pha
+    lda #0                  ; (Z set, as programs that go on to $A871 need)
+    sta $10
+    sta OLDTXT+1            ; nothing to continue
+stk_ret:
     rts
 
-; run from the program's start (TXTPTR on the 0 before it)
+; run from the program's start (TXTPTR on the 0 before it), not direct mode
 run_reset:
+txt_top:
     lda #0
     sta CURLIN+1
-txt_top:
+txt_first:
     jsr tt_m1
     stx TXTPTR
     sta TXTPTR+1
@@ -302,27 +282,43 @@ tt_m1:
 ; stay; output back to the screen
 warm:
     jsr chan_off
-    jmp err_ready
-
-; output and input back to the screen and keyboard; A = 0
-chan_off:
-    jsr CLRCHN
-    lda #0
-    sta CHANNL
-    rts
+    ldx #$80                ; (through the error vector: programs take the
+    jmp basic_error         ; warm start over there)
 
 ; --- READY. and the main loop ------------------------------------------------
-ready:
+ready_msg:
     lda #<ready_txt
     ldy #>ready_txt
-    jsr strout
+    sta TEMPST+1            ; as if it were a temporary string: two games take
+    sty TEMPST+2            ; what that leaves as their first values
+    ldx #TEMPPT
+    stx INSTMT
+    jmp strout
+; LOAD in direct mode ends here: READY. comes before the program is changed,
+; because files loaded over CHROUT's vector start themselves through it
+load_ready:
+    jsr ready_msg
+    jsr relink
+    jsr txt_first           ; (seen by a program that comes in through IMAIN)
+    jsr clr_stack
+    beq rdy_main            ; (always)
+ready:
+    jsr ready_msg
+rdy_quiet:                  ; ($A47B: programs come in without the READY.)
+    lda #$80                ; the KERNAL's messages: on from READY. to RUN
+    jsr $FF90
+rdy_main:
     jmp (IMAIN)
 
 main_def:
     lda #$FF                ; direct mode
     sta CURLIN+1
     jsr read_line
-    jsr txt_buf
+    jsr delay               ; 3.1 ms (read_line leaves A = 0): without this a
+    jsr delay_1ms           ; typed RUN is that much faster than on stock, and
+    jsr delay_1ms           ; some programs (Luna, Galaga 2021) hang when they
+                            ; start at another moment of the timer interrupt
+    jsr txt_buf             ; timer interrupt is due that it does not expect
     jsr CHRGET
     tax
     beq main_def            ; empty line
@@ -352,8 +348,7 @@ rl_loop:
     iny
     cpy #BUFLEN+1
     bcc rl_next
-    ldx #ERR_LONG
-    jmp basic_error
+    jmp err_long
 rl_next:
     ldx CHANNL
     beq rl_loop
@@ -390,8 +385,6 @@ cr_next:
     stx MODE
     beq cr_copy
 cr_dquote:
-    cmp #$22
-    bne cr_copy
 cr_quote:
     cmp #$22
     bne cr_copy
@@ -402,50 +395,45 @@ cr_quote:
     bne cr_copy
 cr_norm:
     cmp #$22
-    bne cr_n2
-    ldx #$80
-    stx MODE
-    bne cr_copy
-cr_n2:
+    beq cr_quote
     cmp #$3F
     bne cr_n3
     lda #$99                ; ? is PRINT
     bne cr_copy
 cr_n3:
+    cmp #$FF                ; pi stays, other codes from $80 on (such as
+    beq cr_copy             ; SHIFT + space) are left out
     cmp #$80
-    bcs cr_copy
+    bcs cr_skip
     cmp #$30
     bcc cr_try
     cmp #$3C                ; digits, colon, semicolon: never keywords
     bcc cr_copy
 cr_try:
-    jsr kw_match
-    bcs cr_tok
-    ldy #0
-    lda (TXTPTR),y
-    bcc cr_copy             ; (always)
+    jmp kw_match            ; goes on at cr_tok or cr_copy
 cr_tok:
-    cmp #$8F                ; REM
-    bne cr_tdata
     ldx #$20
-    stx MODE
-cr_tdata:
+    cmp #$8F                ; REM
+    beq cr_mode
+    ldx #$40
     cmp #$83                ; DATA
     bne cr_copy
-    ldx #$40
+cr_mode:
     stx MODE
 cr_copy:
     ldx SCR1
     sta BUF,x
     inc SCR1
+cr_skip:
     inc TXTPTR
     bne cr_next
     inc TXTPTR+1
     bne cr_next
 cr_end:
+    ldx #4                  ; (what stock leaves in $0F: a program sets
+    stx CNT                 ; $D011 from it)
     ldx SCR1
     sta BUF,x
-    sta BUF+1,x
     sta BUF+2,x
 txt_buf:                    ; TXTPTR = BUF - 1
     lda #<BUFM1
@@ -454,8 +442,8 @@ txt_buf:                    ; TXTPTR = BUF - 1
     sta TXTPTR+1
     rts
 
-; the keyword at TXTPTR: C set, A = its token and TXTPTR on its last
-; character; C clear when none matches
+; the keyword at TXTPTR: to cr_tok with A = its token and TXTPTR on its last
+; character; to cr_copy with A = the character when none matches
 kw_match:
     lda #<kwtab             ; PTRA: the entry
     sta PTRA
@@ -487,28 +475,18 @@ km_skip:
     bpl km_skip
 km_next:
     tya                     ; PTRA + Y: the next entry
-    clc
-    adc PTRA
-    sta PTRA
-    bcc km_entry
-    inc PTRA+1
-    bne km_entry
+    ldx #PTRA
+    jsr add16
+    jmp km_entry
 km_full:
     dey                     ; TXTPTR + (length - 1)
 km_hit:
-    tya
-    clc
-    adc TXTPTR
-    sta TXTPTR
-    bcc km_tok
-    inc TXTPTR+1
-km_tok:
+    jsr add_txtptr
     lda CNT
-    sec
-    rts
+    jmp cr_tok
 km_fail:
-    clc
-    rts
+    lda (TXTPTR),y          ; (Y = 0)
+    jmp cr_copy
 
 ; --- program lines -------------------------------------------------------------
 
@@ -541,11 +519,8 @@ lg_loop:
     asl LINNUM
     rol LINNUM+1            ; * 10
     pla
-    clc
-    adc LINNUM
-    sta LINNUM
-    bcc lg_next
-    inc LINNUM+1
+    ldx #LINNUM
+    jsr add16
 lg_next:
     jsr CHRGET
     jmp lg_loop
@@ -553,6 +528,15 @@ lg_done:
     rts
 lg_syn:
     jmp syntax_err
+
+; the same, with the line's address in $5F/$60 (FNDLIN, $A613)
+e_fndlin:
+    jsr find_line
+    lda PTRA
+    sta $5F
+    lda PTRA+1
+    sta $60
+    rts
 
 ; the line LINNUM: C set and PTRA at it; else C clear and PTRA at the first
 ; line after it (or the end of the program)
@@ -666,13 +650,12 @@ sl_put:
     iny
     lda LINNUM+1
     sta (PTRA),y
-    ldx #0
+    ldx #$FF
 sl_text:
     iny
+    inx
     lda BUF,x
     sta (PTRA),y
-    inx
-    cmp #0
     bne sl_text
 sl_done:
     jsr relink
@@ -681,17 +664,17 @@ sl_done:
 ; Rebuild every line link from the line contents (after each edit and after
 ; LOAD). A link with high byte 0 ends the program.
 relink:
-    lda TXTTAB
-    ldx TXTTAB+1
-rk_line:
-    sta PTRA
-    stx PTRA+1
+    ldx TXTTAB
+    lda TXTTAB+1
+rk_line:                    ; X/A = the line; programs find where the program
+    stx INDEX               ; ends in X and in INDEX
+    sta INDEX+1
     ldy #1
-    lda (PTRA),y
+    lda (INDEX),y
     beq rk_done
-    ldy #4
+    ldy #5                  ; (a first character 0 does not end the line)
 rk_scan:
-    lda (PTRA),y
+    lda (INDEX),y
     beq rk_end
     iny
     bne rk_scan
@@ -699,48 +682,53 @@ rk_end:
     iny
     tya
     clc
-    adc PTRA
-    pha
-    lda PTRA+1
-    adc #0
+    adc INDEX
     tax
+    lda INDEX+1
+    adc #0
     ldy #1
-    sta (PTRA),y
-    pla
+    sta (INDEX),y
+    pha
+    txa
     dey
-    sta (PTRA),y
+    sta (INDEX),y
+    pla
     bcc rk_line             ; (always: C clear from the ADC)
 rk_done:
     rts
 
-; move the bytes [PTRA, PTRB) up so that they end at INDEX2, top first;
-; PTRB ends at PTRA (INDEX2 moves down with it)
+; move the bytes [PTRA, PTRB) up so that they end at INDEX2, top first
 move_up:
-    lda INDEX2+1
-    pha
-    lda INDEX2
-    pha
+    ldx #1
+mu_args:
+    lda PTRA,x
+    sta MVLO,x
+    lda PTRB,x
+    sta MVEND,x
+    lda INDEX2,x
+    sta MVTO,x
+    dex
+    bpl mu_args
+; the same for the bytes from (MVLO) up to, not including, (MVEND), to end
+; below (MVTO): the published $A3BF, whose pointers these are
+blk_up:
+    ldy #0
 mu_loop:
-    lda PTRB
-    cmp PTRA
+    lda MVEND
+    cmp MVLO
     bne mu_copy
-    lda PTRB+1
-    cmp PTRA+1
+    lda MVEND+1
+    cmp MVLO+1
     beq mu_done
 mu_copy:
-    ldx #PTRB
+    ldx #MVEND
     jsr dec16
-    ldx #INDEX2
+    ldx #MVTO
     jsr dec16
-    ldy #0
-    lda (PTRB),y
-    sta (INDEX2),y
+    lda (MVEND),y
+    sta (MVTO),y
     jmp mu_loop
 mu_done:
-    pla
-    sta INDEX2
-    pla
-    sta INDEX2+1
     rts
 
 ; 16-bit increment / decrement of the zero-page word at X
@@ -951,17 +939,6 @@ print_in:
     jsr strout
     lda CURLIN+1
     ldx CURLIN
-    jmp print_ax
-pi_done:
-    rts
-
-out_of_mem:
-    ldx #ERR_OOM
-    bne basic_error         ; (always)
-
-.include "eval.asm"
-.include "get.asm"
-
 ; print A (high) / X (low) as an unsigned number
 print_ax:
     sta $63
@@ -973,6 +950,15 @@ print_ax:
     lda #<FOTXT
     ldy #>FOTXT
     jmp strout
+pi_done:
+    rts
+
+out_of_mem:
+    ldx #ERR_OOM
+    bne basic_error         ; (always)
+
+.include "eval.asm"
+.include "get.asm"
 
 
 ; STROUT (published BASIC entry point): print the zero-terminated string
@@ -981,9 +967,6 @@ print_ax:
     jmp strout
 .include "entries_a.asm"
 
-; the texts and tables go where no pinned entry point falls
-.include "texts.asm"
-.include "tables.asm"
 
 .include "fp_fin.asm"
 .include "fp_fout.asm"
@@ -997,16 +980,6 @@ print_ax:
 .org $BDCD
     jmp print_ax
 
-; GETTIME ($AF7E jumps here): FAC = the 32-bit integer in $62-$65 (high
-; first), positive. Programs put the jiffy clock there with COPYTIME.
-e_gettime:
-    lda #$A0
-    sta FACEXP
-    lda #0
-    sta FACSGN
-    sta FACOV
-    jmp fp_norm
-
 .org $BDDD
 fp_fout:                    ; FOUT ($BDDD): the text starts at $0100 (Y = 1)
     ldy #1
@@ -1015,6 +988,8 @@ fp_fout:                    ; FOUT ($BDDD): the text starts at $0100 (Y = 1)
 
 .include "m5.asm"
 .include "stmt.asm"
+.include "on.asm"
+.include "filecmd.asm"
 
 ; (PRINT's spacing, kept here for room)
 out_spcs:
@@ -1035,3 +1010,46 @@ os_right:
     lda #$1D
     jmp CHROUT
 
+fn_sgn:
+    jsr fp_sign
+    tay
+; Y = 0 / 1 / $FF -> FAC
+fp_from_ay_sx:
+    tya
+    bpl fy_pos
+    lda #$FF
+    .byte $2C
+fy_pos:
+    lda #0
+    jmp fp_from_ay
+
+chk_direct:
+    ldx CURLIN+1
+    inx
+    bne cd_ok
+    ldx #ERR_DIRECT
+    jmp basic_error
+cd_ok:
+    rts
+
+fn_peek:
+    jsr facadr
+    ldy #0
+    lda (LINNUM),y
+    jmp fac_byte
+fn_abs:
+    lsr FACSGN              ; (bit 7 is the sign)
+    rts
+fn_pos:
+    lda $D3
+    jmp fac_byte
+
+do_restore:
+    jsr tt_m1
+    tay
+    txa
+    nop
+    nop
+    sta DATPTR              ; ($A824: DATA from A (low) / Y (high))
+    sty DATPTR+1
+    rts

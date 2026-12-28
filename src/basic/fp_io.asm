@@ -9,12 +9,11 @@
 ; $62-$65 = FAC rounded down to an integer (two's complement, 32 bits).
 ; FAC exponents above $A0 are taken as $A0.
 fp_qint:
+    ldx #0                  ; |x| < 1: 0, or -1 below zero
     lda FACEXP
+    beq fq_fill
     cmp #$81
     bcs fq_big
-    ldx #0                  ; |x| < 1: 0, or -1 below zero
-    cmp #0
-    beq fq_fill
     lda FACSGN
     bpl fq_fill
     dex
@@ -144,16 +143,32 @@ fp_movaf:
     jsr fp_round
 ; ARG = FAC (rounding byte 0)
 fp_facarg:
-    ldx #5
+    ldx #6
 ffa_copy:
-    lda FACEXP,x
-    sta ARGEXP,x
+    lda FACEXP+$FFFF,x
+    sta ARGEXP+$FFFF,x
     dex
-    bpl ffa_copy
-    lda #0
-    sta ARGOV
+    bne ffa_copy
+    stx ARGOV
+    stx FACOV
     rts
 
 ; --- FAC to text ----------------------------------------------------------
 
-
+; STR$(x): x as PRINT shows it (a space or minus first)
+fn_str:
+    jsr fp_fout             ; A/Y = the text, ending in 0
+; a new temporary string holding the zero-terminated text at A/Y
+str_text:
+    sta INDEX
+    sty INDEX+1
+    ldy #$FF
+st_len:
+    iny
+    lda (INDEX),y
+    bne st_len
+    tya
+    jsr str_alloc           ; (a collection keeps INDEX)
+    jsr copy_str
+    lda SALEN
+    jmp str_made

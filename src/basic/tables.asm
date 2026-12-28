@@ -34,10 +34,6 @@ rel_bits:
 ; TI, TI$, ST: first name bytes, then second
 rsvd_names:
     .byte $54,$54,$53,$49,$C9,$54
-vec_init:
-    .word err_def, main_def, crunch_def, qplop_def, gone_def, eval_def
-adray_init:
-    .word facint16, fp_from_ay
 zero5:
     .byte 0,0,0,0,0
 

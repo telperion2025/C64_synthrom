@@ -678,6 +678,20 @@ def case_tape_load_relocated(v):
     assert v.mem(0x3000, 0x3000 + len(TESTFILE) - 1) == TESTFILE, "payload differs"
 
 
+def case_tape_load_low_memory(v):
+    """A file at $02A7-$0313, where most commercial tape loaders go: LOAD
+    keeps no variables of its own there."""
+    import tape
+    data = bytes(i * 7 + 1 & 0xFF for i in range(0x59)) + v.mem(0x0300, 0x0313)
+    p = tape.block_pulses(tape.header(tape.T_PRG_ABS, 0x02A7, 0x02A7 + len(data), "LOW"), leader=0x6A00)
+    p += tape.block_pulses(data, leader=0x1500)
+    tape_reload(v, tape_file("vice-low.tap", p))
+    res = tape_load(v, "", sa=1)
+    assert not _carry(res) and (res[1] | res[2] << 8) == 0x0314, _regs(res)
+    assert not res[4] & 0xBF, _regs(res)
+    assert v.mem(0x02A7, 0x0313) == data, "payload differs"
+
+
 def case_tape_verify(v):
     """VERIFY of equal data leaves ST bit 4 clear; a changed byte sets it
     and memory is not written."""
@@ -712,10 +726,10 @@ def worn_tap(speed, flutter=0.0, jitter=0, name="vice-worn.tap"):
 
 def case_tape_worn(v):
     """Preserved tapes are not exact: TESTFILE loads when played up to 15%
-    slow or fast, with 3% flutter and +-24 cycles of jitter on every pulse
-    (the thresholds follow each block's leader). Measured in VICE: ours
+    slow or 25% fast, with 3% flutter and +-24 cycles of jitter on every pulse
+    (the thresholds follow each byte's long pulse). Measured in VICE: ours
     loads 0.70x..1.30x like this; the stock ROM 0.88x..1.06x."""
-    for speed in (0.85, 0.92, 1.08, 1.15):
+    for speed in (0.85, 0.92, 1.08, 1.15, 1.25):
         v.poke(0x3000, list(bytes(32)))
         tape_reload(v, worn_tap(speed, flutter=0.03, jitter=24))
         try:
@@ -1348,6 +1362,7 @@ def case_keyboard_matrix(v):
     exercises CIA 1 setup, SCNKEY, debounce, SHIFT (the quote) and the IRQ."""
     # minus: unshifted on the host and on the C64. (Host-shifted keys such
     # as * race VICE's SHIFT mapping and sometimes arrive shifted.)
+    v.poke(0x028A, [0x40])      # no key repeats: in warp a tap lasts seconds
     v.press_keys(["p", "r", "i", "n", "t", "space", "5", "0", "minus", "8", "Return"])
     s = v.screen()
     i = _find(s, "PRINT 50-8")
@@ -1361,6 +1376,15 @@ def case_keyboard_matrix(v):
     assert i >= 0, "shifted quote not typed:\n" + "\n".join(s)
     j = _find(s, "RUN")
     assert j > i and s[j + 1].strip() == "OK", "\n".join(s)
+
+
+def case_key_repeat(v):
+    """A held SPACE repeats; a held letter does not (RPTFLG 0, the start-up
+    value). In warp a tap here lasts seconds of the C64's time."""
+    v.press_keys(["a", "space", "b"])
+    text = " ".join(v.screen()).rsplit("READY.", 1)[1].strip()
+    assert text.count("A") == text.count("B") == 1, text
+    assert text.index("B") - text.index("A") > 2, text
 
 
 def _rows(v):
@@ -1893,7 +1917,7 @@ CASES = [
     case_insert_line_between,
     case_screen_scrolls,
     case_screen_is_40_columns,
-    case_keyboard_matrix,
+    case_keyboard_matrix, case_key_repeat,
     case_keyboard_cbm_ctrl_keys,
     case_stop_restore_warm_start,
     case_brk_warm_start,
@@ -1929,6 +1953,7 @@ TAPE_CASES = [
     (case_tape_load_own_address, tape_play_args),
     (case_tape_load_by_name, tape_play_args),
     (case_tape_load_relocated, tape_play_args),
+    (case_tape_load_low_memory, tape_play_args),
     (case_tape_verify, tape_play_args),
     (case_tape_end_of_tape, tape_play_args),
     (case_tape_prompts, tape_play_args),

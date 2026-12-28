@@ -1,41 +1,5 @@
 ; String functions: STR$, VAL, ASC, CHR$, LEFT$, RIGHT$, MID$.
 
-; STR$(x): x as PRINT shows it (a space or minus first)
-fn_str:
-    jsr fp_fout             ; A/Y = the text, ending in 0
-; a new temporary string holding the zero-terminated text at A/Y
-str_text:
-    sta INDEX
-    sty INDEX+1
-    ldy #$FF
-st_len:
-    iny
-    lda (INDEX),y
-    bne st_len
-    tya
-    jsr str_alloc           ; (a collection keeps INDEX)
-    jsr copy_str
-    lda SALEN
-    jmp str_made
-
-; CHR$(n)
-fn_chr:
-    jsr conint
-; a new one-character string holding A
-chr_str:
-    pha
-    lda #1
-    jsr str_alloc
-    pla
-    ldy #0
-    sta (FRESPC),y
-    lda #1
-; the temporary for the A bytes just allocated at FRESPC
-str_made:
-    ldx FRESPC
-    ldy FRESPC+1
-    jmp str_mktemp
-
 ; VAL(s$): the number at the start of s$ (0 when none), read as FIN reads
 ; program text: the byte after the string is 0 while it is read
 fn_val:
@@ -46,6 +10,7 @@ fn_vals:                    ; ($B7B5) A = length, the text at INDEX
     pha                     ; the byte after the string, and its address
     lda #0
     sta (INDEX),y
+    sta VALTYP
     tya
     clc
     adc INDEX
@@ -61,11 +26,7 @@ fn_vals:                    ; ($B7B5) A = length, the text at INDEX
     ldy INDEX+1
     stx TXTPTR
     sty TXTPTR+1
-    ldx #TXTPTR
-    jsr dec16
-    lda #0
-    sta VALTYP
-    jsr CHRGET
+    jsr CHRGOT              ; (skips spaces, as CHRGET does)
     jsr fp_fin
     pla
     sta TXTPTR+1
@@ -105,8 +66,7 @@ fn_mid:
     pha
     lda $64
     pha
-    jsr chkcom
-    jsr getbyt
+    jsr com_byte
     txa
     pha
     ldx #$FF                ; MID$ without a length: the rest
@@ -171,3 +131,25 @@ ss_g2:
     jsr copy_str
     lda CNT
     jmp str_made
+
+; --- two more from eval.asm, which is full ---
+
+; the name VARNAM at (PTRA); Y = 1
+put_name:
+    ldy #0
+    lda VARNAM
+    sta (PTRA),y
+    iny
+    lda VARNAM+1
+    sta (PTRA),y
+    rts
+
+; INDEX = the address in the descriptor at $64/$65; Y = 1
+str_ptr:
+    ldy #2
+    lda ($64),y
+    sta INDEX+1
+    dey
+    lda ($64),y
+    sta INDEX
+    rts

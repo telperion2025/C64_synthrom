@@ -161,8 +161,7 @@ ev_tm:
 ; loop (ev_push put its address under the operand). +, *, / and ^ are the
 ; float package's own routines.
 op_sub:
-    jsr fp_neg
-    jmp fp_add
+    jmp fp_sub
 op_and:
     sec
     .byte $24
@@ -217,12 +216,15 @@ rs_false:
 ; a string expression: A = its length, INDEX = its text (released)
 frmstr:
     jsr frmevl
+str_chk:
     jsr chkstr
     jmp str_free
 
 ; a string expression as the SETNAM name
 frm_nam:
-    jsr frmstr
+    jsr frmevl
+nam_str:                    ; ($E25A) the string in FAC
+    jsr str_chk
     ldx INDEX
     ldy INDEX+1
     jmp $FFBD
@@ -231,12 +233,10 @@ frm_nam:
 ev_term:
     jmp (IEVAL)
 
-; IEVAL default: TXTPTR before the term
-eval_def:
-    ldx #0
-    stx VALTYP
+; IEVAL default, after its first CHRGET (eval_def in entries.asm)
 et_next:
-    jsr CHRGET
+    jmp eval_def
+et_have:
     bcs et_nd
 et_num:
     jmp fp_fin
@@ -279,7 +279,17 @@ et_neg:
     lda #6
     jsr ev_prec
     jsr chknum
-    jmp fp_negop
+; unary minus: zero stays positive
+fp_negop:
+    lda FACEXP
+    beq fn_rts
+; FAC = -FAC (the sign flips even on zero, as subtraction does)
+fp_neg:
+    lda FACSGN
+    eor #$FF
+    sta FACSGN
+fn_rts:
+    rts
 et_not:
     lda #3
     jsr ev_prec
@@ -290,9 +300,7 @@ fac_not:                    ; NOT ($AED4): FAC = NOT FAC
     pha
     tya
     eor #$FF
-    tay
-    pla
-    jmp fp_from_ay
+    jmp oo_done
 et_paren:
     lda #0
     jsr ev_prec
@@ -303,6 +311,7 @@ synchr:
     ldy #0
     cmp (TXTPTR),y
     bne sy_syn
+sy_get:
     jmp CHRGET
 sy_syn:
     jmp syntax_err
@@ -315,35 +324,8 @@ chkopn:
 
 ; "text": a temporary descriptor pointing at the text itself
 et_strlit:
-    ldy #0
-esl_scan:
-    iny
-    lda (TXTPTR),y
-    beq esl_end
-    cmp #$22
-    bne esl_scan
-esl_end:
-    sty SCR1
-    dey
-    tya
-    pha
-    lda TXTPTR
-    clc
-    adc #1
-    tax
-    lda TXTPTR+1
-    adc #0
-    tay
-    pla
-    jsr str_mktemp
-    ldy SCR1
-    jsr add_txtptr
-    ldy #0
-    lda (TXTPTR),y
-    beq esl_done
-    jmp CHRGET              ; past the closing quote
-esl_done:
-    rts
+    jsr in_string
+    jmp CHRGOT              ; past the closing quote
 
 et_var:
     jsr parse_name
@@ -363,9 +345,7 @@ et_ivar:
     pha
     iny
     lda (VARPNT),y
-    tay
-    pla
-    jmp fp_from_ay
+    jmp oo_done
 et_svar:
     lda VARPNT
     sta $64
@@ -379,11 +359,7 @@ et_rsvd:
 et_tist:
     cmp #1
     bne et_st
-    jsr $FFDE               ; TI: the jiffy clock (A low, X middle, Y high)
-    sta $64
-    stx $63
-    sty $62
-    jmp fac_norm
+    jmp et_ti
 et_st:
     lda $90                 ; ST: the I/O status
 ; FAC = A, unsigned byte
@@ -397,11 +373,19 @@ fac_low:
 fac_norm:
     lda #0
     sta $65
-    sta FACSGN
-    sta FACOV
     sta VALTYP
     lda #$98
+    bne fac_exp
+; GETTIME ($AF7E jumps here): FAC = the 32-bit integer in $62-$65 (high
+; first), positive. Programs put the jiffy clock there with COPYTIME, and may
+; keep something of their own in VALTYP.
+e_gettime:
+    lda #$A0
+fac_exp:
     sta FACEXP
+    lda #0
+    sta FACSGN
+    sta FACOV
     jmp fp_norm
 
 ; --- functions ($B4-$CA): token ( argument ) ---------------------------------
@@ -447,6 +431,24 @@ ef_go:
     pha
     rts
 
+; CHR$(n)
+fn_chr:
+    jsr conint
+; a new one-character string holding A
+chr_str:
+    pha
+    lda #1
+    jsr str_alloc
+    pla
+    ldy #0
+    sta (FRESPC),y
+    lda #1
+; the temporary for the A bytes just allocated at FRESPC
+str_made:
+    ldx FRESPC
+    ldy FRESPC+1
+    jmp str_mktemp
+
 fn_fre:
     lda VALTYP              ; FRE(x): free bytes after a collection, as a
     bpl ff_num              ; signed 16-bit number (stock's quirk)
@@ -485,34 +487,19 @@ facint16:
     bne fi_illq
     clc                     ; (C clear, as stock)
     lda $64
-    ldy $65
+    ldy $65                 ; (N and Z from the low byte, as stock)
     rts
 fi_illq:
     jmp illq_err
 
-; address 0-65535 -> LINNUM and A (high) / Y (low) (GETADR, $B7F7)
-getadr:
-    jsr frmnum
-facadr:
-    lda FACSGN
-    bmi fi_illq
-    lda FACEXP
-    cmp #$91
-    bcs fi_illq
-    jsr fp_qint
-    lda $64
-    sta LINNUM+1
-    clc                     ; (C clear and the flags from Y, as stock)
-    ldy $65
-    sty LINNUM
-    rts
-
 ; byte 0-255 -> X (and A)
+com_byte:                   ; ",byte" -> X
+    jsr chkcom
 getbyt:
     jsr frmnum
 conint:
     jsr facint16
-    cmp #0
+    tax
     bne fi_illq
     tya
     tax
@@ -560,18 +547,18 @@ pn_skip:
     jsr isletter
     bcs pn_skip
 pn_sfx:
-    cmp #$24                ; $
-    bne pn_int
-    lda #$FF
-    sta VALTYP
-    bne pn_hi
-pn_int:
     cmp #$25                ; %
-    bne pn_rsvd
+    bne pn_str
     lda #$80
     sta INTFLG
     ora VARNAM
     sta VARNAM
+    bne pn_hi               ; (always)
+pn_str:
+    cmp #$24                ; $
+    bne pn_rsvd
+    lda #$FF
+    sta VALTYP
 pn_hi:
     lda VARNAM+1
     ora #$80
@@ -657,7 +644,9 @@ vf_next:
     bne vf_loop
 vf_none:
     plp
-    bcs vf_new
+    bcc vf_nil
+    jmp vf_new
+vf_nil:
     lda #<zero5
     sta VARPNT
     lda #>zero5
@@ -706,18 +695,11 @@ vf_zero:
     bne vf_zero
     jmp vf_set
 
-; the name VARNAM at (PTRA); Y = 1
-put_name:
-    ldy #0
-    lda VARNAM
-    sta (PTRA),y
-    iny
-    lda VARNAM+1
-    sta (PTRA),y
-    rts
-
 ; INDEX2 (a new end of variables) must stay at or below FRETOP; collect
 ; the strings once if it does not
+room_ay:                    ; ($A408) the same for A (low) / Y (high)
+    sta INDEX2
+    sty INDEX2+1
 room_check:
     jsr rc_test
     bcs rc_ok
@@ -771,12 +753,7 @@ str_drop:                   ; (only the descriptor; INDEX set too)
     .byte $2C               ; (BIT abs: skips the LDX)
 str_free:
     ldx #0
-    ldy #2
-    lda ($64),y
-    sta INDEX+1
-    dey
-    lda ($64),y
-    sta INDEX
+    jsr str_ptr
     dey
     lda ($64),y
     pha
@@ -849,12 +826,7 @@ sa_oom:
 ; is taken over; anything else (a literal typed in direct mode, another
 ; variable's text) is copied to the heap.
 str_assign:
-    ldy #2
-    lda ($64),y
-    sta INDEX+1
-    dey
-    lda ($64),y
-    sta INDEX
+    jsr str_ptr
     lda INDEX+1             ; in the program: [TXTTAB, VARTAB)
     cmp TXTTAB+1
     bcc sa_copy0
@@ -923,6 +895,7 @@ str_concat:
     clc
     adc ($64),y
     bcc sc_len
+err_long:
     ldx #ERR_LONG
     jmp basic_error
 sc_len:
@@ -932,12 +905,8 @@ sc_len:
     pha
     jsr copy_str
     pla
-    clc
-    adc FRESPC
-    sta FRESPC
-    bcc sc_r
-    inc FRESPC+1
-sc_r:
+    ldx #FRESPC
+    jsr add16
     lda RET
     sta INDEX
     lda RET+1

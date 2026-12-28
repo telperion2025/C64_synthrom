@@ -2,8 +2,8 @@
 ; collector, STROUT and LINPRT.
 
 ; --- LOAD / SAVE / VERIFY ["name"[,device[,secondary]]] ---------------------------
-; Device 1 (tape) when none is given. In direct mode the KERNAL prints its
-; own messages (SEARCHING, FOUND, LOADING ...).
+; Device 1 (tape) when none is given. The KERNAL prints its own messages
+; (SEARCHING, FOUND, LOADING ...) after READY., until RUN.
 do_load:
     lda #0
     .byte $2C
@@ -13,34 +13,15 @@ do_verify:
 do_save:
     lda #2
     sta LSVTOK
-    lda #1
-    sta LSVDEV
-    lda #0
-    sta LSVSA
-    jsr $FFBD               ; SETNAM: no name yet (A = 0)
-    jsr CHRGOT
-    beq lsv_go
-    jsr frm_nam
-    jsr lsv_devsa
-lsv_go:
-    lda #0
-    ldx LSVDEV
-    ldy LSVSA
-    jsr $FFBA               ; SETLFS
-    ldx CURLIN+1            ; messages in direct mode only
-    inx
-    beq lsv_msg
-    lda #0
-    .byte $2C
-lsv_msg:
-    lda #$80
-    jsr $FF90
+    jsr lsv_params
     lda LSVTOK
     cmp #2
     beq lsv_save
+lsv_mem:
     ldx TXTTAB
     ldy TXTTAB+1
     jsr $FFD5
+lsv_loaded:                 ; ($E17A)
     bcs lsv_ioe
     stx PTRA                ; the end of what came in
     sty PTRA+1
@@ -50,23 +31,23 @@ lsv_msg:
     ldx #ERR_LOAD
     lda LSVTOK
     beq lsv_e
-    ldx #ERR_VERIFY
+    dex                     ; (ERR_VERIFY)
     bne lsv_e
 lsv_ok:
     lda LSVTOK
     bne lsv_verified
-    ldx CURLIN+1
-    inx
+    ldx TXTPTR+1            ; typed in, so that the text is in the input buffer?
+    cpx #2                  ; (Aquanaut's loader comes back only if it is not)
     bne lsv_prog
     lda PTRA                ; direct mode: the program ends where the data did
     sta VARTAB
     lda PTRA+1
     sta VARTAB+1
-    jsr relink
-    jmp clr_vars
+    jmp load_ready
 lsv_prog:                   ; in a program: run the new one from its start,
-    jsr relink              ; variables kept
-    jmp run_reset
+    jsr relink              ; variables kept, DATA from its first
+    jsr run_reset
+    jmp stk_restore
 lsv_verified:
     ldx CURLIN+1
     inx
@@ -87,20 +68,40 @@ lsv_ioe:                    ; A = KERNAL error number
 lsv_e:
     jmp basic_error
 
+lsv_run:                    ; ($E16F) LOAD, the parameters set, $0A = 0 (1 VERIFY)
+    lda $0A
+    sta LSVTOK
+    jmp lsv_mem
+; the statement's name, device and secondary address to SETNAM and SETLFS
+; ($E1D4: tape loaders that replace LOAD call this and lsv_loaded)
+lsv_params:
+    ldx #1
+    stx LSVDEV
+    dex
+    stx LSVSA
+    txa
+    jsr $FFBD               ; SETNAM: no name yet (A = 0)
+    jsr CHRGOT
+    beq lsv_go
+    jsr frm_nam
+    jsr lsv_devsa
+lsv_go:
+    lda #0
+    ldx LSVDEV
+    ldy LSVSA
+    jsr $FFBA               ; SETLFS
+    rts
+
 ; [,device[,secondary]] -> LSVDEV, LSVSA; Z set when one more comma follows
 lsv_devsa:
     jsr lsv_comma
-    bne lds_end
+    bne lc_no
     jsr getbyt
     stx LSVDEV
     jsr lsv_comma
-    bne lds_end
+    bne lc_no
     jsr getbyt
-    stx LSVSA
-    jmp lsv_comma
-lds_end:
-    rts
-
+    stx LSVSA               ; (on into lsv_comma)
 ; Z set when a comma follows (and TXTPTR goes past it)
 lsv_comma:
     jsr CHRGOT
@@ -131,103 +132,61 @@ e_getti:
     lda $65
     ldx $64
     ldy $63
-    jsr ti_digits
+    jsr ti_digits           ; (Y = 6)
     lda #0
-    ldy #6
     sta (FRESPC),y
     rts
 
-; the clock in A (low) X Y as HHMMSS at (FRESPC)
+; the clock in A (low) X Y as HHMMSS at (FRESPC): for each digit its unit
+; is taken off until that goes below 0, then put back once
 ti_digits:
     sta M5A0
     stx M5A1
     sty M5A2
-    lda #60
-    jsr div24               ; jiffies -> seconds
-    lda #60
-    jsr div24
-    ldy #4
-    jsr put2                ; ss
-    lda #60
-    jsr div24
-    ldy #2
-    jsr put2                ; mm
-    lda M5A0
     ldy #0
-    jmp put2                ; hh
-
-; A (0-99) -> two digits at (FRESPC),y
-put2:
+td_digit:
     ldx #$2F
-p2_tens:
+td_sub:
     inx
+    lda M5A0
     sec
-    sbc #10
-    bcs p2_tens
-    adc #$3A                ; the units digit, as a character
-    pha
+    sbc ti_lo,y
+    sta M5A0
+    lda M5A1
+    sbc ti_mid,y
+    sta M5A1
+    lda M5A2
+    sbc ti_hi,y
+    sta M5A2
+    bcs td_sub
+    jsr ti_add
     txa
     sta (FRESPC),y
     iny
-    pla
-    sta (FRESPC),y
+    cpy #6
+    bne td_digit
     rts
 
-; M5A0..M5A2 / A -> quotient in M5A0..M5A2, remainder in A (divisor < 128)
-div24:
-    sta M5D
-    lda #0
-    ldy #24
-d24_loop:
-    asl M5A0
-    rol M5A1
-    rol M5A2
-    rol a
-    cmp M5D
-    bcc d24_next
-    sbc M5D
-    inc M5A0
-d24_next:
-    dey
-    bne d24_loop
-    rts
-
-; M5A0..M5A2 = M5A0..M5A2 * A + M5T0 (24 bits)
-mul_add:
-    sta M5D
-    lda M5A0
-    sta M5T1
-    lda M5A1
-    sta M5T2
-    lda M5A2
-    pha
-    lda M5T0
-    sta M5A0
-    lda #0
-    sta M5A1
-    sta M5A2
-    pla
-    sta M5T0                ; M5T1/M5T2/M5T0 = the multiplicand
-ma_loop:
-    lsr M5D
-    bcc ma_skip
+; M5A0..M5A2 += the unit of digit Y; X and Y kept
+ti_add:
     clc
     lda M5A0
-    adc M5T1
+    adc ti_lo,y
     sta M5A0
     lda M5A1
-    adc M5T2
+    adc ti_mid,y
     sta M5A1
     lda M5A2
-    adc M5T0
+    adc ti_hi,y
     sta M5A2
-ma_skip:
-    asl M5T1
-    rol M5T2
-    rol M5T0
-    lda M5D
-    bne ma_loop
     rts
+; jiffies in 10 hours, 1 hour, 10 minutes, 1 minute, 10 seconds, 1 second
+ti_lo:
+    .byte $80,$C0,$A0,$10,$58,$3C
+ti_mid:
+    .byte $F5,$4B,$8C,$0E,$02,$00
+ti_hi:
+    .byte $20,$03,$00,$00,$00,$00
 
 ; --- garbage collection ---------------------------------------------------------
 ; Move every string still in use (descriptors in simple variables, string
@@ -421,19 +380,5 @@ gcd_take:
     adc #0
     sta PTRB+1
 gcd_no:
-    rts
-
-; --- STROUT and LINPRT ----------------------------------------------------------
-strout:
-    sta INDEX
-    sty INDEX+1
-    ldy #0
-so_loop:
-    lda (INDEX),y
-    beq so_done
-    jsr CHROUT
-    iny
-    bne so_loop
-so_done:
     rts
 

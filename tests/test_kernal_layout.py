@@ -64,12 +64,12 @@ def test_vectors():
 
 
 VEC_DEFAULTS = [
-    ("irq_main", 0x0314), ("brk_handler", 0x0316), ("nmi_handler", 0x0318),
-    ("do_open", 0x031A), ("do_close", 0x031C), ("do_chkin", 0x031E),
-    ("do_chkout", 0x0320), ("do_clrchn", 0x0322), ("do_chrin", 0x0324),
-    ("do_chrout", 0x0326), ("do_stop", 0x0328), ("do_getin", 0x032A),
-    ("do_clall", 0x032C), ("warm_start", 0x032E), ("do_load", 0x0330),
-    ("do_save", 0x0332),
+    ("irq_main", 0x0314), ("$FE66", 0x0316), ("$FE47", 0x0318),
+    ("$F34A", 0x031A), ("$F291", 0x031C), ("$F20E", 0x031E),
+    ("$F250", 0x0320), ("$F333", 0x0322), ("$F157", 0x0324),
+    ("$F1CA", 0x0326), ("do_stop", 0x0328), ("do_getin", 0x032A),
+    ("$F32F", 0x032C), ("$FE66", 0x032E), ("$F4A5", 0x0330),
+    ("$F5ED", 0x0332),
 ]
 
 
@@ -96,8 +96,6 @@ def test_basic_entry():
     with open(os.path.join(ROOT, "src/basic/basic.asm")) as f:
         text = f.read()
     assert re.search(r"\.org\s+\$A000", text)
-    assert re.search(r"\.word\s+cold", text)
-    assert re.search(r"\.word\s+warm", text)
     assert re.search(r'\.text\s+"CBMBASIC"', text)
     import subprocess
     subprocess.run([sys.executable, "tools/asm6502.py", "src/basic/basic.asm",
@@ -105,7 +103,8 @@ def test_basic_entry():
     img = open("/tmp/synth-basic-entry.bin", "rb").read()
     cold = img[0] | (img[1] << 8)
     warm = img[2] | (img[3] << 8)
-    assert 0xA000 <= cold < 0xC000 and 0xA000 <= warm < 0xC000
+    # programs jump through these, and to the addresses themselves
+    assert (cold, warm) == (0xE394, 0xE37B)
     assert img[4:12] == b"CBMBASIC"
     with open(os.path.join(ROOT, "src/kernal/kernal.asm")) as f:
         ktext = f.read()
@@ -115,9 +114,9 @@ def test_basic_entry():
 
 def test_fp_package_labels():
     src = "".join(open(os.path.join(ROOT, "src/basic", f)).read()
-                  for f in ("fp.asm", "fp_io.asm", "fp_fin.asm", "fp_fout.asm", "fp_const.asm", "basic.asm"))
+                  for f in ("fp.asm", "fp_io.asm", "fp_fin.asm", "fp_fout.asm", "fp_const.asm", "basic.asm", "eval.asm"))
     for label in ["fp_norm", "fp_add", "fp_submem", "fp_mul", "fp_div", "fp_cmpmem", "fp_neg",
-                  "fp_ldfac", "fp_stfac", "fp_int", "fp_fout", "fp_fin", "chrget_rom"]:
+                  "fp_ldfac", "fp_stfac", "fp_int", "fp_fout", "fp_fin"]:
         assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label
 
 
@@ -125,7 +124,7 @@ def test_m45_labels():
     src = "".join(open(os.path.join(ROOT, p)).read() for p in [
         "src/kernal/kernal.asm", "src/kernal/tape.asm", "src/kernal/rs232.asm",
         "src/kernal/clock.asm", "src/kernal/iec.asm"])
-    for label in ["tape_read_pulse", "tape_save", "tape_load", "plot_set",
+    for label in ["tape_read_pulse", "tape_save", "tape_load", "do_plot",
                   "do_vector", "rs232_open", "rs232_close", "rs232_out", "rs232_in",
                   "nmi_handler", "pal_detect"]:
         assert re.search(r"^%s:" % label, src, re.MULTILINE), "missing %s" % label

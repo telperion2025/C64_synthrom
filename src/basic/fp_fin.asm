@@ -12,6 +12,7 @@ fp_fin:
     sta FOFLAG
     sta FOEXP
     jsr CHRGOT
+    bcc fi_char
     cmp #$2D
     beq fi_minus
     cmp #$AB
@@ -20,8 +21,7 @@ fp_fin:
     beq fi_sign
     cmp #$AA
     beq fi_sign
-    jsr CHRGOT              ; CHRGOT's flags again
-    jmp fi_char
+    bne fi_notdig           ; (always)
 fi_minus:
     lda #$40
     sta FOFLAG
@@ -59,6 +59,7 @@ fi_e:
     bne fi_scale
     jsr CHRGET
     ldx #0                  ; X: $FF for a minus exponent
+    bcc fi_edig
     cmp #$2D
     beq fi_eminus
     cmp #$AB
@@ -67,8 +68,7 @@ fi_e:
     beq fi_esign
     cmp #$AA
     beq fi_esign
-    jsr CHRGOT
-    jmp fi_edig
+    bne fi_edone            ; (always)
 fi_eminus:
     dex
 fi_esign:
