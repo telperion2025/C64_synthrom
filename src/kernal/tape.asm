@@ -60,10 +60,10 @@ tape_off:
     ora #$10                ; bit 4 on: the screen is back
     sta $D011
     ldx IRQTMP+1            ; the IRQ vector back (page 0: nothing was kept)
-    beq to_noirq
-    lda IRQTMP
-    sta $0314
-    stx $0315
+    beq to_noirq            ; nothing was kept
+    lda IRQTMP              ; low byte
+    sta $0314               ; back into $0314/$0315
+    stx $0315               ; high byte
 to_noirq:
     rts
 
@@ -146,20 +146,20 @@ t_class:                    ; A = class of the pulse in T_EL
     bcc trp_cls             ; medium
     inx                     ; long
 trp_cls:
-    txa
+    txa                     ; A = 0 short, 1 medium, 2 long
     rts
 trp_gap:
-    lda #3
+    lda #3                  ; 3: no pulse, but a gap
     rts
 
 ; A = CIA 1's flags: back with them >> 2 (so C = timer B ran out); a jiffy
 ; (timer A) is counted
 t_flags:
     lsr a                   ; bit 0, timer A
-    bcc ti_nt
-    inc T_TICK
-    bne ti_nt
-    inc T_TICKH
+    bcc ti_nt               ; timer A has not run out
+    inc T_TICK              ; one more tick
+    bne ti_nt               ; no carry
+    inc T_TICKH             ; high byte of the ticks
 ti_nt:
     lsr a                   ; bit 1, timer B
     rts
@@ -227,20 +227,20 @@ twbit_0:
 ; T_LEAD/T_LEADH short pulses
 ; T_RUN at the block's first byte, the checksum 0; A = 0
 t_first:
-    lda T_BEG
-    sta T_RUN
-    lda T_BEG+1
+    lda T_BEG               ; the first address, low byte
+    sta T_RUN               ; T_RUN walks through the block
+    lda T_BEG+1             ; high byte
     sta T_RUN+1
-    lda #0
-    sta T_CHK
+    lda #0                  ; the checksum
+    sta T_CHK               ; starts at 0
     rts
 t_wlead:                    ; T_LEAD + 256 * T_LEADH short pulses (T_LEAD 0:
     ldx #0                  ; 256 more)
-    jsr t_put
-    dec T_LEAD
+    jsr t_put               ; one pulse
+    dec T_LEAD              ; count them
     bne t_wlead
-    dec T_LEADH
-    bpl t_wlead
+    dec T_LEADH             ; 256 of them done
+    bpl t_wlead             ; and the last lot, too
     rts
 
 ; --- one block out, both copies: T_BEG..T_END, first leader T_LEAD --------
@@ -462,10 +462,10 @@ trk_data:
 trk_bad:
     lda #$10                ; ST bit 4: unreadable
 trk_err:                    ; A = error bits to add
-    ora T_ERR
-    sta T_ERR
+    ora T_ERR               ; with those already seen
+    sta T_ERR               ; stored
 trk_ok:
-    clc
+    clc                     ; C clear: STOP was not pressed
 trk_ret:
     rts
 ; A byte: into the checksum, then to memory (or compared).
@@ -552,12 +552,12 @@ tsk_loop:
     jsr $FCDB               ; T_RUN + 1
 tsk_more:
     lda T_END               ; T_BEG + one for each byte, up to T_END
-    cmp T_RUN
-    lda T_END+1
-    sbc T_RUN+1
-    bcs tsk_loop
+    cmp T_RUN               ; compare it with the running address
+    lda T_END+1             ; high bytes
+    sbc T_RUN+1             ; with the borrow
+    bcs tsk_loop            ; not there yet
 tsk_done:
-    clc
+    clc                     ; C clear: done
 trb2_ret:
     rts
 
@@ -624,14 +624,14 @@ t_label:
     jsr t_msg
 t_name:                     ; the file name from SETNAM
     bit MSGFLG              ; bit 7: messages on
-    bpl tname_done
-    ldy #0
+    bpl tname_done          ; off: print nothing
+    ldy #0                  ; from the first character
 tname_loop:
-    cpy FNLEN
+    cpy FNLEN               ; all of them printed?
     beq tname_done
-    lda (FNADR),y
-    jsr scr_chrout
-    iny
+    lda (FNADR),y           ; the next character of the name
+    jsr scr_chrout          ; on the screen
+    iny                     ; (a name has no more than 255)
     bne tname_loop
 tname_done:
     rts
@@ -642,9 +642,9 @@ t_hname:                    ; the 16-character name in the tape buffer
     ldy #0
 thn_loop:
     lda TAPE_BUF+5,y        ; bytes 5-20 of the header
-    jsr scr_chrout
-    iny
-    cpy #16
+    jsr scr_chrout          ; on the screen
+    iny                     ; the next one
+    cpy #16                 ; all 16?
     bne thn_loop
 thn_done:
     rts
@@ -666,9 +666,9 @@ tbt_wait:
     jsr t_down
     bne tbt_wait
     ldy #m_ok               ; OK
-    jsr t_msg
+    jsr t_msg               ; print it
 tbt_ok:
-    clc
+    clc                     ; C clear: a button is down
 tbt_ret:
     rts
 
@@ -680,8 +680,8 @@ tm_loop:
     beq tm_no               ; (Z set: all the same)
     lda (FNADR),y
     cmp TAPE_BUF+5,y        ; the name in the header
-    bne tm_no
-    iny
+    bne tm_no               ; another file
+    iny                     ; the next character
     bne tm_loop
 tm_no:
     rts
@@ -720,10 +720,10 @@ tsr_cand:
     clc                     ; found, C clear
     rts
 tl_eot:                     ; end-of-tape header: the stock ROM answers 5 here
-    jsr t_end
-    jmp err_not_present
+    jsr t_end               ; motor off, interrupts as before
+    jmp err_not_present     ; A = 5, C set
 tl_stop:
-    jsr t_end
+    jsr t_end               ; motor off, interrupts as before
 t_break:
     lda #0                  ; error 0: stopped by the STOP key
     sec
@@ -760,17 +760,17 @@ tl_abs:
     sty T_BEG+1
     lda TAPE_BUF+3          ; end = start + (header end - header start)
     sec                     ; the length
-    sbc TAPE_BUF+1
-    tax
-    lda TAPE_BUF+4
-    sbc TAPE_BUF+2
-    tay
-    txa
+    sbc TAPE_BUF+1          ; low byte of the header's start
+    tax                     ; X = length, low byte
+    lda TAPE_BUF+4          ; high bytes
+    sbc TAPE_BUF+2          ; with the borrow
+    tay                     ; Y = length, high byte
+    txa                     ; low byte again
     clc                     ; added to the start
-    adc T_BEG
-    sta T_END
-    tya
-    adc T_BEG+1
+    adc T_BEG               ; + where it is to go
+    sta T_END               ; T_END = the end address
+    tya                     ; high byte
+    adc T_BEG+1             ; with the carry
     sta T_END+1
     jsr t_lmsg              ; LOADING or VERIFYING
 tl_read:
@@ -786,10 +786,10 @@ tl_st:
     jsr st_or
     jsr t_end
     ldx T_END               ; X/Y = the end address + 1
-    ldy T_END+1
-    stx EAL
+    ldy T_END+1             ; high byte
+    stx EAL                 ; also left in $AE/$AF
     sty EAL+1
-    clc
+    clc                     ; no error
     rts
 
 ; Tape loaders reach past the jump table for these (documented in
@@ -816,28 +816,28 @@ t_down:                     ; Z set: a datasette button is down
     rts
 ; $FCD1: compare the running address with the end. Out: C set = there.
 .org $FCD1
-    lda $AC
+    lda $AC                 ; low bytes
     cmp $AE
-    lda $AD
-    sbc $AF
+    lda $AD                 ; high bytes
+    sbc $AF                 ; with the borrow
     rts
 ; $FCDB: the running address + 1. Out: Z clear unless it became $00xx.
 .org $FCDB
-    inc $AC
-    bne ti_same
-    inc $AD
+    inc $AC                 ; low byte
+    bne ti_same             ; no carry
+    inc $AD                 ; high byte
 ti_same:
     rts
 
 t_range:                    ; STAL..EAL as the block to read or write
     ldx #1                  ; high bytes, then low bytes
 ts_addr:
-    lda STAL,x
-    sta T_BEG,x
-    lda EAL,x
-    sta T_END,x
+    lda STAL,x              ; start address
+    sta T_BEG,x             ; = the block's first byte
+    lda EAL,x               ; end address
+    sta T_END,x             ; = one past its last
     dex
-    bpl ts_addr
+    bpl ts_addr             ; both bytes
     rts
 
 ; --- SAVE to tape (do_save with FA = 1): STAL..EAL ---------------------------
@@ -859,11 +859,11 @@ tmh_addr:
 tmh_loop:
     lda #$20                ; a space
     cpy FNLEN               ; past the end of the name?
-    bcs tmh_put
-    lda (FNADR),y
+    bcs tmh_put             ; yes: fill up with spaces
+    lda (FNADR),y           ; else the next character
 tmh_put:
-    sta TAPE_BUF+5,y
-    iny
+    sta TAPE_BUF+5,y        ; into the header
+    iny                     ; the next place
     cpy #187                ; 192 - 5
     bne tmh_loop
     rts
@@ -905,12 +905,12 @@ tape_save:
     and #2                  ; bit 1: mark the end of the tape
     beq ts_done
     lda #5                  ; header type 5
-    jsr t_mkhdr
-    jsr t_whdr
-    bcs ts_stop
+    jsr t_mkhdr             ; make the header
+    jsr t_whdr              ; write it
+    bcs ts_stop             ; STOP was pressed
 ts_done:
-    jsr t_end
-    clc
+    jsr t_end               ; motor off, interrupts as before
+    clc                     ; no error
 ts_nogo:                    ; (C set: STOP leaves A = 0)
     rts
 ts_stop:

@@ -14,10 +14,13 @@ import vice_test as vt
 W, H = 40, 25
 
 
+# The picture: 1000 screen codes and 1000 colours.
 def panel():
     scr = [[0x20] * W for _ in range(H)]
     col = [[1] * W for _ in range(H)]
 
+    # Write a text. It is given in ASCII, where lower case stands for the
+    # codes $41-$5A: capitals in set 2, graphics in set 1.
     def text(r, c, s, colour=1):
         for i, ch in enumerate(s):
             o = ord(ch)
@@ -57,6 +60,7 @@ def panel():
             scr[9 + r][3 + c] = code
             col[9 + r][3 + c] = 14
     # block shades and partial blocks
+    # Eighths of a cell, filling from the bottom, then from the left.
     ramp = [0x20, 0x64, 0x6F, 0x79, 0x62, 0xF8, 0xF7, 0xE3, 0xA0]
     for i, code in enumerate(ramp):
         scr[9][12 + i] = code
@@ -65,6 +69,7 @@ def panel():
     for i, code in enumerate(ramp_v):
         scr[11][12 + i] = code
         col[11][12 + i] = 5
+    # quarters, checks and shades
     for i, code in enumerate((0x7E, 0x7C, 0x6C, 0x7B, 0x7F, 0xFF, 0x66, 0x5C, 0x68)):
         scr[13][12 + i] = code
         col[13][12 + i] = 13
@@ -75,6 +80,7 @@ def panel():
              " |O|O|    ",
              " |O| |    ",
              "TTTTTTTTTT"]
+    # Each letter of the drawing: its screen code and colour.
     cmap = {'/': (0xE9, 10), '\\': (0xDF, 10), 'M': (0xA0, 10), '|': (0x5D, 8),
             'O': (0x66, 7), 'T': (0xA0, 5), '.': (0x51, 7)}
     for r, ln in enumerate(house):
@@ -98,15 +104,16 @@ def main(argv):
     os.makedirs(out, exist_ok=True)
     scr, col = panel()
     with vt.Vice(extra_args=vt.font_args()) as v:
-        v.poke(0x00CC, [1])
-        v.poke(0xD020, [14])
+        v.poke(0x00CC, [1])  # the cursor stays off
+        v.poke(0xD020, [14])  # light blue border on blue
         v.poke(0xD021, [6])
+        # 64 bytes at a time: the screen, and the colours at $D800.
         for base in range(0, 1000, 64):
             v.poke(0x0400 + base, scr[base:base + 64])
             v.poke(0xD800 + base, col[base:base + 64])
-        for set_no, d018 in ((1, 0x15), (2, 0x17)):
+        for set_no, d018 in ((1, 0x15), (2, 0x17)):  # $D018 for the two character sets
             v.poke(0xD018, [d018])
-            v.resume(0.5)
+            v.resume(0.5)  # a moment for the new picture
             path = os.path.join(out, "panel-set%d.png" % set_no)
             if os.path.exists(path):
                 os.unlink(path)

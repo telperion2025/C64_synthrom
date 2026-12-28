@@ -130,12 +130,12 @@ ti_term:
 ; TI to FAC ($AF84) left in $63-$65, at $00FF, ending in 0
 e_getti:
     lda #$FF                ; $00FF, just before the FOUT buffer
-    sta FRESPC
+    sta FRESPC              ; the text's address, low byte
     lda #0
-    sta FRESPC+1
-    lda $65
-    ldx $64
-    ldy $63
+    sta FRESPC+1            ; in page 0
+    lda $65                 ; the time: low byte
+    ldx $64                 ; middle byte
+    ldy $63                 ; high byte
     jsr ti_digits           ; (Y = 6)
     lda #0
     sta (FRESPC),y
@@ -154,13 +154,13 @@ td_sub:
     inx                     ; count one subtraction
     lda M5A0                ; the time minus the unit of this digit
     sec
-    sbc ti_lo,y
+    sbc ti_lo,y             ; low byte
     sta M5A0
-    lda M5A1
-    sbc ti_mid,y
+    lda M5A1                ; middle byte
+    sbc ti_mid,y            ; with the borrow
     sta M5A1
-    lda M5A2
-    sbc ti_hi,y
+    lda M5A2                ; high byte
+    sbc ti_hi,y             ; with the borrow
     sta M5A2
     bcs td_sub              ; still 0 or more: once again
     jsr ti_add              ; one too many
@@ -174,14 +174,14 @@ td_sub:
 ; M5A0..M5A2 += the unit of digit Y; X and Y kept
 ti_add:
     clc
-    lda M5A0
+    lda M5A0                ; low byte
     adc ti_lo,y
     sta M5A0
-    lda M5A1
-    adc ti_mid,y
+    lda M5A1                ; middle byte
+    adc ti_mid,y            ; with the carry
     sta M5A1
-    lda M5A2
-    adc ti_hi,y
+    lda M5A2                ; high byte
+    adc ti_hi,y             ; with the carry
     sta M5A2
     rts
 ; jiffies in 10 hours, 1 hour, 10 minutes, 1 minute, 10 seconds, 1 second
@@ -273,13 +273,13 @@ gc_arys:                    ; PTRA: the first array
     ldy #2                  ; GCEND: the end of this array
     lda (PTRA),y
     adc PTRA                ; (C clear)
-    sta GCEND
+    sta GCEND               ; the end of this array
     iny
-    lda (PTRA),y
-    adc PTRA+1
+    lda (PTRA),y            ; high byte
+    adc PTRA+1              ; with the carry
     sta GCEND+1
-    ldy #0
-    lda (PTRA),y
+    ldy #0                  ; the name's first character
+    lda (PTRA),y            ; bit 7: integer
     bmi gc_anext            ; integer
     iny
     lda (PTRA),y
@@ -293,21 +293,21 @@ gc_arys:                    ; PTRA: the first array
 gc_aelem:
     lda PTRA
     cmp GCEND               ; the end of this array?
-    bne gc_ae
-    lda PTRA+1
+    bne gc_ae               ; not yet
+    lda PTRA+1              ; high bytes
     cmp GCEND+1
-    beq gc_anext
+    beq gc_anext            ; yes: the next array
 gc_ae:
-    ldy #0
-    jsr gc_desc
+    ldy #0                  ; the descriptor is right here
+    jsr gc_desc             ; look at it
     lda #3                  ; the next descriptor
     ldx #PTRA
-    jsr add16
-    jmp gc_aelem
+    jsr add16               ; PTRA + 3
+    jmp gc_aelem            ; the next element
 gc_anext:
-    lda GCEND
+    lda GCEND               ; it starts where this one ends
     sta PTRA
-    lda GCEND+1
+    lda GCEND+1             ; high byte
     sta PTRA+1
     bne gc_arys             ; (always)
 ; Move the string that was found up to INDEX2.
@@ -319,23 +319,23 @@ gc_move:
     sta GCLEN
     lda INDEX2
     sec                     ; the new bottom of what has been moved
-    sbc GCLEN
+    sbc GCLEN               ; by the string's length
     sta INDEX2
-    bcs gc_m1
-    dec INDEX2+1
+    bcs gc_m1               ; no borrow
+    dec INDEX2+1            ; high byte
 gc_m1:
     ldy GCLEN               ; from its end, as the places may overlap
 gc_copy:
     dey
-    lda (INDEX),y
-    sta (INDEX2),y
-    tya
+    lda (INDEX),y           ; one byte
+    sta (INDEX2),y          ; at the new place
+    tya                     ; down to byte 0
     bne gc_copy
     ldy #1                  ; the new address into its descriptor
-    lda INDEX2
-    sta (PTRB),y
+    lda INDEX2              ; low byte
+    sta (PTRB),y            ; behind the length
     iny
-    lda INDEX2+1
+    lda INDEX2+1            ; high byte
     sta (PTRB),y
     jmp gc_pass             ; look for the next one
 gc_done:
@@ -346,12 +346,12 @@ gc_done:
 ; the caller's pointers back
     ldx #0
 gc_rest:
-    pla
+    pla                     ; a byte of PTRA or PTRB
     sta PTRA,x
-    pla
+    pla                     ; and one of INDEX or INDEX2
     sta INDEX,x
     inx
-    cpx #4
+    cpx #4                  ; four bytes of each
     bne gc_rest
     rts
 
@@ -367,32 +367,32 @@ gc_desc:
     iny
     lda (PTRA),y            ; A/X = text address (high / low)
     cmp FRETOP+1            ; in the heap?
-    bcc gcd_no
-    bne gcd_h1
-    cpx FRETOP
-    bcc gcd_no
+    bcc gcd_no              ; surely below it
+    bne gcd_h1              ; surely above its start
+    cpx FRETOP              ; the same page: low bytes
+    bcc gcd_no              ; below the heap
 gcd_h1:
     cmp INDEX2+1            ; below what has been moved?
-    bcc gcd_h2
-    bne gcd_no
-    cpx INDEX2
-    bcs gcd_no
+    bcc gcd_h2              ; surely below
+    bne gcd_no              ; above: moved already
+    cpx INDEX2              ; low bytes
+    bcs gcd_no              ; moved already
 gcd_h2:
     cmp INDEX+1             ; above the best so far?
-    bcc gcd_no
-    bne gcd_take
-    cpx INDEX
-    bcc gcd_no
-    beq gcd_no
+    bcc gcd_no              ; surely below
+    bne gcd_take            ; surely above
+    cpx INDEX               ; low bytes
+    bcc gcd_no              ; below
+    beq gcd_no              ; the same one
 gcd_take:
     sta INDEX+1             ; yes: remember its address
     stx INDEX
     lda PTRA                ; and where its descriptor is
     clc
-    adc GCY
+    adc GCY                 ; + 2 in a variable, + 0 in an array
     sta PTRB
-    lda PTRA+1
-    adc #0
+    lda PTRA+1              ; high byte
+    adc #0                  ; with the carry
     sta PTRB+1
 gcd_no:
     rts

@@ -19,11 +19,11 @@ do_wait:
     lda LINNUM+1
     pha
     jsr getbyt              ; the EOR value
-    pla
+    pla                     ; the address again: high byte
     sta LINNUM+1
-    pla
+    pla                     ; low byte
     sta LINNUM
-    stx FORPNT
+    stx FORPNT              ; the value for the EOR
 dw_go:
     ldy #0
 dw_loop:
@@ -63,11 +63,11 @@ tl_digit:                   ; each digit: its unit that many times
     tax
 tl_unit:
     jsr ti_add              ; + 10 hours, 1 hour, 10 minutes, ...
-    dex
+    dex                     ; as often as the digit says
     bne tl_unit
 tl_next:
-    iny
-    cpy #6
+    iny                     ; the next digit, a smaller unit
+    cpy #6                  ; all six?
     bne tl_digit
     lda M5A0                ; low, middle, high
     ldx M5A1

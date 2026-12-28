@@ -4,6 +4,8 @@ Token values per the C64 Programmer's Reference Guide: $80 END ... $CB GO,
 pi at $FF.
 """
 
+# Statements are $80-$A2, words used inside statements $A3-$A9, operators
+# $AA-$B3, functions $B4-$CA, and GO (for "GO TO") is $CB.
 TOKENS = {
     0x80: "END", 0x81: "FOR", 0x82: "NEXT", 0x83: "DATA", 0x84: "INPUT#",
     0x85: "INPUT", 0x86: "DIM", 0x87: "READ", 0x88: "LET", 0x89: "GOTO",
@@ -23,6 +25,8 @@ TOKENS = {
     0xFF: "π",
 }
 
+# The error texts in their order: the first is error 1. BASIC prints "?", the
+# text and " ERROR".
 ERRORS = [
     "TOO MANY FILES", "FILE OPEN", "FILE NOT OPEN", "FILE NOT FOUND",
     "DEVICE NOT PRESENT", "NOT INPUT FILE", "NOT OUTPUT FILE",
@@ -33,4 +37,4 @@ ERRORS = [
     "ILLEGAL QUANTITY", "OUT OF MEMORY", "DIVISION BY ZERO",
 ]
 
-PRINT_ABBREV = {"?": 0x99}
+PRINT_ABBREV = {"?": 0x99}  # the one abbreviation that is a character of its own

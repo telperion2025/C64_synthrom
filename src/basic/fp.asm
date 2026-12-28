@@ -21,12 +21,12 @@
 ; ARG = the packed number at A (low) / Y (high). Returns A = FAC's exponent
 ; (CONUPK, $BA8C: callers test it).
 fp_ldarg:
-    sta FPPTR
+    sta FPPTR               ; keep the address
     sty FPPTR+1
     ldy #4                  ; exponent and four mantissa bytes
 fla_loop:
-    lda (FPPTR),y
-    sta ARGEXP,y
+    lda (FPPTR),y           ; the last byte first
+    sta ARGEXP,y            ; into $69-$6D
     dey
     bpl fla_loop
     iny                     ; Y = 0
@@ -46,21 +46,21 @@ fp_ldarg_sgn:
 
 ; FAC = the packed number at A/Y (rounding byte cleared)
 fp_ldfac:
-    sta FPPTR
+    sta FPPTR               ; keep the address
     sty FPPTR+1
-    ldy #4
+    ldy #4                  ; exponent and four mantissa bytes
 flf_loop:
-    lda (FPPTR),y
-    sta FACEXP,y
+    lda (FPPTR),y           ; the last byte first
+    sta FACEXP,y            ; into $61-$65
     dey
     bpl flf_loop
     iny                     ; Y = 0
-    sty FACOV
+    sty FACOV               ; no extra bits
     lda $62                 ; the sign bit
     sta FACSGN
     ora #$80                ; put the leading 1 where the sign was
     sta $62
-    lda FACEXP
+    lda FACEXP              ; A = the exponent, and Z from it
     rts
 
 ; store FAC, rounded, at X (low) / Y (high)
@@ -68,7 +68,7 @@ fac_forpnt:                 ; (FORPNT) = FAC
     ldx FORPNT
     ldy FORPNT+1
 fp_stfac:
-    stx FPPTR
+    stx FPPTR               ; keep the address
     sty FPPTR+1
     jsr fp_round            ; no rounding byte in memory
     lda $62                 ; first mantissa byte: the sign in place of the 1
@@ -85,14 +85,14 @@ fst_m1:
     pha
     ldy #4                  ; the last three mantissa bytes
 fst_loop:
-    lda FACEXP,y
-    sta (FPPTR),y
+    lda FACEXP,y            ; from $65 down to $63
+    sta (FPPTR),y           ; into memory
     dey
-    cpy #1
+    cpy #1                  ; the first mantissa byte is still to come
     bne fst_loop
     pla                     ; the first one, with the sign
     sta (FPPTR),y
-    dey
+    dey                     ; Y = 0
     lda FACEXP              ; and the exponent
     sta (FPPTR),y
     rts
@@ -103,16 +103,16 @@ fp_round:
 fr_loaded:
     beq fr_done             ; zero stays zero
     asl FACOV               ; its top bit into C
-    bcc fr_done
+    bcc fr_done             ; less than one half: leave it
 fr_inc:                     ; ($BC23: round up)
-    jsr fp_inc32
-    bne fr_done
+    jsr fp_inc32            ; $62-$65 + 1
+    bne fr_done             ; no wrap
     lda #$80                ; 1.111...1 + 1: the next power of two
     sta $62
     inc FACEXP              ; one power of two higher
     beq fp_overflow         ; past $FF: ?OVERFLOW
 fr_done:
-    lda #0
+    lda #0                  ; the rounding byte is used up
     sta FACOV
     rts
 
@@ -122,19 +122,19 @@ fp_inc32:
 fi32_loop:
     inc $62,x
     bne fi32_done           ; no carry
-    dex
+    dex                     ; the next higher byte
     bpl fi32_loop
     inx                     ; wrapped (X = $FF): Z set
 fi32_done:
     rts
 
 fp_overflow:
-    ldx #ERR_OVER
+    ldx #ERR_OVER           ; ?OVERFLOW
     jmp basic_error
 
 ; FAC = ARG (with its rounding byte); A = the exponent (MOVFA, $BBFC)
 fp_argfac:
-    lda ARGOV
+    lda ARGOV               ; the rounding byte
     sta FACOV
     ldx #6                  ; ARG's six bytes (ends with Z set, as stock)
 fa_copy:
@@ -148,9 +148,9 @@ fa_copy:
 fp_swap:
     ldx #5                  ; exponent, mantissa and sign
 fs_loop:
-    lda FACEXP,x
+    lda FACEXP,x            ; one byte of each
     ldy ARGEXP,x
-    sta ARGEXP,x
+    sta ARGEXP,x            ; changed over
     sty FACEXP,x
     dex
     bpl fs_loop
@@ -163,7 +163,7 @@ fs_loop:
 ; FAC = 0
 fp_zero:
     lda #0
-    ldx #5
+    ldx #5                  ; exponent, mantissa and sign
 fz_loop:
     sta FACEXP,x
     dex
@@ -192,24 +192,24 @@ fp_norm:
     bcc fp_zero             ; too small to be shown: 0
     beq fp_zero
     sta FACEXP
-    lda $63
+    lda $63                 ; every byte moves up one
     sta $62
     lda $64
     sta $63
     lda $65
     sta $64
-    lda FACOV
+    lda FACOV               ; the rounding byte moves in at the bottom
     sta $65
-    lda #0
+    lda #0                  ; and leaves zeros
     sta FACOV
-    beq fp_norm
+    beq fp_norm             ; (always) look again
 ; then bit by bit
 fn_bits:
     lda $62
     bmi fn_done             ; the top bit is set: done
     asl FACOV               ; all 40 bits one place left
-    rol $65
-    rol $64
+    rol $65                 ; the bit that leaves one byte
+    rol $64                 ; goes into the next
     rol $63
     rol $62
     dec FACEXP              ; the exponent makes up for it
@@ -228,8 +228,8 @@ fp_submem:
     jsr fp_ldarg
 ; FAC = ARG - FAC
 fp_sub:
-    jsr fp_neg
-    jmp fp_add
+    jsr fp_neg              ; FAC = -FAC
+    jmp fp_add              ; ARG + (-FAC)
 
 ; FAC = (A/Y) + FAC
 fp_addmem:
@@ -237,85 +237,85 @@ fp_addmem:
 
 ; FAC = ARG + FAC
 fp_add:
-    lda ARGEXP
+    lda ARGEXP              ; is ARG 0?
     bne fad_argnz
     rts                     ; + 0
 fad_argnz:
     lda FACEXP
-    bne fad_both
+    bne fad_both            ; no
     jmp fp_argfac           ; 0 + ARG
 fad_both:
     ldx #0                  ; the larger magnitude goes to FAC
 fad_cmp:
-    lda FACEXP,x
+    lda FACEXP,x            ; exponent, then the mantissa bytes
     cmp ARGEXP,x
-    bne fad_cmpd
-    inx
-    cpx #5
+    bne fad_cmpd            ; they differ: C tells which is larger
+    inx                     ; the next lower byte
+    cpx #5                  ; all five?
     bne fad_cmp
     lda FACOV               ; and the rounding bytes
     cmp ARGOV
 fad_cmpd:
     bcs fad_order           ; FAC is the larger one (or equal)
-    jsr fp_swap
+    jsr fp_swap             ; the larger one into FAC
 fad_order:
-    lda FACEXP
+    lda FACEXP              ; the difference of the exponents
     sec
-    sbc ARGEXP
+    sbc ARGEXP              ; is the number of places
     tax                     ; ARG goes right this many places
     cpx #40                 ; 40 places: all of ARG is gone
     bcc fad_bytes
     rts                     ; past the rounding byte: nothing to add
 fad_bytes:
     cpx #8
-    bcc fad_bits
+    bcc fad_bits            ; less than a whole byte
     lda $6D                 ; a whole byte at a time
-    sta ARGOV
-    lda $6C
+    sta ARGOV               ; the lowest byte goes into the rounding byte
+    lda $6C                 ; the others one byte to the right
     sta $6D
     lda $6B
     sta $6C
     lda $6A
     sta $6B
-    lda #0
+    lda #0                  ; zeros at the top
     sta $6A
     txa
     sbc #8                  ; C is set (X >= 8)
-    tax
-    bne fad_bytes
+    tax                     ; X = the places left
+    bne fad_bytes           ; more to do
 ; the remaining places one by one
 fad_bits:
-    dex
-    bmi fad_aligned
-    lsr $6A
-    ror $6B
-    ror $6C
+    dex                     ; one place less
+    bmi fad_aligned         ; all done
+    lsr $6A                 ; a 0 comes in at the top
+    ror $6B                 ; the bit that leaves one byte
+    ror $6C                 ; goes into the next
     ror $6D
     ror ARGOV
     jmp fad_bits
 fad_aligned:
-    lda FACSGN
+    lda FACSGN              ; bit 7 is the sign
     eor ARGSGN              ; the same sign?
-    bmi fad_sub
+    bmi fad_sub             ; no: subtract
     clc                     ; the same: add
-    lda FACOV
+    lda FACOV               ; the rounding bytes first
     adc ARGOV
     sta FACOV
     ldx #3
 fad_addm:
     lda $62,x               ; the last byte first
-    adc $6A,x
-    sta $62,x
+    adc $6A,x               ; with the carry
+    sta $62,x               ; the sum
     dex
-    bpl fad_addm
+    bpl fad_addm            ; four bytes
     bcc fad_done            ; no carry out of the top
     ror $62                 ; carry out: one place right
-    ror $63
+    ror $63                 ; the carry becomes the top bit
     ror $64
     ror $65
     ror FACOV
-    inc FACEXP
-    beq fad_over
+    inc FACEXP              ; one power of two higher
+    beq fad_over            ; past $FF
 fad_done:
     rts
 fad_over:
@@ -323,16 +323,16 @@ fad_over:
 ; different signs: subtract
 fad_sub:
     sec                     ; FAC is the larger: no sign change
-    lda FACOV
+    lda FACOV               ; the rounding bytes first
     sbc ARGOV
     sta FACOV
     ldx #3
 fad_subm:
-    lda $62,x
-    sbc $6A,x
-    sta $62,x
+    lda $62,x               ; the last byte first
+    sbc $6A,x               ; with the borrow
+    sta $62,x               ; the difference
     dex
-    bpl fad_subm
+    bpl fad_subm            ; four bytes
     jmp fp_norm             ; leading zeros may have appeared
 
 ; --- multiply -----------------------------------------------------------
@@ -347,8 +347,8 @@ fp_mul:
     lda ARGEXP
     bne fm_argnz
 fp_zexp:                    ; a zero operand: the result is zero
-    sta FACEXP
-    sta FACSGN
+    sta FACEXP              ; exponent 0
+    sta FACSGN              ; no sign
     rts
 fm_argnz:
     lda FACEXP
@@ -356,7 +356,7 @@ fm_argnz:
     rts                     ; zero times anything
 fm_go:
     lda #0                  ; the product starts at 0
-    sta FPRES
+    sta FPRES               ; five bytes
     sta FPRES+1
     sta FPRES+2
     sta FPRES+3
@@ -364,44 +364,44 @@ fm_go:
     sta FPCUT               ; set while the bytes run zero
     lda FACOV               ; FAC's bytes, lowest first, are the multiplier
     jsr fm_byte
-    lda $65
+    lda $65                 ; the lowest mantissa byte
     jsr fm_byte
-    lda $64
+    lda $64                 ; the next one
     jsr fm_byte
-    lda $63
+    lda $63                 ; the next one
     jsr fm_byte
-    lda $62
+    lda $62                 ; the highest one
     jsr fm_byte
     jsr fp_resfac           ; the product into FAC
     ldy #$80                ; $81 when one place left was needed
-    lda $62
+    lda $62                 ; is the top bit set?
     bmi fm_exp              ; already normal
     asl FACOV               ; at most one place is ever missing
-    rol $65
-    rol $64
+    rol $65                 ; the bit that leaves one byte
+    rol $64                 ; goes into the next
     rol $63
     rol $62
-    iny
+    iny                     ; Y = $81
 fm_exp:
-    sty FPCNT
+    sty FPCNT               ; what to take off the exponent
     lda FACSGN              ; minus when the signs differ
-    eor ARGSGN
+    eor ARGSGN              ; bit 7 of the XOR
     sta FACSGN
     clc                     ; exponent = FAC + ARG - FPCNT
-    lda FACEXP
+    lda FACEXP              ; FAC's exponent
     adc ARGEXP              ; the sum has 9 bits
-    tax
+    tax                     ; X = the low 8 bits
     lda #0
     rol a
     tay                     ; A = the 9th bit
-    txa
+    txa                     ; the low 8 bits again
     sec
     sbc FPCNT               ; take one $80 (or $81) off again
-    tax
+    tax                     ; X = the low 8 bits
     tya
-    sbc #0
+    sbc #0                  ; A = the rest: 0 in range
 fp_setexp:                  ; A:X = the 9-bit exponent (A $FF: negative)
-    bmi fse_zero
+    bmi fse_zero            ; below 0
     bne fse_over            ; over $FF
     txa
     beq fse_zero            ; exactly 0 means zero, too
@@ -409,19 +409,19 @@ fp_setexp:                  ; A:X = the 9-bit exponent (A $FF: negative)
 fm_done:
     rts
 fse_zero:
-    jmp fp_zero
+    jmp fp_zero             ; too small: 0
 fse_over:
-    jmp fp_overflow
+    jmp fp_overflow         ; ?OVERFLOW
 
 ; FAC mantissa and rounding byte = the 40-bit result in FPRES
 fp_resfac:
     ldx #3
 frf_loop:
-    lda FPRES,x
+    lda FPRES,x             ; the four higher bytes
     sta $62,x
     dex
     bpl frf_loop
-    lda FPRES+4
+    lda FPRES+4             ; and the lowest
     sta FACOV
     rts
 
@@ -430,8 +430,8 @@ frf_loop:
 ; the product moves one place right. A zero byte moves it eight places;
 ; each further zero byte in a row moves it nine (measured on the stock ROM).
 fm_byte:
-    bne fmb_bits
-    lda FPRES+3
+    bne fmb_bits            ; not 0: bit by bit
+    lda FPRES+3             ; the whole product one byte to the right
     sta FPRES+4
     lda FPRES+2
     sta FPRES+3
@@ -439,40 +439,40 @@ fm_byte:
     sta FPRES+2
     lda FPRES
     sta FPRES+1
-    lda #0
+    lda #0                  ; zeros at the top
     sta FPRES
     lda FPCUT               ; the first zero byte of a run?
-    beq fmb_first
+    beq fmb_first           ; yes: eight places are enough
     lsr FPRES+1             ; the ninth place
-    ror FPRES+2
-    ror FPRES+3
+    ror FPRES+2             ; the bit that leaves one byte
+    ror FPRES+3             ; goes into the next
     ror FPRES+4
 fmb_first:
-    inc FPCUT
+    inc FPCUT               ; there has been a zero byte
     rts
 fmb_bits:
     sta FPTMP               ; the eight bits
     lda #0
     sta FPCUT               ; no zero run
-    ldx #8
+    ldx #8                  ; eight bits
 fmb_loop:
     lsr FPTMP               ; the next bit
     bcc fmb_shift           ; 0: only shift
     clc
-    ldy #3
+    ldy #3                  ; four bytes, the lowest first
 fmb_add:
     lda FPRES,y             ; add ARG's mantissa
-    adc $6A,y
-    sta FPRES,y
+    adc $6A,y               ; with the carry
+    sta FPRES,y             ; the sum
     dey
     bpl fmb_add
 fmb_shift:
     ror FPRES               ; (the carry of the addition comes in here)
-    ror FPRES+1
-    ror FPRES+2
+    ror FPRES+1             ; the bit that leaves one byte
+    ror FPRES+2             ; goes into the next
     ror FPRES+3
     ror FPRES+4
-    dex
+    dex                     ; count the bits
     bne fmb_loop
     rts
 
@@ -491,38 +491,38 @@ fp_addhalf:
 ; FAC = ARG / FAC (FAC rounded first): the quotient of the mantissas to 33
 ; bits, truncated
 fp_div:
-    lda FACEXP
+    lda FACEXP              ; is the divisor 0?
     bne fd_ok
     jmp fd_zero             ; ?DIVISION BY ZERO
 fd_ok:
-    lda ARGEXP
+    lda ARGEXP              ; is the dividend 0?
     bne fd_go
     jmp fp_zexp             ; 0 / x = 0
 fd_go:
     jsr fp_round            ; the divisor is rounded first
     lda FACSGN
     eor ARGSGN              ; minus when the signs differ
-    sta FACSGN
+    sta FACSGN              ; the sign of the quotient
     lda #0
     sta ARGOV               ; top of the running remainder
     lda $6A                 ; dividend >= divisor: the quotient is >= 1
-    cmp $62
-    bne fd_cmpd
-    lda $6B
+    cmp $62                 ; the divisor's highest byte
+    bne fd_cmpd             ; they differ
+    lda $6B                 ; the next byte of both
     cmp $63
     bne fd_cmpd
-    lda $6C
+    lda $6C                 ; and the next
     cmp $64
     bne fd_cmpd
-    lda $6D
+    lda $6D                 ; and the last
     cmp $65
 fd_cmpd:
-    bcs fd_exp
+    bcs fd_exp              ; C set: it fits
     asl $6D                 ; else start one place further left
-    rol $6C
-    rol $6B
+    rol $6C                 ; the bit that leaves one byte
+    rol $6B                 ; goes into the next
     rol $6A
-    rol ARGOV
+    rol ARGOV               ; the top bit into the extra byte
     clc                     ; C clear: the exponent is one less
 fd_exp:
     lda #7                  ; quotient bits stop 7 places (dividend >=
@@ -531,22 +531,22 @@ fd_exp:
 fd_cut:
     sta FPCUT
     php                     ; exponent = ARG - FAC + $80 + C
-    lda ARGEXP
+    lda ARGEXP              ; the dividend's exponent
     sec
-    sbc FACEXP
-    tax
+    sbc FACEXP              ; minus the divisor's
+    tax                     ; X = the low 8 bits
     lda #0                  ; the borrow, as the 9th bit
     sbc #0
-    sta FPTMP
+    sta FPTMP               ; 0 or $FF
     plp                     ; C as fd_cmpd left it
-    txa
+    txa                     ; the low 8 bits
     adc #$80                ; the bias once, not cancelled
-    tax
-    lda FPTMP
-    adc #0
+    tax                     ; X = the low 8 bits
+    lda FPTMP               ; the 9th bit
+    adc #0                  ; with the carry
     beq fd_inrange          ; exponent 0: the quotient is made, exponent 0
-    bmi fd_under
-    jmp fp_overflow
+    bmi fd_under            ; below 0
+    jmp fp_overflow         ; ?OVERFLOW
 fd_under:
     lda #0                  ; below that: zero, FAC's bytes left as they are
     jmp fp_zexp
@@ -558,49 +558,49 @@ fd_inrange:
 fd_loop:
     lda FPCNT               ; the last 7 (or 6) quotient bits are 0
     cmp FPCUT               ; (C clear there: a 0 bit goes in)
-    bcc fd_bit
+    bcc fd_bit              ; so few are left: only a 0
     lda $6D                 ; remainder - divisor (C set)
-    sbc $65
-    tay
+    sbc $65                 ; the lowest byte first
+    tay                     ; Y = the new one
     lda $6C
-    sbc $64
-    tax
+    sbc $64                 ; with the borrow
+    tax                     ; X = the new one
     lda $6B
     sbc $63
-    pha
+    pha                     ; the new one waits on the stack
     lda $6A
     sbc $62
-    sta FPTMP
+    sta FPTMP               ; the new top byte
     lda ARGOV               ; the bit above the top byte
     sbc #0
     bcc fd_nofit            ; it does not fit: keep the old remainder
     sta ARGOV               ; it does: this is the new one
     lda FPTMP
-    sta $6A
-    pla
+    sta $6A                 ; the new remainder
+    pla                     ; from the stack
     sta $6B
-    stx $6C
-    sty $6D
+    stx $6C                 ; from X
+    sty $6D                 ; from Y
     bcs fd_bit              ; (always)
 fd_nofit:
     pla                     ; (C clear)
 ; C = the quotient bit
 fd_bit:
     rol FPRES+4
-    rol FPRES+3
-    rol FPRES+2
+    rol FPRES+3             ; the quotient one place left,
+    rol FPRES+2             ; the new bit at the bottom
     rol FPRES+1
     rol FPRES
     asl $6D                 ; the remainder times 2
-    rol $6C
-    rol $6B
+    rol $6C                 ; the bit that leaves one byte
+    rol $6B                 ; goes into the next
     rol $6A
     rol ARGOV
-    dec FPCNT
+    dec FPCNT               ; count the bits
     bne fd_loop
-    jsr fp_resfac
+    jsr fp_resfac           ; the quotient into FAC
     pla                     ; the exponent from above
-    sta FACEXP
+    sta FACEXP              ; the exponent of the result
     bne fd_done
     sta FACSGN              ; zero has no sign
 fd_done:

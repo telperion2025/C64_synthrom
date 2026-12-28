@@ -22,13 +22,13 @@ ary_get:
     tax
 ; A subscript is an expression, which may use other arrays and so come through
 ; here again. So everything about this array waits on the stack.
-    lda VARNAM
+    lda VARNAM              ; its name
     pha
     lda VARNAM+1
     pha
-    lda VALTYP
+    lda VALTYP              ; string or number
     pha
-    lda INTFLG
+    lda INTFLG              ; integer or not
     pha
     txa                     ; the DIM flag
     pha
@@ -68,15 +68,15 @@ ar_sub:
     clc                     ; skip the subscripts: X now points at the
     adc A2N                 ; five bytes saved above
     tax
-    lda $0100,x
+    lda $0100,x             ; the DIM flag
     sta AFLAG
-    lda $0101,x
+    lda $0101,x             ; the integer flag
     sta INTFLG
-    lda $0102,x
+    lda $0102,x             ; string or number
     sta VALTYP
-    lda $0103,x
+    lda $0103,x             ; the name's second character
     sta VARNAM+1
-    lda $0104,x
+    lda $0104,x             ; and its first
     sta VARNAM
     lda #5                  ; element size
     bit VALTYP
@@ -102,24 +102,24 @@ ar_find:
     bne ar_cmp
     jmp ar_new              ; it is a new one
 ar_cmp:
-    ldy #0
-    lda (PTRA),y
+    ldy #0                  ; the first character
+    lda (PTRA),y            ; of this array
     cmp VARNAM
-    bne ar_next
+    bne ar_next             ; another array
     iny
-    lda (PTRA),y
+    lda (PTRA),y            ; and the second
     cmp VARNAM+1
-    beq ar_found
+    beq ar_found            ; the name fits
 ar_next:
     ldy #2                  ; its size, at +2/+3, leads to the next one
-    lda (PTRA),y
+    lda (PTRA),y            ; low byte of the size
     clc
-    adc PTRA
-    pha
+    adc PTRA                ; + where this one starts
+    pha                     ; keep it
     iny
-    lda (PTRA),y
-    adc PTRA+1
-    tax
+    lda (PTRA),y            ; high byte
+    adc PTRA+1              ; with the carry
+    tax                     ; A/X: the next array
     pla
     bcc ar_find             ; (always: no carry out of the high byte)
 ar_found:
@@ -160,10 +160,10 @@ ae_loop:
     iny
     lda (INDEX),y           ; + the subscript
     adc ARES                ; (C clear)
-    sta ARES
-    dey
-    lda (INDEX),y
-    adc ARES+1
+    sta ARES                ; low byte of the index so far
+    dey                     ; the high byte is stored first
+    lda (INDEX),y           ; of the subscript
+    adc ARES+1              ; with the carry
     sta ARES+1
     iny                     ; the next dimension
     iny
@@ -173,12 +173,12 @@ ae_loop:
     tya                     ; VARPNT = PTRB + 2n + offset
     ldx #PTRB
     jsr add16               ; PTRB = the first element
-    lda ARES
+    lda ARES                ; the element's offset
     clc
-    adc PTRB
-    sta VARPNT
-    lda ARES+1
-    adc PTRB+1
+    adc PTRB                ; + the first element
+    sta VARPNT              ; = where the element is
+    lda ARES+1              ; high bytes
+    adc PTRB+1              ; with the carry
     sta VARPNT+1
 ar_drop:                    ; drop the subscripts and the five saved bytes
     tsx
@@ -222,10 +222,10 @@ an_sz:
     jsr put_name            ; the header: the name,
     iny
     lda ARES                ; the size of the whole,
-    sta (PTRA),y
+    sta (PTRA),y            ; at +2
     iny
-    lda ARES+1
-    sta (PTRA),y
+    lda ARES+1              ; high byte
+    sta (PTRA),y            ; at +3
     iny
     lda ANDIM               ; the number of dimensions,
     sta (PTRA),y
@@ -236,25 +236,25 @@ an_dims:
     lda AM2+1
     sta (PTRB),y            ; high byte first
     iny
-    lda AM2
-    sta (PTRB),y
-    iny
-    cpy A2N
+    lda AM2                 ; low byte
+    sta (PTRB),y            ; behind it
+    iny                     ; the next place
+    cpy A2N                 ; all dimensions stored?
     bne an_dims
-    tya
+    tya                     ; A = Y = their bytes
     ldx #PTRB
     jsr add16               ; PTRB = the first element
 an_zero:                    ; elements all zero
     lda PTRB                ; up to the end of the array
-    cmp INDEX2
-    bne an_z
-    lda PTRB+1
+    cmp INDEX2              ; low bytes first
+    bne an_z                ; not there yet
+    lda PTRB+1              ; high bytes
     cmp INDEX2+1
-    beq an_done
+    beq an_done             ; all of it is 0
 an_z:
     lda #0
-    tay
-    sta (PTRB),y
+    tay                     ; Y = 0
+    sta (PTRB),y            ; one byte
     ldx #PTRB               ; the next byte
     jsr inc16
     bne an_zero             ; (always: inc16 leaves Z clear here)
@@ -273,12 +273,12 @@ ar_oom:
 
 ; PTRB = PTRA + 5: the dimension sizes
 ar_dims:
-    lda PTRA
+    lda PTRA                ; this array
     clc
-    adc #5
-    sta PTRB
-    lda PTRA+1
-    adc #0
+    adc #5                  ; + 5
+    sta PTRB                ; low byte
+    lda PTRA+1              ; high byte
+    adc #0                  ; with the carry
     sta PTRB+1
     rts
 
@@ -297,10 +297,10 @@ ar_dsize:
     dey
     clc
     adc #1                  ; + 1, because subscripts start at 0
-    bcc ads_set
-    inc AM2+1
+    bcc ads_set             ; no carry
+    inc AM2+1               ; high byte
 ads_set:
-    sta AM2
+    sta AM2                 ; the size of this dimension
     rts
 
 ; ARES = ARES * AM2 (16 bits); ?OUT OF MEMORY when it does not fit.
@@ -329,11 +329,11 @@ am_loop:
     rol AM2+1
     bcc am_next             ; 0: nothing to add
     clc
-    lda ARES
-    adc AM1
-    sta ARES
-    lda ARES+1
-    adc AM1+1
+    lda ARES                ; the result
+    adc AM1                 ; + the shifted factor
+    sta ARES                ; low byte
+    lda ARES+1              ; high bytes
+    adc AM1+1               ; with the carry
     sta ARES+1
     bcs ar_oom              ; past 16 bits
 am_next:

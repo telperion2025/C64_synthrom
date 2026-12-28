@@ -3,19 +3,22 @@
 import os
 import sys
 
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 from iec import BusError, DiskDevice8, IecBus
 
 
+# A bus with a drive 8 that holds one file.
 def make():
     bus = IecBus()
     disk = DiskDevice8()
-    disk.files["GAME"] = b"\x01\x08\x00\x00PRG"
+    disk.files["GAME"] = b"\x01\x08\x00\x00PRG"  # $0801, then five bytes
     bus.attach(8, disk)
     return bus, disk
 
 
+# A LOAD command sent under ATN reaches the drive.
 def test_talk_listen_handshake():
     bus, disk = make()
     bus.set_atn(True)
@@ -27,6 +30,7 @@ def test_talk_listen_handshake():
     assert disk.last_load == ("GAME", b"\x01\x08\x00\x00PRG")
 
 
+# After the command the drive sends the file, byte by byte.
 def test_talk_reads_bytes():
     bus, disk = make()
     bus.listen(8, 0)
@@ -44,6 +48,7 @@ def test_talk_reads_bytes():
     assert bytes(data) == b"\x01\x08\x00\x00PRG"
 
 
+# The name $ gives the directory.
 def test_directory_listing():
     bus, disk = make()
     bus.listen(8, 0)
@@ -61,6 +66,7 @@ def test_directory_listing():
     assert b'"GAME"' in bytes(out)
 
 
+# Nobody answers for device 9.
 def test_device_not_present():
     bus, _ = make()
     try:
@@ -70,6 +76,7 @@ def test_device_not_present():
         pass
 
 
+# SAVE stores what was sent as the file's contents.
 def test_save_writes_file():
     bus, disk = make()
     disk.pending_save = b"DATA"
@@ -80,6 +87,7 @@ def test_save_writes_file():
     assert disk.files["NEW"] == b"DATA"
 
 
+# EOI is set after the last byte, and the status is OK.
 def test_eoi_and_status():
     bus, disk = make()
     bus.listen(8, 0)
@@ -95,6 +103,7 @@ def test_eoi_and_status():
     bus.untalk()
 
 
+# A file that is not there: the status is not 0.
 def test_read_error_status():
     bus, disk = make()
     bus.listen(8, 0)
@@ -104,6 +113,8 @@ def test_read_error_status():
     assert bus.readst() == 21
 
 
+# LOAD puts the file at the address in its first two bytes (the model stores
+# those two bytes as well).
 def test_load_prg_into_memory():
     bus, disk = make()
     mem = bytearray(65536)
@@ -114,6 +125,7 @@ def test_load_prg_into_memory():
     assert bytes(mem[0x0801:0x0808]) == b"\x01\x08\x00\x00PRG"
 
 
+# VERIFY sees a wrong byte ...
 def test_verify_mismatch():
     bus, disk = make()
     mem = bytearray(65536)
@@ -122,6 +134,7 @@ def test_verify_mismatch():
     assert ok is False
 
 
+# The directory names both files.
 def test_directory_via_bus():
     bus, disk = make()
     disk.files["DEMO"] = b"\x01\x08\x00\x00"
@@ -129,6 +142,7 @@ def test_directory_via_bus():
     assert '"GAME"' in text and '"DEMO"' in text
 
 
+# ... and is content when all are right.
 def test_verify_match():
     bus, disk = make()
     mem = bytearray(65536)
@@ -148,7 +162,7 @@ def _call(k, addr, a=0, x=0, y=0):
     cpu = sim6502.CPU(mem)
     cpu.pc, cpu.a, cpu.x, cpu.y = 0xC000, a, x, y
     for _ in range(10000):
-        if cpu.pc == 0xC003:
+        if cpu.pc == 0xC003:  # back at the BRK after the JSR
             return cpu, mem
         cpu.step()
     raise AssertionError("call $%04X did not return" % addr)
@@ -183,7 +197,7 @@ def test_setlfs_setnam_setmsg_settmo_contract():
     mem[0xC000:0xC004] = bytes([0x20, 0xB7, 0xFF, 0x00])
     cpu = sim6502.CPU(mem)
     cpu.pc = 0xC000
-    while cpu.pc != 0xC003:
+    while cpu.pc != 0xC003:  # (JSR READST, up to the BRK)
         cpu.step()
     assert cpu.a == 0x42
     # SECOND/TKSA/LISTEN/TALK bus behaviour is checked in VICE against the
@@ -191,6 +205,9 @@ def test_setlfs_setnam_setmsg_settmo_contract():
     # makes the drive misbehave.
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

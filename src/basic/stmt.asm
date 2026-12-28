@@ -53,12 +53,12 @@ il_read:
 in_swap:
     ldx #1                  ; two bytes
 is_loop:
-    lda TXTPTR,x
-    ldy INPPTR,x
+    lda TXTPTR,x            ; one byte of each
+    ldy INPPTR,x            ; the other pointer
     sta INPPTR,x
-    sty TXTPTR,x
+    sty TXTPTR,x            ; changed over
     dex
-    bpl is_loop
+    bpl is_loop             ; both bytes
     rts
 
 ; The next line of the program: note its number, go to its text.
@@ -149,22 +149,22 @@ rc_sep:
     jmp in_restart
 rc_dsyn:                    ; READ: ?SYNTAX ERROR IN the DATA's line
     lda DATLIN              ; so the error names that line
-    sta CURLIN
-    lda DATLIN+1
+    sta CURLIN              ; low byte
+    lda DATLIN+1            ; high byte
     sta CURLIN+1
 rc_syn:
-    ldx #ERR_SYNTAX
+    ldx #ERR_SYNTAX         ; ?SYNTAX ERROR
 rc_err:
     jmp basic_error
 rc_store:
     jsr in_swap             ; TXTPTR walks the program again
     jsr assign              ; the value into the variable
     jsr lsv_comma           ; another variable?
-    bne rc_end
-    jmp rd_core
+    bne rc_end              ; no: the end of the statement
+    jmp rd_core             ; the next variable
 rc_end:
-    bit INPFLG
-    bmi rc_rdend
+    bit INPFLG              ; READ or INPUT?
+    bmi rc_rdend            ; READ
     ldy #0                  ; is something left of the answer?
     lda (INPPTR),y
     beq rc_done
@@ -176,13 +176,13 @@ e_extra:                    ; ($ACF4) print ?EXTRA IGNORED
 ; --- STROUT and LINPRT ----------------------------------------------------------
 ; Print the text at A (low) / Y (high) up to its 0 (255 characters at most).
 strout:
-    sta INDEX
-    sty INDEX+1
+    sta INDEX               ; low byte
+    sty INDEX+1             ; high byte
     ldy #0
 so_loop:
-    lda (INDEX),y
-    beq so_done
-    jsr CHROUT
+    lda (INDEX),y           ; the next character
+    beq so_done             ; the 0 at the end
+    jsr CHROUT              ; to the current output
     iny
     bne so_loop
 so_done:
@@ -190,9 +190,9 @@ so_done:
     rts
 ; READ: remember where it stopped.
 rc_rdend:
-    lda INPPTR
-    sta DATPTR
-    lda INPPTR+1
+    lda INPPTR              ; low byte
+    sta DATPTR              ; where the next READ goes on
+    lda INPPTR+1            ; high byte
     sta DATPTR+1
 rc_done:
     rts

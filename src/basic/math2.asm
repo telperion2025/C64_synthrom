@@ -40,10 +40,10 @@ pw_pos:
     jsr mmul
     jsr m_exp               ; e to that
     bit MSGN                ; an odd power of a negative number?
-    bpl pw_done
-    jmp fp_neg
+    bpl pw_done             ; no: positive
+    jmp fp_neg              ; the result is negative
 pw_illq:
-    jmp illq_err
+    jmp illq_err            ; ?ILLEGAL QUANTITY
 pw_done:
     rts
 

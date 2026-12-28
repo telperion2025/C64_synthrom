@@ -79,12 +79,12 @@ eval_def:
 ; the array code's multiplication for programs: X (low) / Y (high) = AM2 * FPTMP
 .org $B357
     lda FPTMP               ; one factor
-    sta ARES
-    lda FPTMP+1
-    sta ARES+1
-    jsr K_ar_mul
-    ldx ARES
-    ldy ARES+1
+    sta ARES                ; low byte
+    lda FPTMP+1             ; high byte
+    sta ARES+1              ; ARES times $71/$72
+    jsr K_ar_mul            ; a 16-bit product
+    ldx ARES                ; X = low byte
+    ldy ARES+1              ; Y = high byte
     rts
 .org $B7EB                  ; an address -> LINNUM, a comma, a byte -> X
     jmp adr_byte
@@ -121,9 +121,9 @@ adr_byte:
     lda LINNUM+1
     pha
     jsr com_byte            ; "," and X = the byte
-    pla
+    pla                     ; the address: high byte
     sta LINNUM+1
-    pla
+    pla                     ; low byte
     sta LINNUM
     rts
 ; POKE address, value
@@ -176,11 +176,11 @@ ba30:                       ; FAC = ARG * FAC
 ; shift the four bytes from X + 1 right by -A places (more than 7, zeros in)
 .org $B999
 rshift:
-    lsr $01,x
-    ror $02,x
-    ror $03,x
+    lsr $01,x               ; the highest byte first: a 0 comes in
+    ror $02,x               ; its last bit goes on
+    ror $03,x               ; into the next byte
     ror $04,x
-    clc
+    clc                     ; no carry into the count
     adc #1                  ; one place done
     bne rshift
     rts
@@ -197,8 +197,8 @@ rshift:
 .pin $B5DE, b_zero
 .pin $BD41, b_zero
 b_zero:
-    lda #0
-    tax
-    tay
+    lda #0                  ; A = 0
+    tax                     ; X = 0
+    tay                     ; Y = 0
 b_rts:
     rts

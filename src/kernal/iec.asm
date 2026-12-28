@@ -134,9 +134,9 @@ tx_ack:                     ; some 60 us, so the loop is tight: Bazooka Bill)
     lda #$03                ; write timeout
 ; No device, or no acknowledge: note it in ST and leave the bus free.
 tx_error:
-    jsr st_or
-    jsr clk_hi
-    jsr atn_hi
+    jsr st_or               ; add it to ST
+    jsr clk_hi              ; let go of CLK
+    jsr atn_hi              ; and of ATN
 tx_done:
     plp                     ; the interrupt state of the caller
     rts
@@ -196,11 +196,11 @@ rx_bit_end:
     bpl rx_done
     lda #$40                ; EOI
 rx_status:
-    jsr st_or
+    jsr st_or               ; EOI or timeout into ST
 rx_done:
-    plp
-    lda IECBYT
-    clc
+    plp                     ; the interrupt state of the caller
+    lda IECBYT              ; A = the byte received
+    clc                     ; no error
     rts
 
 ; --- commands under ATN --------------------------------------------------
@@ -389,11 +389,11 @@ do_open:
     jmp tape_open           ; (a failed OPEN leaves the file in the table, as
                             ; stock: a program may go on to CHKIN and CLOSE)
 open_not_tape:
-    cmp #2
-    bne open_not_rs232
-    jmp rs232_open
+    cmp #2                  ; device 2: RS-232
+    bne open_not_rs232      ; no
+    jmp rs232_open          ; its own OPEN
 open_not_rs232:
-    cmp #4
+    cmp #4                  ; from 4 on it is a serial device
     bcc open_ok             ; keyboard, tape, screen: nothing on the bus
     jmp ser_open            ; send the name to the drive
 open_ok:
@@ -439,10 +439,10 @@ ser_close:
     bmi sc_ret              ; opened without one: nothing to close
     lda SA
     and #$EF                ; $6x -> $Ex: CLOSE channel
-    ora #$E0
-    jsr fa_close
+    ora #$E0                ; the CLOSE command, channel in the low bits
+    jsr fa_close            ; LISTEN, the command, UNLISTEN
 sc_ret:
-    clc
+    clc                     ; always without an error
     rts
 
 ; LISTEN FA, SECOND A (an OPEN), the SETNAM name, UNLISTEN. C set (and the
@@ -492,13 +492,13 @@ close_slot:
     dec LDTND               ; one file less
     ldy LDTND               ; move the last entry into the freed slot
     lda SAT,y               ; all three tables
-    sta SAT,x
-    lda FAT,y
-    sta FAT,x
-    lda LAT,y
+    sta SAT,x               ; secondary address
+    lda FAT,y               ; device number
+    sta FAT,x               ; into the freed slot
+    lda LAT,y               ; logical file number
     sta LAT,x
 close_done:
-    clc
+    clc                     ; closing never fails
     rts
 
 ; CHKIN: X = logical file number
@@ -525,10 +525,10 @@ chkin_check:
     lda STATUS
     bpl chkin_set           ; bit 7 clear: the device answered
 chkin_absent:
-    jsr iec_release
-    jmp err_not_present
+    jsr iec_release         ; let go of the bus
+    jmp err_not_present     ; ?DEVICE NOT PRESENT
 chkin_set:
-    lda FA
+    lda FA                  ; the file's device
     sta DFLTN               ; CHRIN and GETIN read from here now
     clc
     rts
@@ -547,10 +547,10 @@ do_chkout:
     beq chkout_bad          ; no tape file
     bpl chkout_set          ; bit 7 clear: writing (set: reading)
 chkout_bad:
-    jmp err_not_output
+    jmp err_not_output      ; ?NOT OUTPUT FILE
 chkout_iec:
-    jsr iec_listen
-    lda SA
+    jsr iec_listen          ; LISTEN: the device takes the data
+    lda SA                  ; its secondary address
     bmi chkout_nosa         ; bit 7: no secondary address
     jsr do_second           ; the channel
     jmp chkout_check
@@ -568,10 +568,10 @@ chkout_set:
 ; LOAD and SAVE: STATUS cleared; Z set for the tape; a serial device with a
 ; name returns Z clear; anything else leaves with the error
 ls_device:
-    lda #0
+    lda #0                  ; no errors yet
     sta STATUS
-    lda FA
-    cmp #1
+    lda FA                  ; the device asked for
+    cmp #1                  ; 1: the tape
     beq lsd_ret             ; the tape: Z set
     cmp #4
     bcc lsd_bad             ; keyboard, RS-232, screen
@@ -605,10 +605,10 @@ chk_lfn:
 ; X = slot: copy its LA/FA/SA into LFN/FA/SA
 slot_params:                ; (ends with A = FA, Z from it)
     lda SAT,x               ; $60 + channel, or $FF
-    sta SA
-    lda LAT,x
+    sta SA                  ; secondary address
+    lda LAT,x               ; logical file number
     sta LFN
-    lda FAT,x
+    lda FAT,x               ; device
     sta FA
     rts
 
@@ -642,26 +642,26 @@ clrchn_set:
 do_chrin:
     lda DFLTN
     bne chrin_dev           ; 0 = the keyboard
-    jmp kbd_chrin
+    jmp kbd_chrin           ; a line from the screen editor
 chrin_dev:
-    cmp #1
+    cmp #1                  ; 1: the tape
     bne chrin_not_tape
-    jmp tape_chrin
+    jmp tape_chrin          ; a byte from the tape buffer
 chrin_not_tape:
-    cmp #2
+    cmp #2                  ; 2: RS-232
     bne chrin_not_rs232
     jmp rs232_in            ; never waits: 0 and status bit 3 when empty
 chrin_not_rs232:
     cmp #4
     bcc chrin_none          ; the screen: nothing to read here
     lda STATUS              ; anything in ST ends the transfer
-    beq chrin_rx
-    jmp chrin_cr
+    beq chrin_rx            ; ST still 0: read on
+    jmp chrin_cr            ; else a RETURN comes back
 chrin_rx:
-    jmp iec_acptr
+    jmp iec_acptr           ; the next byte from the bus
 chrin_none:
-    lda #0
-    clc
+    lda #0                  ; a 0 byte
+    clc                     ; no error
     rts
 
 .org $F1B1                  ; (a loader's STOP vector: never pressed)
@@ -684,37 +684,37 @@ do_chrout:
     pha
     lda DFLTO
     cmp #3                  ; the usual case first
-    bne chrout_dev
-    pla
-    jmp scr_chrout
+    bne chrout_dev          ; not the screen
+    pla                     ; the character again
+    jmp scr_chrout          ; through the screen editor
 chrout_dev:
-    pla
+    pla                     ; the character
     sta DATA                ; the byte, while X and Y are saved
-    txa
+    txa                     ; save X
     pha
-    tya
+    tya                     ; save Y
     pha
-    lda DATA
-    ldx DFLTO
+    lda DATA                ; A = the byte
+    ldx DFLTO               ; X = the output device
     beq chrout_done         ; the keyboard: dropped
     cpx #1
     bne chrout_iec
     jsr tape_chrout         ; into the tape buffer
     bcc chrout_done         ; (always)
 chrout_iec:
-    cpx #2
-    bne chrout_serial
-    jsr rs232_out
+    cpx #2                  ; 2: RS-232
+    bne chrout_serial       ; no: a serial device
+    jsr rs232_out           ; into the transmit buffer
     jmp chrout_done
 chrout_serial:
     jsr iec_ciout           ; into CIOUT's buffer
 chrout_done:
     pla                     ; Y, X and A as they were
-    tay
+    tay                     ; Y back
     pla
-    tax
-    lda DATA
-    clc
+    tax                     ; X back
+    lda DATA                ; A = the byte, as at the start
+    clc                     ; no error
     rts
 
 ; --- LOAD / VERIFY (bug 5) -------------------------------------------------
@@ -757,11 +757,11 @@ load_hdr_hi:
     txa                     ; the SA given
     bne load_data           ; not 0: keep the file's own address
     ldy MEMUSS+1            ; where the caller wants it
-    lda MEMUSS
-    sty EAL+1
-    sta EAL
+    lda MEMUSS              ; low byte
+    sty EAL+1               ; the load address becomes
+    sta EAL                 ; the running address
 load_data:
-    lda STATUS
+    lda STATUS              ; anything wrong so far?
     and #$42                ; EOI or time-out already
     bne load_end            ; file shorter than its header
 load_byte:                  ; STOP, through its vector: files that load over
@@ -804,11 +804,11 @@ load_end:                   ; no interrupt from here to the return, and
     jsr iec_untlk           ; program loaded over page 1 relies on it
     lda #$E0                ; CLOSE channel 0
     jsr fa_listen           ; (not fa_close: the stack stays shallow)
-    jsr iec_unlsn
-    cli
+    jsr iec_unlsn           ; UNLISTEN
+    cli                     ; interrupts on again
     jmp load_done
 load_stop:
-    jsr load_close
+    jsr load_close          ; close the file on the drive
     jmp t_break             ; A = 0, C set
 ; close the file after an error or STOP
 load_close:
@@ -818,9 +818,9 @@ load_close:
 .org $F5A9                  ; (programs end their own loaders here)
 ; Out: X/Y = the address after the last byte, C clear.
 load_done:
-    clc
-    ldx EAL
-    ldy EAL+1
+    clc                     ; no error
+    ldx EAL                 ; X = low byte of the end
+    ldy EAL+1               ; Y = high byte
     rts
 
 ; What LOAD and SAVE do before they go through their vectors: programs that
@@ -884,10 +884,10 @@ save_ret:
 .org $FF06
 do_readst:                  ; RS-232: its own status, cleared by reading
     lda FA                  ; the device last used
-    cmp #2
-    bne readst_st
-    lda RSSTAT
-    pha
+    cmp #2                  ; 2: RS-232
+    bne readst_st           ; no: the common ST
+    lda RSSTAT              ; its status byte
+    pha                     ; keep it
     lda #0
     sta RSSTAT              ; reading it clears it
     pla

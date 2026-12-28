@@ -77,10 +77,10 @@ ev_rel:                     ; > = <: bits 1 2 4 of the mask
     ora SCR2
     sta SCR2
     jsr CHRGET              ; another one?
-    cmp #$B1
-    bcc ev_relend
+    cmp #$B1                ; the relation tokens are $B1, $B2 and $B3
+    bcc ev_relend           ; below them
     cmp #$B4
-    bcc ev_rel
+    bcc ev_rel              ; one of them: take it, too
 ev_relend:
     ldx #TXTPTR             ; the next CHRGET reads this character again
     jsr dec16
@@ -142,10 +142,10 @@ ev_pusht:
     bmi ev_str              ; two strings
     ldy #0                  ; the left operand into ARG
 ev_popf:
-    pla
+    pla                     ; exponent first, the sign last
     sta ARGEXP,y
     iny
-    cpy #6
+    cpy #6                  ; six bytes
     bne ev_popf
     lda #0                  ; it was rounded when it was pushed
     sta ARGOV
@@ -193,16 +193,16 @@ op_or:
     jsr fp_swap             ; the left operand into FAC
     jsr facint16            ; left
     plp                     ; which one?
-    bcc oo_or
-    and CNT
-    pha
-    tya
-    and CNT+1
+    bcc oo_or               ; C clear: OR
+    and CNT                 ; AND of the low bytes
+    pha                     ; keep it
+    tya                     ; the high byte
+    and CNT+1               ; AND
     jmp oo_done
 oo_or:
-    ora CNT
-    pha
-    tya
+    ora CNT                 ; OR of the low bytes
+    pha                     ; keep it
+    tya                     ; the high byte
     ora CNT+1
 oo_done:
     tay                     ; low byte in Y
@@ -283,18 +283,18 @@ et_nfn:
     cmp #$DE
     beq et_pi
     cmp #$B4                ; the functions are $B4 to $CA
-    bcc et_letter
+    bcc et_letter           ; an operator that cannot start a value
     cmp #$CB
-    bcs et_letter
-    jmp et_func
+    bcs et_letter           ; above the functions
+    jmp et_func             ; a function
 et_letter:
     jsr isletter            ; a letter starts a variable
-    bcs et_var
-    jmp syntax_err
+    bcs et_var              ; a variable
+    jmp syntax_err          ; nothing that can start a value
 et_pi:
-    lda #<K_c_pi
-    ldy #>K_c_pi
-    jsr fp_ldfac
+    lda #<K_c_pi            ; pi in the KERNAL: low byte
+    ldy #>K_c_pi            ; high byte
+    jsr fp_ldfac            ; FAC = pi
     jmp CHRGET              ; step past it
 et_neg:
     lda #6                  ; only ^ binds tighter than a minus sign
@@ -306,8 +306,8 @@ fp_negop:
     beq fn_rts
 ; FAC = -FAC (the sign flips even on zero, as subtraction does)
 fp_neg:
-    lda FACSGN
-    eor #$FF
+    lda FACSGN              ; the sign byte
+    eor #$FF                ; the other way round
     sta FACSGN
 fn_rts:
     rts
@@ -332,11 +332,11 @@ chkcls:
 synchr:
     ldy #0
     cmp (TXTPTR),y          ; the current character
-    bne sy_syn
+    bne sy_syn              ; something else
 sy_get:
-    jmp CHRGET
+    jmp CHRGET              ; past it
 sy_syn:
-    jmp syntax_err
+    jmp syntax_err          ; ?SYNTAX ERROR
 ; The current character must be ","; then the next one.
 chkcom:
     lda #$2C
@@ -373,17 +373,17 @@ et_ivar:
 et_svar:
     lda VARPNT              ; the value of a string is the address of
     sta $64                 ; its descriptor
-    lda VARPNT+1
-    sta $65
+    lda VARPNT+1            ; high byte
+    sta $65                 ; in the last FAC bytes
     rts
 et_rsvd:
-    cmp #2
+    cmp #2                  ; 2: TI$
     bne et_tist
     jmp ti_term             ; TI$
 et_tist:
-    cmp #1
-    bne et_st
-    jmp et_ti
+    cmp #1                  ; 1: TI
+    bne et_st               ; 3: ST
+    jmp et_ti               ; the clock as a number
 et_st:
     lda $90                 ; ST: the I/O status
 ; FAC = A, unsigned byte
@@ -393,10 +393,10 @@ fac_byte:
     sty $63
 ; FAC = $62 $63 (high, middle) and A (low), unsigned 24-bit
 fac_low:
-    sta $64
+    sta $64                 ; the low byte
 fac_norm:
-    lda #0
-    sta $65
+    lda #0                  ; the last mantissa byte
+    sta $65                 ; is 0
     sta VALTYP              ; a number
     lda #$98                ; exponent: the point after 24 bits
     bne fac_exp             ; (always)
@@ -447,12 +447,12 @@ ef_str:
     eor #$FF                ; turn the type over: a string is right now
 ef_num:
     tax                     ; N = the wrong type
-    bpl ef_go
-    jmp tm_err
+    bpl ef_go               ; the right type
+    jmp tm_err              ; ?TYPE MISMATCH
 ef_go:
-    tya
-    asl a
-    tax
+    tya                     ; the function's number
+    asl a                   ; two bytes for each address
+    tax                     ; X = the place in the table
     lda fn_tab+1,x          ; (address - 1)
     pha
     lda fn_tab,x
@@ -487,12 +487,12 @@ ff_num:
     sta VALTYP
     jsr gc                  ; throw away what is no longer used
     lda FRETOP              ; the gap between strings and arrays
-    sec
+    sec                     ; FRETOP - STREND
     sbc STREND
-    tay
-    lda FRETOP+1
-    sbc STREND+1
-    jmp fp_from_ay
+    tay                     ; Y = low byte
+    lda FRETOP+1            ; high byte
+    sbc STREND+1            ; with the borrow
+    jmp fp_from_ay          ; as a signed number, like stock
 ; LEN(x$)
 fn_len:
     jsr str_free            ; A = the length
@@ -603,8 +603,8 @@ pr_cmp:
     cmp VARNAM
     bne pr_nx
     lda rsvd_names+3,x      ; second characters
-    cmp VARNAM+1
-    beq pr_hit
+    cmp VARNAM+1            ; the second character, too
+    beq pr_hit              ; found: X says which one
 pr_nx:
     dex
     bpl pr_cmp
@@ -616,11 +616,11 @@ pr_hit:
 
 ; the variable at TXTPTR, made if new -> FORPNT (and VARPNT)
 gv_forpnt:
-    jsr parse_name
-    jsr gv_create
-    lda VARPNT
+    jsr parse_name          ; the name
+    jsr gv_create           ; find it, or make it
+    lda VARPNT              ; its value's address
     sta FORPNT
-    lda VARPNT+1
+    lda VARPNT+1            ; high byte
     sta FORPNT+1
     rts
 
@@ -654,25 +654,25 @@ vf_loop:
     sta PTRA
     stx PTRA+1
     cpx ARYTAB+1            ; at the end?
-    bne vf_cmp
-    cmp ARYTAB
-    beq vf_none
+    bne vf_cmp              ; not yet
+    cmp ARYTAB              ; the same page: low byte
+    beq vf_none             ; no such variable
 vf_cmp:
-    ldy #0
+    ldy #0                  ; the first character
     lda (PTRA),y            ; both bytes of the name have to agree
-    cmp VARNAM
-    bne vf_next
+    cmp VARNAM              ; the one looked for?
+    bne vf_next             ; no
     iny
-    lda (PTRA),y
+    lda (PTRA),y            ; the second character
     cmp VARNAM+1
-    beq vf_found
+    beq vf_found            ; found
 vf_next:
     ldx PTRA+1              ; the next one
-    lda PTRA
+    lda PTRA                ; low byte
     clc
-    adc #7
+    adc #7                  ; seven bytes for each variable
     bcc vf_loop
-    inx
+    inx                     ; into the next page
     bne vf_loop             ; (always)
 vf_none:
     plp                     ; create it?
@@ -690,20 +690,20 @@ vf_found:
 vf_set:
     lda PTRA                ; the value follows the two bytes of the name
     clc
-    adc #2
-    sta VARPNT
-    lda PTRA+1
-    adc #0
+    adc #2                  ; + 2
+    sta VARPNT              ; the value's address
+    lda PTRA+1              ; high byte
+    adc #0                  ; with the carry
     sta VARPNT+1
     sec                     ; C set: found
     rts
 vf_new:
     lda STREND              ; room below the strings for 7 more bytes
     clc
-    adc #7
-    sta INDEX2
-    lda STREND+1
-    adc #0
+    adc #7                  ; + 7
+    sta INDEX2              ; the new end of the arrays
+    lda STREND+1            ; high byte
+    adc #0                  ; with the carry
     sta INDEX2+1
     jsr room_check          ; ?OUT OF MEMORY if there is none
     lda STREND              ; the arrays move up over the new variable
@@ -711,12 +711,12 @@ vf_new:
     lda STREND+1
     sta PTRB+1
     jsr move_up             ; [PTRA, PTRB): PTRA is still ARYTAB
-    lda INDEX2
+    lda INDEX2              ; the end of the arrays
     sta STREND
-    lda INDEX2+1
+    lda INDEX2+1            ; high byte
     sta STREND+1
-    lda #7
-    ldx #ARYTAB
+    lda #7                  ; seven bytes
+    ldx #ARYTAB             ; VARTAB stays, ARYTAB moves up
     jsr add16               ; the arrays start 7 bytes further up
     jsr put_name            ; VARNAM at PTRA; Y = 1
     lda #0
@@ -730,20 +730,20 @@ vf_zero:
 ; INDEX2 (a new end of variables) must stay at or below FRETOP; collect
 ; the strings once if it does not
 room_ay:                    ; ($A408) the same for A (low) / Y (high)
-    sta INDEX2
-    sty INDEX2+1
+    sta INDEX2              ; low byte
+    sty INDEX2+1            ; high byte
 room_check:
-    jsr rc_test
-    bcs rc_ok
+    jsr rc_test             ; does it fit?
+    bcs rc_ok               ; yes
     jsr gc                  ; collect the garbage, then look again
     jsr rc_test
     bcs rc_ok
     jmp out_of_mem
 rc_test:                    ; C set: it fits
     lda FRETOP              ; FRETOP - INDEX2
-    cmp INDEX2
-    lda FRETOP+1
-    sbc INDEX2+1
+    cmp INDEX2              ; low bytes
+    lda FRETOP+1            ; high bytes
+    sbc INDEX2+1            ; with the borrow
 rc_ok:
     rts
 
@@ -805,18 +805,18 @@ str_free:
     txa
     bmi sf_done             ; keep the text
     lda INDEX               ; is it the lowest string in the heap?
-    cmp FRETOP
-    bne sf_done
-    lda INDEX+1
+    cmp FRETOP              ; low byte
+    bne sf_done             ; no: it leaves a hole
+    lda INDEX+1             ; high byte
     cmp FRETOP+1
-    bne sf_done
+    bne sf_done             ; no
     pla                     ; then the heap shrinks by its length
-    pha
+    pha                     ; (it is still needed)
     clc
-    adc FRETOP
+    adc FRETOP              ; the bottom of the heap goes up
     sta FRETOP
-    bcc sf_done
-    inc FRETOP+1
+    bcc sf_done             ; no carry
+    inc FRETOP+1            ; high byte
 sf_done:
     pla                     ; A = the length, and Z from it
     rts
@@ -830,32 +830,32 @@ str_alloc:
 sa_try:
     lda FRETOP              ; the heap grows downwards
     sec
-    sbc SALEN
-    tax
-    lda FRETOP+1
-    sbc #0
-    tay
+    sbc SALEN               ; as many bytes as the string has
+    tax                     ; X = low byte
+    lda FRETOP+1            ; high byte
+    sbc #0                  ; with the borrow
+    tay                     ; Y = high byte
     bcc sa_full             ; below address 0
     cpy STREND+1            ; still above the arrays?
-    bcc sa_full
-    bne sa_ok
-    cpx STREND
-    bcc sa_full
+    bcc sa_full             ; no: too low
+    bne sa_ok               ; surely above
+    cpx STREND              ; the same page: low bytes
+    bcc sa_full             ; too low
 sa_ok:
-    stx FRETOP
+    stx FRETOP              ; the new bottom of the heap
     sty FRETOP+1
-    stx FRESPC
+    stx FRESPC              ; where the text goes
     sty FRESPC+1
-    lda SALEN
+    lda SALEN               ; A = the length
     rts
 sa_full:
     lda GCDONE              ; a second time?
-    bne sa_oom
-    inc GCDONE
-    jsr gc
-    jmp sa_try
+    bne sa_oom              ; yes: there is no room
+    inc GCDONE              ; remember that it has been done
+    jsr gc                  ; collect the garbage
+    jmp sa_try              ; and try again
 sa_oom:
-    jmp out_of_mem
+    jmp out_of_mem          ; ?OUT OF MEMORY
 
 ; assign the string at $64/$65 to the variable whose descriptor is at
 ; FORPNT. Text in the program stays where it is, a new string just built
@@ -866,15 +866,15 @@ str_assign:
     lda INDEX+1             ; in the program: [TXTTAB, VARTAB)
     cmp TXTTAB+1
     bcc sa_copy0            ; below the program
-    bne sa_inprog
-    lda INDEX
+    bne sa_inprog           ; surely above its start
+    lda INDEX               ; the same page: low bytes
     cmp TXTTAB
-    bcc sa_copy0
+    bcc sa_copy0            ; below the program
 sa_inprog:
-    lda INDEX
+    lda INDEX               ; below its end?
     cmp VARTAB
-    lda INDEX+1
-    sbc VARTAB+1
+    lda INDEX+1             ; high bytes
+    sbc VARTAB+1            ; with the borrow
     bcc sa_keep             ; inside it: the text cannot move
 sa_copy0:
     lda $65                 ; a temporary in the heap: take it over
@@ -901,13 +901,13 @@ sa_keep:
     jsr str_drop            ; A = the length; the text stays
 ; A = length, INDEX = the text: into the variable's descriptor.
 sa_store:
-    ldy #0
+    ldy #0                  ; the length
+    sta (FORPNT),y          ; first in the descriptor
+    iny
+    lda INDEX               ; the text's address, low byte
     sta (FORPNT),y
     iny
-    lda INDEX
-    sta (FORPNT),y
-    iny
-    lda INDEX+1
+    lda INDEX+1             ; high byte
     sta (FORPNT),y
     rts
 
@@ -915,12 +915,12 @@ sa_store:
 ; copy A bytes from (INDEX) to (FRESPC)
 copy_str:
     tay                     ; from the last byte to the first
-    beq cs_done
+    beq cs_done             ; an empty string
 cs_loop:
     dey
-    lda (INDEX),y
-    sta (FRESPC),y
-    tya
+    lda (INDEX),y           ; the source
+    sta (FRESPC),y          ; the new place
+    tya                     ; was that byte 0?
     bne cs_loop
 cs_done:
     rts
@@ -965,38 +965,38 @@ scm_loop:
     cpy STRL                ; the left one is at its end
     beq scm_lend
     cpy CNT                 ; the right one is: the left is longer
-    beq scm_gt
-    lda (INDEX),y
-    cmp (RET),y
-    bne scm_diff
+    beq scm_gt              ; so it is the greater one
+    lda (INDEX),y           ; the next characters
+    cmp (RET),y             ; of both
+    bne scm_diff            ; they differ
     iny
     bne scm_loop            ; (always)
 scm_lend:
     cpy CNT                 ; both at their end?
     beq scm_eq
 scm_lt:
-    lda #1
+    lda #1                  ; 1: the left string is less
     rts
 scm_diff:
     bcc scm_lt              ; C clear: the left character is smaller
 scm_gt:
-    lda #$FF
+    lda #$FF                ; $FF: the left string is greater
     rts
 scm_eq:
-    lda #0
+    lda #0                  ; 0: equal
     rts
 
 ; both operands of a string operator: the right ($64/$65) -> CNT = length,
 ; RET = text; then the left (descriptor at PTRB) -> A = length, INDEX
 str_two:
     jsr str_free            ; right first: it is the newer temporary
-    sta CNT
-    lda INDEX
+    sta CNT                 ; its length
+    lda INDEX               ; its text
     sta RET
-    lda INDEX+1
+    lda INDEX+1             ; high byte
     sta RET+1
-    lda PTRB
+    lda PTRB                ; the left descriptor
     sta $64
-    lda PTRB+1
+    lda PTRB+1              ; high byte
     sta $65
     jmp str_free            ; left

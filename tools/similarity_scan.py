@@ -35,17 +35,19 @@ K = 8  # seed length for the index
 def runs(a, b, min_run):
     """All maximal runs a[i:i+n] == b[j:j+n] with n >= min_run, reported once
     per (i - j) diagonal stretch. Seeds are K-grams of b."""
+    # Index every K-byte piece of b by its contents, so that the places in b
+    # that can match a[i:] are found at once instead of by trying them all.
     index = {}
     for j in range(len(b) - K + 1):
         index.setdefault(b[j:j + K], []).append(j)
-    seen = set()
+    seen = set()  # (diagonal, position in a) already inside a run
     found = []
     for i in range(len(a) - K + 1):
         js = index.get(a[i:i + K])
         if not js:
             continue
         for j in js:
-            d = i - j
+            d = i - j  # equal i - j: the same run, a few bytes on
             if (d, i) in seen:
                 continue
             # walk back to the start of this diagonal run
@@ -53,6 +55,8 @@ def runs(a, b, min_run):
             while s_i > 0 and s_j > 0 and a[s_i - 1] == b[s_j - 1]:
                 s_i -= 1
                 s_j -= 1
+            # ... and forward to its end, marking every byte as seen so that
+            # the later seeds of this run are not reported again.
             n = 0
             while s_i + n < len(a) and s_j + n < len(b) and a[s_i + n] == b[s_j + n]:
                 seen.add((d, s_i + n))
@@ -67,6 +71,8 @@ def trivial(chunk):
     return len(set(chunk)) <= 2
 
 
+# The allowlist as (image name, label or FIRST..LAST, reason); # starts a
+# comment line. A missing file is an empty list.
 def load_allow(path):
     allow = []
     if path and os.path.exists(path):
@@ -98,15 +104,17 @@ def main(argv):
                            if f.lower().endswith((".bin", ".rom")))
     if not refs:
         print("similarity: no reference ROMs given (put them in roms-oracle/ or set ORACLE=dir)")
-        return 2
+        return 2  # 2: nothing was checked, which is not a pass
     args.refs = refs
     a = open(args.built, "rb").read()
     name = os.path.basename(args.built)
     base = args.base
+    # The usual load address, for showing CPU addresses instead of offsets.
     if base is None:
         base = 0xE000 if "kernal" in name else 0xA000 if "basic" in name else \
             0xD000 if "char" in name else 0
     spans = {}
+    # Each label spans from its own address up to the next label's.
     if args.labels:
         lb = sorted((int(l.split()[0], 16), l.split()[1]) for l in open(args.labels) if l.strip())
         for k, (addr, label) in enumerate(lb):
@@ -115,17 +123,18 @@ def main(argv):
     allow = []
     for nm, label, reason in load_allow(args.allow):
         first, _, last = label.partition("..")
-        last = last or first
+        last = last or first  # a single label is a range of one
+        # a label that no longer exists allows nothing
         if nm == name and first in spans and last in spans:
             allow.append((nm, spans[first][0], spans[last][1], reason))
-    bad = 0
+    bad = 0  # runs that nothing explains
     for ref in args.refs:
         b = open(ref, "rb").read()
         for i, j, n in runs(a, b, args.min_run):
             addr = base + i
             if trivial(a[i:i + n]):
                 continue
-            why = next((r for nm, st, end, r in allow
+            why = next((r for nm, st, end, r in allow  # the run has to lie wholly inside
                         if st <= addr and addr + n <= end), None)
             tag = "allowed (%s)" % why if why else "UNEXPLAINED"
             if not why:

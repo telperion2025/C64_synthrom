@@ -1,3 +1,5 @@
+# Runs on GitHub for every pull request and every push to main, in two jobs
+# that run side by side.
 name: build
 
 on:
@@ -6,6 +8,7 @@ on:
   pull_request:
 
 jobs:
+  # Builds the images and runs every test that needs no emulator.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -13,6 +16,7 @@ jobs:
       - name: Assemble ROM images with the house assembler
         run: make build
       - name: Run test suite
+        # make test builds the images again first.
         run: make test
 
   vice:
@@ -24,5 +28,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install VICE and a bare X server
         run: sudo apt-get update && sudo apt-get install -y vice xvfb x11-utils xdotool
+      # make vice-test builds the images itself: the two jobs share no files.
       - name: VICE acceptance (make vice-test)
         run: make vice-test

@@ -14,6 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, HERE)
 
@@ -24,6 +25,7 @@ LOAD_SP = 0xF7          # SP inside LOAD when BASIC's LOAD statement calls it
 DEEPEST = 0x01ED        # the lowest stack byte LOAD may write (stock: $01EE)
 
 
+# {label: address} of the KERNAL.
 def kernal_labels():
     out = {}
     for ln in open(os.path.join(BUILD, "synth-kernal.lbl")):
@@ -35,16 +37,19 @@ def kernal_labels():
 def opcode_table():
     """opcode -> (mnemonic, length) from the assembler's own tables."""
     t = {}
-    for op, modes in asm6502.GRID.items():
+    for op, modes in asm6502.GRID.items():  # instructions with several modes
         for mode, code in modes.items():
             t[code] = (op, 1 + asm6502.operand_size(mode))
-    for op, code in asm6502.OPS.items():
+    for op, code in asm6502.OPS.items():  # the others: 3 bytes, 2 or 1
         if code not in t:
             t[code] = (op, 3 if op in ("jmp", "jsr") else 2 if op in asm6502.BRANCHES else 1)
-    t[0x6C] = ("jmpi", 3)
+    t[0x6C] = ("jmpi", 3)  # JMP ($nnnn), told apart from JMP
     return t
 
 
+# What instructions do to the flags: C_OUT leave a carry that is not known,
+# NZ_KEEP leave Z and N alone. TESTS: for each branch, which flag it looks at
+# (0 C, 1 Z, 2 N) and the value for which it is taken.
 C_OUT = {"adc", "sbc", "cmp", "cpx", "cpy", "asl", "lsr", "rol", "ror", "plp"}
 NZ_KEEP = {"sta", "stx", "sty", "pha", "php", "txs", "nop", "sei", "cli", "clc", "sec",
            "cld", "sed", "clv", "jmp", "jmpi"} | asm6502.BRANCHES
@@ -62,9 +67,10 @@ class Depth:
     def __init__(self, mem, vectors, never=()):
         self.mem, self.vectors, self.ops = mem, vectors, opcode_table()
         self.never = set(never)         # code the case at hand cannot reach
-        self.memo = {}
+        self.memo = {}  # results by (entry, I flag)
         self.irq = None
 
+    # Two bytes, low byte first.
     def word(self, a):
         return self.mem[a] | self.mem[a + 1] << 8
 
@@ -75,21 +81,26 @@ class Depth:
             if self.memo[key] is None:
                 raise AssertionError("recursion at $%04X" % entry)
             return self.memo[key]
+        # None marks a routine that is being worked on: finding it again means
+        # it calls itself.
         self.memo[key] = None
         deep = deep_irq = 0
         outs = set()
         seen = set()
+        # The paths still to follow. Each state is: address, bytes pushed so
+        # far, I flag, the I flags pushed by PHP, and the known values of C,
+        # Z, N.
         todo = [(entry, 0, iflag, (), (None, None, None))]
         while todo:
             st = todo.pop()
-            if st in seen:
+            if st in seen:  # been here in the same state
                 continue
             seen.add(st)
             pc, d, i, pushed, czn = st
             if pc in self.never:
                 continue
             deep = max(deep, d)
-            if not i:
+            if not i:  # an interrupt could come right here
                 deep_irq = max(deep_irq, d + self.irq_depth())
             code = self.mem[pc]
             if code not in self.ops:
@@ -102,23 +113,24 @@ class Depth:
                 todo.append((at, d, i, pushed, f))
             if op == "jsr":
                 cd, ci, couts = self.routine(self.word(pc + 1), i)
-                deep = max(deep, d + 2 + cd)
+                deep = max(deep, d + 2 + cd)  # 2: the return address
                 deep_irq = max(deep_irq, d + 2 + ci)
                 for o in couts:
-                    go(nxt, i=o, f=(None, None, None))
+                    go(nxt, i=o, f=(None, None, None))  # go on with every I flag it can return with
             elif op in ("pha", "php"):
                 go(nxt, d=d + 1, pushed=pushed + ((i if op == "php" else None),))
             elif op in ("pla", "plp"):
                 if not pushed:             # drops its caller's return: an error exit
                     continue
                 go(nxt, d=d - 1, pushed=pushed[:-1],
+                   # PLP brings back the I flag that PHP saved
                    i=pushed[-1] if op == "plp" and pushed[-1] is not None else i)
             elif op == "sei":
                 go(nxt, i=1)
             elif op == "cli":
                 go(nxt, i=0)
             elif op == "rts":
-                if d == 0:
+                if d == 0:  # with bytes still on the stack it is not a return
                     outs.add(i)
             elif op in ("rti", "brk"):
                 continue
@@ -137,6 +149,8 @@ class Depth:
                     go(nxt)
                     continue
                 k, val = TESTS[op]
+                # Follow the branch only the ways the flag allows; afterwards
+                # the flag is known on both.
                 if czn[k] is None or czn[k] == val:
                     go(to, f=czn[:k] + (val,) + czn[k + 1:])
                 if czn[k] is None or czn[k] != val:
@@ -157,8 +171,8 @@ class Depth:
             c = None
         if op in NZ_KEEP:
             return (c, z, n)
-        code = self.mem[pc]
-        imm = self.mem[pc + 1]
+        code = self.mem[pc]  # the opcode itself
+        imm = self.mem[pc + 1]  # and the byte after it
         if code in (0xA9, 0xA2, 0xA0):         # lda/ldx/ldy #
             return (c, int(imm == 0), imm >> 7)
         if code == 0x29 and not imm & 0x80:    # and # with bit 7 clear
@@ -190,6 +204,7 @@ def test_main_loop_runs_at_stock_depth():
     assert m.cpu.sp == 0xFB, "main loop at SP=$%02X, stock $FB" % m.cpu.sp
 
 
+# Type a LOAD and stop where the statement calls $FFD5.
 def test_load_statement_calls_load_at_stock_depth():
     m = Machine()
     keys = list('LOAD"X",8\r')
@@ -213,13 +228,14 @@ def test_serial_load_loop_stays_above_stock_depth():
     # serial bus commands never flush one (the PHA / JSR iec_flush in
     # iec_atn_cmd, 5 bytes before ac_go, is not reached)
     # (a BRK is not an interrupt that can happen here: it just returns)
+    # The vectors a serial LOAD can go through, with their defaults.
     dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48, 0x0328: 0xF6ED},
                 # (with STOP pressed nothing is started any more: $F6F3 is the
                 # JSR to CLRCHN)
                 never={k["ac_go"] - 5, k["load_stop"], 0xF6F3})
     deep, deep_irq, _ = dep.routine(k["load_byte"], 0)
     worst = max(deep, deep_irq)
-    lowest = 0x0100 + LOAD_SP - worst + 1
+    lowest = 0x0100 + LOAD_SP - worst + 1  # the first byte is pushed at SP itself
     assert lowest >= DEEPEST, ("the serial LOAD loop reaches $%04X (%d bytes, %d with an "
                                "interrupt of %d); a program loaded over page 1 needs $%04X or above"
                                % (lowest, deep, deep_irq, dep.irq_depth(), DEEPEST))
@@ -233,13 +249,16 @@ def test_serial_commands_stay_above_stock_depth():
     k = kernal_labels()
     dep = Depth(mem, {0x0314: 0xEA31, 0x0316: 0xFEC1, 0x028F: 0xEB48},
                 never={k["ac_go"] - 5})         # (no byte held back)
-    for entry in (0xFFB1, 0xFFB4, 0xFF93, 0xFF96):
+    for entry in (0xFFB1, 0xFFB4, 0xFF93, 0xFF96):  # LISTEN, TALK, SECOND, TKSA
         deep, deep_irq, _ = dep.routine(entry, 0)
-        lowest = 0x01F9 - 2 - max(deep, deep_irq) + 1
+        lowest = 0x01F9 - 2 - max(deep, deep_irq) + 1  # 2: the JSR from the loader
         assert lowest >= DEEPEST, "$%04X reaches $%04X (%d bytes, %d with an interrupt)" % (
             entry, lowest, deep, deep_irq)
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

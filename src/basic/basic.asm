@@ -190,17 +190,17 @@ init_msg:
 ; power-on, so the end marker is written, not assumed.
 scrub:
     ldy #1                  ; the program is just a link of 0
-    lda #0
+    lda #0                  ; a 0 byte
 scr_zero:
-    sta (TXTTAB),y
+    sta (TXTTAB),y          ; both bytes at the start of the text
     dey
     bpl scr_zero
     lda TXTTAB+1            ; VARTAB = TXTTAB + 2
-    sta VARTAB+1
-    ldx TXTTAB
+    sta VARTAB+1            ; the same page
+    ldx TXTTAB              ; low byte
+    inx                     ; two bytes further on
     inx
-    inx
-    stx VARTAB
+    stx VARTAB              ; the variables start there
     cpx #2                  ; C clear: the low byte wrapped round
     bcs clr_vars
     inc VARTAB+1
@@ -456,10 +456,10 @@ cr_end:
     sta BUF,x               ; the end of the line
     sta BUF+2,x             ; as the link after it: the end in direct mode
 txt_buf:                    ; TXTPTR = BUF - 1
-    lda #<BUFM1
+    lda #<BUFM1             ; low byte of BUF - 1
     sta TXTPTR
-    lda #>BUFM1
-    sta TXTPTR+1
+    lda #>BUFM1             ; high byte
+    sta TXTPTR+1            ; CHRGET steps to the first character
     rts
 
 ; the keyword at TXTPTR: to cr_tok with A = its token and TXTPTR on its last
@@ -548,12 +548,12 @@ lg_loop:
     ldx #LINNUM
     jsr add16               ; LINNUM + digit
 lg_next:
-    jsr CHRGET
-    jmp lg_loop
+    jsr CHRGET              ; the next character
+    jmp lg_loop             ; is it a digit, too?
 lg_done:
     rts
 lg_syn:
-    jmp syntax_err
+    jmp syntax_err          ; ?SYNTAX ERROR
 
 ; the same, with the line's address in $5F/$60 (FNDLIN, $A613)
 e_fndlin:
@@ -589,13 +589,13 @@ fl_loop:
 fl_cmp:
     bcs fl_no               ; a later line
     ldy #1                  ; X/A = the link: the next line
-    lda (PTRA),y
-    tax
+    lda (PTRA),y            ; high byte of the link
+    tax                     ; X = high byte
     dey
-    lda (PTRA),y
-    jmp fl_loop
+    lda (PTRA),y            ; low byte
+    jmp fl_loop             ; go on with that line
 fl_no:
-    clc
+    clc                     ; C clear: no such line
     rts
 
 ; store the crunched line in BUF as line LINNUM: an old line of that number
@@ -610,17 +610,17 @@ store_line:
     lda (PTRA),y
     sta PTRB+1
     lda PTRA                ; INDEX2 = this line, where it goes to
-    sta INDEX2
-    lda PTRA+1
+    sta INDEX2              ; low byte
+    lda PTRA+1              ; high byte
     sta INDEX2+1
-    ldy #0
+    ldy #0                  ; the bytes go down one by one
 sl_down:
     lda PTRB                ; the end of the program reached?
-    cmp VARTAB
-    bne sl_dcopy
-    lda PTRB+1
+    cmp VARTAB              ; low bytes first
+    bne sl_dcopy            ; not yet
+    lda PTRB+1              ; high bytes
     cmp VARTAB+1
-    beq sl_ddone
+    beq sl_ddone            ; all moved
 sl_dcopy:
     lda (PTRB),y            ; one byte down
     sta (INDEX2),y
@@ -641,13 +641,13 @@ sl_ins:
     ldy #0                  ; size: link, number, text, 0
 sl_len:
     lda BUF,y               ; Y = length of the text
-    beq sl_lend
-    iny
+    beq sl_lend             ; the 0 at its end
+    iny                     ; one more character
     bne sl_len
 sl_lend:
-    tya
+    tya                     ; A = the length
     clc
-    adc #5
+    adc #5                  ; + link, number and the 0
     sta CNT                 ; the size (kept for nothing later)
     adc VARTAB              ; the new end must stay below the strings
     sta INDEX2              ; INDEX2 = the new end
@@ -659,12 +659,12 @@ sl_lend:
     jmp out_of_mem          ; ?OUT OF MEMORY
 sl_room:
     lda VARTAB              ; PTRB = the old end
-    sta PTRB
-    lda VARTAB+1
+    sta PTRB                ; low byte
+    lda VARTAB+1            ; high byte
     sta PTRB+1
-    lda INDEX2
+    lda INDEX2              ; VARTAB = the new end
     sta VARTAB
-    lda INDEX2+1
+    lda INDEX2+1            ; high byte
     sta VARTAB+1
     jsr move_up             ; [PTRA, PTRB) up to INDEX2
 sl_put:
@@ -675,17 +675,17 @@ sl_put:
     sta (PTRA),y
     iny
     lda LINNUM              ; the line number
-    sta (PTRA),y
+    sta (PTRA),y            ; low byte at +2
     iny
-    lda LINNUM+1
-    sta (PTRA),y
-    ldx #$FF
+    lda LINNUM+1            ; high byte
+    sta (PTRA),y            ; at +3
+    ldx #$FF                ; X = 0 after the first INX
 sl_text:
     iny                     ; the text and its 0
-    inx
-    lda BUF,x
-    sta (PTRA),y
-    bne sl_text
+    inx                     ; the next character
+    lda BUF,x               ; from the input buffer
+    sta (PTRA),y            ; into the line
+    bne sl_text             ; up to its 0
 sl_done:
     jsr relink              ; all links anew
     jmp clr_vars            ; variables are lost with every change
@@ -716,12 +716,12 @@ rk_end:
     lda INDEX+1
     adc #0
     ldy #1                  ; store it as this line's link
-    sta (INDEX),y
-    pha
-    txa
+    sta (INDEX),y           ; high byte at +1
+    pha                     ; keep it
+    txa                     ; low byte
     dey
-    sta (INDEX),y
-    pla
+    sta (INDEX),y           ; at +0
+    pla                     ; A/X = the next line
     bcc rk_line             ; (always: C clear from the ADC)
 rk_done:
     rts
@@ -744,20 +744,20 @@ blk_up:
     ldy #0
 mu_loop:
     lda MVEND               ; down to the start?
-    cmp MVLO
-    bne mu_copy
-    lda MVEND+1
+    cmp MVLO                ; low bytes first
+    bne mu_copy             ; not yet
+    lda MVEND+1             ; high bytes
     cmp MVLO+1
-    beq mu_done
+    beq mu_done             ; all of it moved
 ; working from the top down, so that overlapping blocks are safe
 mu_copy:
-    ldx #MVEND
+    ldx #MVEND              ; the source, one byte down
     jsr dec16
-    ldx #MVTO
+    ldx #MVTO               ; the target, one byte down
     jsr dec16
-    lda (MVEND),y
+    lda (MVEND),y           ; one byte
     sta (MVTO),y
-    jmp mu_loop
+    jmp mu_loop             ; the next one
 mu_done:
     rts
 
@@ -769,8 +769,8 @@ inc16:
 i16_done:
     rts
 dec16:
-    lda $00,x
-    bne d16_lo
+    lda $00,x               ; is the low byte 0?
+    bne d16_lo              ; no: no borrow
     dec $01,x               ; borrow from the high byte
 d16_lo:
     dec $00,x
@@ -803,14 +803,14 @@ dl_nofrom:
     lda LINNUM+1
     pha
     jsr dl_to               ; the last line
+    pla                     ; the first line, kept on the stack
+    sta LINNUM+1            ; high byte
     pla
-    sta LINNUM+1
-    pla
-    sta LINNUM
-    jsr CHRGOT
-    beq dl_go
+    sta LINNUM              ; low byte
+    jsr CHRGOT              ; is there anything else?
+    beq dl_go               ; no: list
 dl_syn:
-    jmp syntax_err
+    jmp syntax_err          ; ?SYNTAX ERROR
 dl_go:
     pla                     ; LIST ends the program: READY. follows
     pla
@@ -829,11 +829,11 @@ dl_line:
     iny
     lda (PTRA),y
     cmp LSTEND+1            ; past the last line wanted?
-    bcc dl_show
-    bne dl_done
-    cpx LSTEND
-    beq dl_show
-    bcs dl_done
+    bcc dl_show             ; surely before it
+    bne dl_done             ; surely after it: done
+    cpx LSTEND              ; the same page: low bytes
+    beq dl_show             ; the last line itself
+    bcs dl_done             ; past it
 dl_show:
     jsr print_ax            ; the number
     lda #$20                ; and a space
@@ -859,22 +859,22 @@ dl_out:
     jmp dl_char
 dl_eol:
     ldy #0                  ; PTRA = the link
-    lda (PTRA),y
-    tax
+    lda (PTRA),y            ; low byte
+    tax                     ; in X
     iny
-    lda (PTRA),y
-    stx PTRA
+    lda (PTRA),y            ; high byte
+    stx PTRA                ; PTRA = the next line
     sta PTRA+1
-    jmp dl_line
+    jmp dl_line             ; list it
 dl_done:
-    jmp ready
+    jmp ready               ; READY., and the main loop
 
 ; LSTEND = the line number at TXTPTR
 dl_to:
-    jsr linget
-    lda LINNUM
+    jsr linget              ; the digits as a number
+    lda LINNUM              ; low byte
     sta LSTEND
-    lda LINNUM+1
+    lda LINNUM+1            ; high byte
     sta LSTEND+1
     rts
 
@@ -919,9 +919,9 @@ tn_done:                    ; then print it:
 
 ; print the entry at INDEX2 (bit 7 of its first byte dropped)
 tbl_print:
-    ldy #0
-    lda (INDEX2),y
-    and #$7F
+    ldy #0                  ; the first character
+    lda (INDEX2),y          ; of the word
+    and #$7F                ; without the end mark
 tp_loop:
     jsr txt_out             ; one character
     iny
@@ -1031,8 +1031,8 @@ out_spcs:                   ; A = how many
     tax
     beq os_done             ; none
 os_loop:
-    jsr out_spc
-    dex
+    jsr out_spc             ; one space
+    dex                     ; count
     bne os_loop
 os_done:
     rts

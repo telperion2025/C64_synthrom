@@ -108,15 +108,15 @@ tape_chrin:
     ora #$40
     sta T_FILE
     lda #$40                ; ST bit 6 together with the last byte
-    jsr st_or
+    jsr st_or               ; EOI
 tci_out:
-    pla
+    pla                     ; the byte that was read
 tci_ret:
-    sta T_BYTE
+    sta T_BYTE              ; keep it
     pla                     ; Y as it was
     tay
-    lda T_BYTE
-    clc
+    lda T_BYTE              ; A = the byte
+    clc                     ; no error
     rts
 tci_end:
     lda #$40                ; keep reporting the end

@@ -65,13 +65,13 @@ es_go:
     bne es_syn
     jsr CHRGET
     cmp #$A4                ; TO has to follow
-    bne es_syn
-    jsr CHRGET
-    jmp do_goto
+    bne es_syn              ; GO alone is an error
+    jsr CHRGET              ; the line number
+    jmp do_goto             ; GO TO is GOTO
 es_let:
-    jmp do_let
+    jmp do_let              ; no token: an assignment
 es_syn:
-    jmp syntax_err
+    jmp syntax_err          ; ?SYNTAX ERROR
 es_done:
     rts
 
@@ -109,9 +109,9 @@ scn_loop:
     lda TXTPTR,x            ; the text pointer
     sta OLDTXT,x
     lda CURLIN,x            ; the line number
-    sta OLDLIN,x
+    sta OLDLIN,x            ; for CONT
     dex
-    bpl scn_loop
+    bpl scn_loop            ; two bytes
 scn_done:
     rts
 
@@ -131,12 +131,12 @@ do_cont:
     jmp basic_error         ; ?CAN'T CONTINUE
 dc_go:
     sta TXTPTR+1
-    lda OLDTXT
-    sta TXTPTR
-    lda OLDLIN
+    lda OLDTXT              ; low byte
+    sta TXTPTR              ; TXTPTR goes back there
+    lda OLDLIN              ; the line
     sta CURLIN
     lda OLDLIN+1
-    sta CURLIN+1
+    sta CURLIN+1            ; so messages name it again
     rts
 
 ; --- RUN, GOTO, GOSUB, RETURN ---------------------------------------------------
@@ -178,10 +178,10 @@ gl_next:
     jsr fl_loop             ; A/X = where to start
     bcs gl_found            ; (else look from the start)
 gl_first:
-    jsr find_line
-    bcs gl_found
+    jsr find_line           ; from the first line on
+    bcs gl_found            ; found
 gl_undef:
-    ldx #ERR_UNDEF
+    ldx #ERR_UNDEF          ; the line does not exist
     jmp basic_error         ; ?UNDEF'D STATEMENT
 gl_found:
     lda PTRA                ; the address of the line - 1
@@ -279,10 +279,10 @@ if_tok:
 
 ; REM: skip to the 0 at the end of the line.
 do_rem:
-    ldy #0
+    ldy #0                  ; from here on
 rem_loop:
-    lda (TXTPTR),y
-    beq add_txtptr
+    lda (TXTPTR),y          ; the next byte
+    beq add_txtptr          ; the end of the line
     iny
     bne rem_loop
 ; DATA: does nothing when it is run; skip to the end of the statement.
@@ -295,9 +295,9 @@ add_txtptr:
 ; the zero-page word at X += A
 add16:
     clc
-    adc $00,x
+    adc $00,x               ; + the low byte
     sta $00,x
-    bcc at_done
+    bcc at_done             ; no carry
     inc $01,x               ; carry
 at_done:
     rts
@@ -319,9 +319,9 @@ de_q:
     cpx #0
     bne de_next             ; inside quotes nothing counts
     cmp #$3A                ; a colon
-    beq de_done
+    beq de_done             ; yes: the end of the statement
 de_next:
-    iny
+    iny                     ; the next character
     bne de_loop
 de_done:
     rts
@@ -341,13 +341,13 @@ let_var:
     jsr gv_create           ; VARPNT = its value, created if it is new
     lda VARPNT              ; the expression may use other variables:
     pha                     ; keep everything about this one
-    lda VARPNT+1
+    lda VARPNT+1            ; high byte
     pha
-    lda INTFLG
+    lda INTFLG              ; integer?
     pha
-    lda VALTYP
+    lda VALTYP              ; string?
     pha
-    jsr CHRGOT
+    jsr CHRGOT              ; the character after the name
     cmp #$B2                ; =
     bne let_syn
     jsr CHRGET
@@ -356,11 +356,11 @@ let_var:
     eor VALTYP              ; number to string or string to number?
     bmi tm_err              ; ?TYPE MISMATCH
     pla
-    sta INTFLG
+    sta INTFLG              ; as for the variable
     pla
-    sta FORPNT+1
+    sta FORPNT+1            ; where the value goes
     pla
-    sta FORPNT
+    sta FORPNT              ; low byte
 ; store the expression's value in the variable at FORPNT (INTFLG, VALTYP
 ; give its type)
 assign:
@@ -440,13 +440,13 @@ for_new:
     jsr data_end            ; where the statement ends
     tya                     ; +14/+15: NEXT comes back here
     clc
-    adc TXTPTR
-    tax
-    lda TXTPTR+1
-    adc #0
-    pha
+    adc TXTPTR              ; TXTPTR + the length
+    tax                     ; X = low byte
+    lda TXTPTR+1            ; high byte
+    adc #0                  ; with the carry
+    pha                     ; on the stack: high byte first
     txa
-    pha
+    pha                     ; low byte
     jsr CHRGOT              ; TO has to follow the start value
     cmp #$A4                ; TO
     bne for_syn
@@ -461,9 +461,9 @@ for_new:
     bpl for_step            ; (always: N clear after the type check)
 ; no STEP: 1
 for_one:
-    lda #<fc_one
-    ldy #>fc_one
-    jsr fp_ldfac
+    lda #<fc_one            ; low byte
+    ldy #>fc_one            ; high byte
+    jsr fp_ldfac            ; FAC = 1
 for_step:
     jsr fp_sign             ; A = $FF, 0 or 1
     sta CNT
@@ -484,10 +484,10 @@ push_fac:
     ldy #>TMPF
     jsr fp_stfac            ; rounded and packed at TMPF
     pla                     ; the return address out of the way
-    sta RET
+    sta RET                 ; low byte
     pla
-    sta RET+1
-    ldx #4
+    sta RET+1               ; high byte
+    ldx #4                  ; five bytes
 pf_loop:
     lda TMPF,x              ; last byte first, so they lie in order
     pha
@@ -515,19 +515,19 @@ ff_loop:
     bne ff_none             ; a GOSUB frame hides the loops outside it
     lda FORPNT+1
     beq ff_yes              ; NEXT without a name: the innermost loop
-    eor $0103,x
-    bne ff_next
-    lda $0102,x
+    eor $0103,x             ; the variable's address, high byte
+    bne ff_next             ; another variable
+    lda $0102,x             ; low byte
     cmp FORPNT
-    beq ff_yes
+    beq ff_yes              ; this is the loop
 ff_next:
     jsr frame_up            ; the frame outside this one
     bcc ff_loop             ; (always)
 ff_none:
-    clc
+    clc                     ; C clear: none
     rts
 ff_yes:
-    sec
+    sec                     ; C set: X = the frame
     rts
 
 ; NEXT [var[,var...]]: add the step, then either back to the statement after
@@ -554,12 +554,12 @@ nx_found:
     jsr fp_ldfac            ; the variable's value
     lda CNT
     clc                     ; $0100 + SP + 5: the step on the stack
-    adc #5
-    ldy #$01
-    jsr fp_addmem
-    ldx CNT
-    lda $0102,x
-    ldy $0103,x
+    adc #5                  ; the step is 5 bytes above the frame's start
+    ldy #$01                ; page 1
+    jsr fp_addmem           ; FAC = step + variable
+    ldx CNT                 ; X = the frame again
+    lda $0102,x             ; the variable's address, low byte
+    ldy $0103,x             ; high byte
     tax                     ; back into the variable
     jsr fp_stfac            ; stored, and FAC rounded with it
     lda CNT
@@ -573,15 +573,15 @@ nx_found:
 ; not done: TXTPTR and CURLIN from the frame
     ldy #0
 nx_back:
-    lda $010F,x
+    lda $010F,x             ; where the FOR statement ended
     sta TXTPTR,y
-    lda $0111,x
+    lda $0111,x             ; and its line
     sta CURLIN,y
-    inx
+    inx                     ; the next byte of both
     iny
-    cpy #2
+    cpy #2                  ; two bytes
     bne nx_back
-    jmp newstt
+    jmp newstt              ; the statement after FOR
 nx_done:
     jsr frame_up            ; done: drop the frame
     txs
@@ -673,8 +673,8 @@ str_print:
 sp_loop:
     lda (INDEX),y
     jsr CHROUT              ; (keeps X)
-    iny
-    dex
+    iny                     ; the next character
+    dex                     ; count
     bne sp_loop
 sp_done:
     rts
@@ -698,11 +698,11 @@ is_len:
     cmp CNT
     beq is_end
     cpx #$22                ; inside quotes a colon is text
-    beq is_more
-    cmp #$3A
-    beq is_end
+    beq is_more             ; (a quote: over to the other test)
+    cmp #$3A                ; a colon
+    beq is_end              ; the end of the item
 is_more:
-    iny
+    iny                     ; one character more
     bne is_len
 is_end:
     sty SCR1                ; the length (str_mktemp changes Y)

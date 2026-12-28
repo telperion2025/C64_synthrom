@@ -9,14 +9,17 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 from sim6502 import CPU
 from petscii import screen_grid
 
+# SYNTH_BUILD: test images from another folder
 BUILD = os.environ.get("SYNTH_BUILD", os.path.join(ROOT, "build"))
 
 
+# {label: address} from the label file.
 def labels():
     out = {}
     for ln in open(os.path.join(BUILD, "synth-basic.lbl")):
@@ -26,6 +29,7 @@ def labels():
     return out
 
 
+# A whole computer with both ROMs, booted to READY. and run by the simulator.
 class Machine:
     def __init__(self):
         self.lbl = labels()
@@ -34,7 +38,7 @@ class Machine:
         mem[0xA000:0xC000] = open(os.path.join(BUILD, "synth-basic.bin"), "rb").read()
         self.mem = mem
         self.cpu = CPU(mem)
-        self.cpu.pc = mem[0xFFFC] | mem[0xFFFD] << 8
+        self.cpu.pc = mem[0xFFFC] | mem[0xFFFD] << 8  # start at the reset vector
         assert self.feed(""), "no READY. at boot"
 
     def feed(self, keys, max_steps=4000000):
@@ -42,17 +46,22 @@ class Machine:
         keys = list(keys)
         wait = self.lbl["read_line"]
         cpu, mem = self.cpu, self.mem
+        # Whenever the keyboard buffer is empty, put in the next (up to ten)
+        # keys.
         for _ in range(max_steps):
             if mem[0xC6] == 0 and keys:
                 chunk, keys = keys[:10], keys[10:]
                 mem[0x0277:0x0277 + len(chunk)] = bytes(ord(c) for c in chunk)
                 mem[0xC6] = len(chunk)
+            # read_line with nothing left to read: BASIC has done all that was
+            # typed.
             if cpu.pc == wait and mem[0xC6] == 0 and not keys:
                 return True
             cpu.step()
-            cpu.steps += 1
+            cpu.steps += 1  # the raster counter runs on it
         return False
 
+    # The screen as 25 lines.
     def rows(self):
         return [r.rstrip() for r in screen_grid(bytes(self.mem[0x0400:0x07E8])).split("\n")]
 
@@ -62,12 +71,15 @@ class Machine:
         assert self.feed(text + "\r"), "no READY. after %r" % text
         out = [r.strip() for r in self.rows() if r.strip()]
         shown = text.replace("^", "\u2191")      # up-arrow on the screen
+        # A long line takes up more than one row: take each row of it away.
         for chunk in (shown[i:i + 40].strip() for i in range(0, len(shown), 40)):
             if chunk in out:
                 out.remove(chunk)          # the echo of the typed line
         return [r for r in out if r != "READY."]
 
 
+# (what is typed, the rows it prints). A number has a space or a minus in
+# front and a space behind, which is why the gaps look uneven.
 CASES = [
     ("PRINT 1/3;2/3;-1/3", [".333333333  .666666667 -.333333333"]),
     ("PRINT 1E9;1E-9;123456789;1234567890", ["1E+09  1E-09  123456789  1.23456789E+09"]),
@@ -97,6 +109,7 @@ CASES = [
 ]
 
 
+# All of the cases above, one after another on the same machine.
 def test_direct_mode_lines():
     m = Machine()
     for text, want in CASES:
@@ -104,6 +117,7 @@ def test_direct_mode_lines():
         assert got == want, "%s: want %r got %r" % (text, want, got)
 
 
+# Nested loops closed by one NEXT, a subroutine, END, and LIST with a range.
 def test_program_with_loops_and_subroutines():
     m = Machine()
     for ln in ("10 FOR I=1 TO 3:FOR J=1 TO 2:PRINT I*J;:NEXT J,I",
@@ -126,8 +140,10 @@ def test_shift_run_stop_loads_and_runs():
     """SHIFT + RUN/STOP (code $83) types LOAD and RUN."""
     m = Machine()
     assert m.line('10 PRINT "RUNNING"') == []
+    # The program's end address: LOAD returns it in X and Y.
     end = m.mem[0x2D] | m.mem[0x2E] << 8
     # a LOAD that leaves the program as it is: LDX #end / LDY #>end / CLC / RTS
+    # Change the LOAD vector to that code in the tape buffer.
     m.mem[0x033C:0x0342] = bytes([0xA2, end & 0xFF, 0xA0, end >> 8, 0x18, 0x60])
     m.mem[0x0330:0x0332] = bytes([0x3C, 0x03])
     m.mem[0x0400:0x07E8] = b"\x20" * 1000
@@ -153,6 +169,7 @@ def test_free_zero_page_is_left_alone():
         assert m.mem[a] == 0xA5, "$%02X was written" % a
 
 
+# STOP inside a line, and CONT going on after it.
 def test_stop_and_cont():
     m = Machine()
     for ln in ('10 PRINT "A":STOP', '20 PRINT "B"'):
@@ -163,6 +180,7 @@ def test_stop_and_cont():
     assert m.line("CONT") == []
 
 
+# RUN 10 starts the DATA over again, like RUN.
 def test_run_with_a_line_number_restores():
     m = Machine()
     for ln in ("10 READ A:PRINT A:END", "20 DATA 7"):
@@ -171,12 +189,14 @@ def test_run_with_a_line_number_restores():
     assert m.line("RUN 10") == ["7"]                # not ?OUT OF DATA
 
 
+# Both codes of the pi key, shifted and not.
 def test_pi():
     m = Machine()
     for key in ("\xde", "\xff"):
         assert m.line("PRINT 2*%s" % key)[-1] == "6.28318531"
 
 
+# After CLR, READ starts at the first DATA item again (and A is 0).
 def test_clr_restores_the_data_pointer():
     m = Machine()
     m.line("10 READ A:CLR:READ B:PRINT A;B")
@@ -184,6 +204,8 @@ def test_clr_restores_the_data_pointer():
     assert m.line("RUN") == ["0  7"]
 
 
+# $9D (157) is $80 in direct mode and 0 while a program runs; what a program
+# puts there does not outlive it.
 def test_messages_are_off_while_a_program_runs():
     m = Machine()
     assert m.mem[0x9D] == 0x80
@@ -216,6 +238,9 @@ def test_screen_editor():
     assert "HI BOB!" in [r.strip() for r in m.rows()]
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

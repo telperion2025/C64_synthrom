@@ -41,35 +41,35 @@ fo_up:
     beq fo_mul
     bpl fo_down             ; more: large enough
 fo_mul:
-    jsr fp_mul10
-    dec FODEXP
+    jsr fp_mul10            ; not nine digits yet: * 10
+    dec FODEXP              ; the decimal exponent goes down
     jmp fo_up
 fo_down:
     lda #<fc_hi             ; down to 999999999.5 or less
-    ldy #>fc_hi
-    jsr fp_cmpmem
-    bmi fo_round
-    beq fo_round
-    jsr fp_div10
-    inc FODEXP
+    ldy #>fc_hi             ; high byte
+    jsr fp_cmpmem           ; compare FAC with it
+    bmi fo_round            ; less
+    beq fo_round            ; equal
+    jsr fp_div10            ; too large: / 10
+    inc FODEXP              ; the decimal exponent goes up
     jmp fo_down
 fo_round:
     jsr fp_addhalf          ; + 0.5, then cut off
     jsr fp_qint             ; nine digits (or exactly 10^9)
-    ldx #3
+    ldx #3                  ; four bytes
 fo_e9:
-    lda $62,x
+    lda $62,x               ; compare with 10^9
     cmp fc_int9,x
-    bne fo_digits
+    bne fo_digits           ; it is not
     dex
     bpl fo_e9
     ldx #3                  ; 10^9: 10^8 and one place more
 fo_e8:
-    lda fc_int8,x
-    sta $62,x
+    lda fc_int8,x           ; the bytes of 10^8
+    sta $62,x               ; instead
     dex
     bpl fo_e8
-    inc FODEXP
+    inc FODEXP              ; the exponent goes up for it
 fo_digits:
     ldx #0                  ; FPCNT: digit; Y: last byte of the power of ten
     ldy #3                  ; Y runs through fc_pow, four bytes each
@@ -84,11 +84,11 @@ fo_sub:
     sec
 fo_sl:                      ; $62-$65 -= the power
     lda $62,x               ; the last byte first
-    sbc fc_pow,y
-    sta $62,x
-    dey
+    sbc fc_pow,y            ; with the borrow
+    sta $62,x               ; the difference
+    dey                     ; the next higher byte
     dex
-    bpl fo_sl
+    bpl fo_sl               ; four bytes
     iny                     ; Y back to the last byte of the power
     iny
     iny
@@ -97,11 +97,11 @@ fo_sl:                      ; $62-$65 -= the power
     ldx #3                  ; one too many: add it back
 fo_al:
     lda $62,x               ; (C clear from the borrow)
-    adc fc_pow,y
-    sta $62,x
+    adc fc_pow,y            ; with the carry
+    sta $62,x               ; the remainder as it was
     dey
     dex
-    bpl fo_al
+    bpl fo_al               ; four bytes
     tya                     ; the next power (C set: the add carried out)
     adc #7                  ; - 4 + 7 + 1
     tay
@@ -111,11 +111,11 @@ fo_al:
     bne fo_dig
     ldx #8                  ; FOEXP: index of the last digit that is not 0
 fo_trim:
-    lda FODIG,x
-    cmp #$30
-    bne fo_trimmed
-    dex
-    bne fo_trim
+    lda FODIG,x             ; the last digits
+    cmp #$30                ; "0"
+    bne fo_trimmed          ; no: this is the last that counts
+    dex                     ; one to the left
+    bne fo_trim             ; the first one stays in any case
 fo_trimmed:
     stx FOEXP
     lda FODEXP              ; decimal exponent of the first digit
@@ -127,10 +127,10 @@ fo_trimmed:
     bcs fo_sci
     ldx #0                  ; 0..8: digits, the point after digit FODEXP
 fo_int:
-    lda FODIG,x
-    cpx FOEXP
-    beq fo_intd
-    bcc fo_intd
+    lda FODIG,x             ; the digit at X
+    cpx FOEXP               ; the last that counts?
+    beq fo_intd             ; it is
+    bcc fo_intd             ; before it
     lda #$30                ; past the last digit: zeros up to the point
 fo_intd:
     jsr fo_put
@@ -152,23 +152,23 @@ fo_small:
     ldx FODEXP
 fo_zeros:
     inx                     ; -1: no zeros, -2: one zero
-    beq fo_alld
-    lda #$30
-    jsr fo_put
+    beq fo_alld             ; that was the last one
+    lda #$30                ; "0"
+    jsr fo_put              ; into the text
     jmp fo_zeros
 fo_alld:
     ldx #0                  ; X = 0: all digits up to the last
     jsr fo_fracd
     beq fo_end              ; (always)
 fo_frac:                    ; ".": digits X .. FOEXP; returns Z set
-    lda #$2E
+    lda #$2E                ; "."
     jsr fo_put
 fo_fracd:
-    lda FODIG,x
-    jsr fo_put
+    lda FODIG,x             ; the next digit
+    jsr fo_put              ; into the text
     cpx FOEXP               ; up to the last digit that counts
     beq fo_fret
-    inx
+    inx                     ; the next one
     bne fo_fracd
 fo_fret:
     rts
@@ -191,10 +191,10 @@ fo_exp:
     adc #1
     ldy #$2D                ; -
 fo_esign:
-    pha
-    tya
-    jsr fo_put
-    pla
+    pha                     ; keep the exponent
+    tya                     ; the sign
+    jsr fo_put              ; into the text
+    pla                     ; the exponent again
     ldx #$2F                ; "0" - 1
 fo_etens:
     inx                     ; count the tens
@@ -217,8 +217,8 @@ fo_end:
 ; FOBUF[FOIDX++] = A
 fo_put:
     sty FPTMP               ; Y is kept
-    ldy FOIDX
-    sta FOBUF,y
-    inc FOIDX
-    ldy FPTMP
+    ldy FOIDX               ; where the text goes on
+    sta FOBUF,y             ; the character
+    inc FOIDX               ; one further
+    ldy FPTMP               ; Y as it was
     rts

@@ -1,10 +1,17 @@
+# The assembler and the Python to use; either can be changed on the command
+# line, as in make PY=python3.12 build.
 VASM ?= $(PY) tools/asm6502.py
 PY ?= python3
 
+# These targets are names of jobs, not files: run them every time.
 .PHONY: all dirs build burn test vice-test similarity m0 clean
 
+# A bare "make" only makes the folders.
 all: dirs
 
+# The three ROM images, each with a list of its labels and their addresses.
+# The two assembly images import each other's labels, so each command reads
+# both sources.
 build: dirs
 	$(VASM) src/kernal/kernal.asm -o build/synth-kernal.bin --labels build/synth-kernal.lbl
 	$(VASM) src/basic/basic.asm -o build/synth-basic.bin --labels build/synth-basic.lbl
@@ -14,15 +21,21 @@ build: dirs
 burn: build
 	$(PY) tools/mkburn.py
 
+# Turn on hooks/pre-commit, which refuses commits with a Commodore ROM in
+# them.
 setup:
 	git config core.hooksPath hooks
 
+# Build before testing, when the program named in VASM is there.
 build-check:
 	@if command -v $(VASM) >/dev/null 2>&1; then $(MAKE) build; else echo "vasm not found; skipping assemble check"; fi
 
 dirs:
 	mkdir -p src/kernal src/basic src/chargen build
 
+# All tests that need no emulator: the Python models, then the built images in
+# the simulator, and last the BASIC programs in tests/acceptance. Each file
+# runs on its own, and the first one that fails stops make.
 test: build-check
 	$(PY) tests/test_tools.py
 	$(PY) tests/test_kernal_layout.py
@@ -63,8 +76,11 @@ similarity: build
 	$(PY) tools/similarity_scan.py build/synth-basic.bin --refdir $(ORACLE) --labels build/synth-basic.lbl
 	$(PY) tools/similarity_scan.py build/synth-chargen.bin --refdir $(ORACLE) --labels build/synth-chargen.lbl
 
+# The survey of what programs call needs software and stock ROMs that are not
+# in the repository: this only shows its options.
 m0:
 	$(PY) tools/contract_probe.py --help
 
+# Everything in build/ can be made again.
 clean:
 	rm -rf build/*

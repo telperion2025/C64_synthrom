@@ -19,12 +19,12 @@ fn_vals:                    ; ($B7B5) A = length, the text at INDEX
     adc #0
     pha
     lda TXTPTR              ; TXTPTR is needed for the string now
+    pha                     ; keep it: low byte
+    lda TXTPTR+1            ; high byte
     pha
-    lda TXTPTR+1
-    pha
-    ldx INDEX
+    ldx INDEX               ; the string's text
     ldy INDEX+1
-    stx TXTPTR
+    stx TXTPTR              ; becomes the text to read
     sty TXTPTR+1
     jsr CHRGOT              ; (skips spaces, as CHRGET does)
     jsr fp_fin              ; the number into FAC
@@ -46,10 +46,10 @@ fn_asc:
     jsr str_free
     beq fa_illq             ; an empty string has none
     ldy #0
-    lda (INDEX),y
-    jmp fac_byte
+    lda (INDEX),y           ; the first character
+    jmp fac_byte            ; as a number
 fa_illq:
-    jmp illq_err
+    jmp illq_err            ; ?ILLEGAL QUANTITY
 
 ; LEFT$(s$,n)  RIGHT$(s$,n)  MID$(s$,p[,n]): the first argument is
 ; evaluated, TXTPTR on the comma after it
@@ -79,11 +79,11 @@ ss_close:
     pla
     sta SCR1                ; n, or MID$'s position
     pla
-    sta $64
-    pla
+    sta $64                 ; the descriptor's address
+    pla                     ; high byte
     sta $65
-    ldy #0
-    lda ($64),y
+    ldy #0                  ; its first byte
+    lda ($64),y             ; is the length
     sta SCR2                ; the string's length
     pla                     ; which one
     beq ss_left             ; LEFT$
@@ -125,11 +125,11 @@ ss_g2:
     jsr str_alloc           ; FRESPC = room for the result
     jsr str_free            ; (after the allocation: a collection may move it)
     lda SCR1                ; INDEX = the first character wanted
-    ldx #INDEX
-    jsr add16
-    lda CNT
-    jsr copy_str
-    lda CNT
+    ldx #INDEX              ; INDEX + the number skipped
+    jsr add16               ; a 16-bit sum
+    lda CNT                 ; as many characters
+    jsr copy_str            ; into the new string
+    lda CNT                 ; A = the new length
     jmp str_made            ; its descriptor
 
 ; --- two more from eval.asm, which is full ---
@@ -137,10 +137,10 @@ ss_g2:
 ; the name VARNAM at (PTRA); Y = 1
 put_name:
     ldy #0
-    lda VARNAM
+    lda VARNAM              ; the first character
     sta (PTRA),y
-    iny
-    lda VARNAM+1
+    iny                     ; the second place
+    lda VARNAM+1            ; the second character
     sta (PTRA),y
     rts
 

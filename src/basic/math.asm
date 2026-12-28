@@ -70,21 +70,21 @@ poly:
     inc POLYP+1
 py_first:
     lda POLYP               ; FAC = the first one
-    ldy POLYP+1
-    jsr fp_ldfac
+    ldy POLYP+1             ; high byte
+    jsr fp_ldfac            ; the coefficient of the highest power
 py_loop:
-    dec POLYN
-    beq py_done
+    dec POLYN               ; one coefficient less
+    beq py_done             ; that was the last one
     lda #MT2                ; times x
     jsr mmul
     lda POLYP               ; the next coefficient
-    clc
+    clc                     ; five bytes further on
     adc #5
-    sta POLYP
-    bcc py_add
-    inc POLYP+1
+    sta POLYP               ; low byte
+    bcc py_add              ; no carry
+    inc POLYP+1             ; high byte
 py_add:
-    ldy POLYP+1
+    ldy POLYP+1             ; A/Y = its address
     jsr fp_addmem           ; plus that
     jmp py_loop
 py_done:
@@ -189,10 +189,10 @@ me_neg:
     adc FACEXP              ; (n negative: a carry means "still >= 0")
     bcc me_zero             ; too small: 0
 me_set:
-    sta FACEXP
+    sta FACEXP              ; the new exponent
     rts
 me_zero:
-    jmp fp_zero
+    jmp fp_zero             ; FAC = 0
 
 .include "../basic/mathtab1.asm"
 .zp off

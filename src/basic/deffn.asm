@@ -67,15 +67,15 @@ ef_ok:
     pla
     sta PTRB
     ldy #2                  ; the parameter: its value kept on the stack
-    lda (PTRB),y
-    sta FORPNT
+    lda (PTRB),y            ; low byte of its address
+    sta FORPNT              ; the parameter variable
     iny
-    lda (PTRB),y
+    lda (PTRB),y            ; high byte
     sta FORPNT+1
     ldy #4                  ; its five bytes
 ef_save:
-    lda (FORPNT),y
-    pha
+    lda (FORPNT),y          ; from the last byte to the first
+    pha                     ; on the stack
     dey
     bpl ef_save
     lda FORPNT              ; its address
@@ -90,10 +90,10 @@ ef_save:
     ldy FORPNT+1
     jsr fp_stfac
     ldy #0                  ; TXTPTR = the expression
-    lda (PTRB),y
-    sta TXTPTR
+    lda (PTRB),y            ; low byte
+    sta TXTPTR              ; where DEF left it
     iny
-    lda (PTRB),y
+    lda (PTRB),y            ; high byte
     sta TXTPTR+1
     jsr frmnum              ; the function's expression
     pla                     ; back to the text after FN
@@ -101,14 +101,14 @@ ef_save:
     pla
     sta TXTPTR
     pla                     ; the parameter as it was
-    sta FORPNT+1
+    sta FORPNT+1            ; its address, high byte
     pla
-    sta FORPNT
-    ldy #0
+    sta FORPNT              ; low byte
+    ldy #0                  ; the first byte
 ef_rest:
-    pla
-    sta (FORPNT),y
+    pla                     ; the bytes come off in order
+    sta (FORPNT),y          ; back into the variable
     iny
-    cpy #5
+    cpy #5                  ; all five
     bne ef_rest
     rts

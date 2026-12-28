@@ -26,7 +26,7 @@ msq_loop:
     ldy #0
     jsr fp_addmem
     dec FACEXP              ; (x / g + g) / 2
-    dec MSGN
+    dec MSGN                ; one round less
     bne msq_loop
 msq_done:
     rts
@@ -68,13 +68,13 @@ mr_next:                    ; $E0BE
     jsr fp_addmem
 ; shuffle: $62 <-> $65, $63 <-> $64
 mr_scr:
-    ldx $65
-    lda $62
-    stx $62
+    ldx $65                 ; the last byte
+    lda $62                 ; and the first
+    stx $62                 ; change places
     sta $65
-    ldx $64
-    lda $63
-    stx $63
+    ldx $64                 ; the third
+    lda $63                 ; and the second
+    stx $63                 ; change places
     sta $64
     lda FACEXP              ; the old exponent becomes the lowest byte
     sta FACOV

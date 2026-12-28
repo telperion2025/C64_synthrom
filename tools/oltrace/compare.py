@@ -35,6 +35,7 @@ OURS = os.environ.get("OL_OURS", os.path.join(HERE, "..", "..", "build"))
 ROMS = {"stock": (STOCK + "/kernal-901227-03.bin", STOCK + "/basic-901226-01.bin"),
         "ours": (OURS + "/synth-kernal.bin", OURS + "/synth-basic.bin")}
 FRAMES = 1800                   # 36 seconds
+# The frames at which a screen is saved.
 SHOTS = (50, 250, 480, 800, 1120, 1450, FRAMES - 1)
 SKEWS = (7001, 14503)           # cycles; how much a mere delay changes a run
 
@@ -75,6 +76,9 @@ def script():
     return "".join("%d %s\n" % a for a in sorted(acts, key=lambda a: a[0]))
 
 
+# Take the programs out of the volumes. The files' place in a volume is not
+# written down in a way this uses; it finds the directory by its byte pattern
+# and the start of the data by the first program's BASIC line.
 def extract(src, out):
     os.makedirs(out, exist_ok=True)
     index = []
@@ -92,7 +96,9 @@ def extract(src, out):
                 base = next(b for b in range(4096) if d[b + off:b + off + 5] == b"\x0b\x08\x1e\x00\x9e")
             prg = ent[22:24] + d[base + off:base + off + size]
             name = "".join(chr(c).lower() if 32 <= c < 91 else chr(c & 0x5F) if chr(c & 0x5F).isalpha()
-                           else "?" for c in ent[:16] if c)
+                           else "?" for c in ent[:16] if c)  # (names are in PETSCII)
+            # the id is made from the contents, so a program has the same one
+            # everywhere
             ident = hashlib.md5(prg).hexdigest()[:10]
             open(os.path.join(out, ident + ".prg"), "wb").write(prg)
             index.append({"id": ident, "name": name, "from": os.path.basename(path)})
@@ -101,6 +107,8 @@ def extract(src, out):
     print("%d programs" % len(index))
 
 
+# One job for each game: from a folder made by extract, or for a cartridge
+# file.
 def jobs_from(paths):
     for p in paths:
         if os.path.isdir(p):
@@ -126,6 +134,8 @@ class Run:
             o += 16 + w * h
 
 
+# Run one job on one ROM set and return its Run. Everything random or slow in
+# VICE is switched off, so that two runs with the same ROMs are the same.
 def emulate(job, which, out, skew=0):
     env = dict(os.environ, OL_OUT=out, OL_SCRIPT=out + ".in", OL_SKEW=str(skew))
     open(out + ".in", "w").write(script())
@@ -136,12 +146,15 @@ def emulate(job, which, out, skew=0):
         env.update(OL_SYNC="cart")
         args = ["-cartcrt", job["crt"]]
     kernal, basic = ROMS[which]
+    # stop it after 170 seconds, whatever it does
     subprocess.run(["timeout", "-k", "2", "170", VICE + "/src/x64sc",
                     "-directory", VICE + "/data", "-console", "-config", "/dev/null",
                     "-kernal", kernal, "-basic", basic, "-chargen", OURS + "/synth-chargen.bin",
                     "-warp", "+sound", "-seed", "1", "-drive8type", "0", "-jamaction", "1",
                     "-raminitrandomchance", "0"] + args,
                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Keep the results compressed (memory dumps are mostly zeros) and delete
+    # the others.
     for f in glob.glob(glob.escape(out) + ".*"):
         if f.rsplit(".", 1)[1] in ("hash", "exec", "log", "shots", "ram"):
             data = zlib.compress(open(f, "rb").read(), 1)
@@ -155,20 +168,23 @@ def compare(a, b):
     """same: share of frames with the same picture and sound registers;
     code: share of the program's addresses that ran in both runs; pix: share
     of equal pixels in each saved screen."""
-    n = min(len(a.hash), len(b.hash))
-    differ = np.nonzero(a.hash[:n] != b.hash[:n])[0]
-    ea, eb = (a.exec & 1) > 0, (b.exec & 1) > 0
+    n = min(len(a.hash), len(b.hash))  # the frames both runs have
+    differ = np.nonzero(a.hash[:n] != b.hash[:n])[0]  # the frames that look or sound different
+    ea, eb = (a.exec & 1) > 0, (b.exec & 1) > 0  # bit 0: run outside ROM
     return {"first": int(differ[0]) if len(differ) else -1,
             "same": round(1 - len(differ) / max(n, 1), 4),
             "code": round(float((ea & eb).sum() / max(1, (ea | eb).sum())), 4),
             "pix": [round(float((x == y).mean()), 3) if x.shape == y.shape else 0.0
                     for (_, x), (_, y) in zip(a.shots, b.shots)]}
 
+# The runs count as the same when nearly every frame is, or when the saved
+# screens and the code that ran are.
 
 def alike(c):
     return c["same"] >= .98 or (min(c["pix"] or [0]) >= .97 and c["code"] >= .98)
 
 
+# Run and compare one job, unless its result is there already.
 def one(job, out):
     result = os.path.join(out, job["id"] + ".json")
     if os.path.exists(result):
@@ -176,8 +192,12 @@ def one(job, out):
     stock = os.path.join(out, "stock", job["id"])
     res = {"id": job["id"], "name": job["name"]}
     try:
+        # the stock run is only made once
         a = Run(stock) if os.path.exists(stock + ".shots") else emulate(job, "stock", stock)
         c = res["ours"] = compare(a, emulate(job, "ours", os.path.join(out, job["id"])))
+        # Any delay shifts what a game takes from a timer or the raster. So
+        # run the stock ROMs again, started a little later, to see how much
+        # that changes.
         if not alike(c):        # does a delay alone change the stock run as much?
             res["delay"] = []
             for skew in SKEWS:
@@ -190,6 +210,8 @@ def one(job, out):
     json.dump(res, open(result, "w"))
 
 
+# same; delay (differs no more than the delayed stock runs do); look (needs a
+# person); or error.
 def verdict(r):
     if "error" in r:
         return "error"
@@ -201,6 +223,7 @@ def verdict(r):
     return "delay" if min(c["pix"] or [0]) >= pix - .05 and c["code"] >= code - .05 else "look"
 
 
+# Count the verdicts and list the programs to look at, worst first.
 def report(out):
     rs = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(glob.escape(out), "*.json")))]
     count = {}
@@ -218,6 +241,8 @@ def report(out):
             print(r["id"], r["error"], r["name"])
 
 
+# The saved screens side by side, half size, stock above ours, with a white
+# line between the programs.
 def sheet(out, picture, ids):
     from PIL import Image
     colours = np.array([(0, 0, 0), (255, 255, 255), (136, 57, 50), (103, 182, 189), (139, 63, 150),
@@ -233,6 +258,7 @@ def sheet(out, picture, ids):
     Image.fromarray(np.concatenate(rows, 0)).save(picture)
 
 
+# The command line; see the top.
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -256,7 +282,7 @@ def main():
     elif a.cmd == "run":
         os.makedirs(os.path.join(a.out, "stock"), exist_ok=True)
         jobs = [j for j in jobs_from(a.games) if not a.only or j["id"] in a.only.split(",")]
-        with ThreadPoolExecutor(a.j) as pool:
+        with ThreadPoolExecutor(a.j) as pool:  # VICE does the work, so threads are enough
             list(pool.map(lambda j: one(j, a.out), jobs))
         report(a.out)
     elif a.cmd == "report":

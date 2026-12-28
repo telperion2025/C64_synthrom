@@ -125,29 +125,29 @@ rso_ntsc:
     lda rs_rate_hi+$FFFF,x
     sta M51AJB+1
 rso_user:                   ; bit time = (value + 100) * 2 cycles
-    lda M51AJB
+    lda M51AJB              ; the value in $0295/$0296
     clc
-    adc #100
-    sta BAUDOF
-    lda M51AJB+1
-    adc #0
+    adc #100                ; + 100, low byte
+    sta BAUDOF              ; the bit time so far
+    lda M51AJB+1            ; high byte
+    adc #0                  ; with the carry
     asl BAUDOF              ; times 2
     rol a
     sta BAUDOF+1
     lda M51AJB              ; first sample: 1.5 bit times less the NMI's
     clc                     ; way in = bit time + value + 80
-    adc #80
-    tax
-    lda M51AJB+1
-    adc #0
-    tay
-    txa
+    adc #80                 ; + 80, low byte
+    tax                     ; X = low byte
+    lda M51AJB+1            ; high byte
+    adc #0                  ; with the carry
+    tay                     ; Y = high byte
+    txa                     ; low byte again
     clc
-    adc BAUDOF
-    sta RS_B15
-    tya
-    adc BAUDOF+1
-    sta RS_B15+1
+    adc BAUDOF              ; + the bit time
+    sta RS_B15              ; low byte of 1.5 bit times
+    tya                     ; high byte
+    adc BAUDOF+1            ; with the carry
+    sta RS_B15+1            ; the timer's first value when receiving
     lda #0
     sta RSSTAT              ; no errors
     ldx #3                  ; RIDBE, RIDBS, RODBS, RODBE
@@ -186,10 +186,10 @@ rso_open_ok:
 
 ; timers stopped, TXD idle (mark)
 rs_idle:
-    lda #$00
-    sta $DD0E
-    sta $DD0F
-    lda RS_PORT_A
+    lda #$00                ; stop both timers of CIA 2
+    sta $DD0E               ; timer A: the bits sent
+    sta $DD0F               ; timer B: the bits received
+    lda RS_PORT_A           ; the port's other lines stay as they are
     ora #$04                ; TXD = 1
     sta RS_PORT_A
     rts
@@ -206,11 +206,11 @@ rs_lines:
     .byte $2C               ; (BIT abs: skips the LDA)
 rsl_dsr:
     lda #$40                ; status bit 6: no DSR
-    jsr rs_status
-    sec
+    jsr rs_status           ; set it
+    sec                     ; C set: do not send
     rts
 rsl_ok:
-    clc
+    clc                     ; C clear: go on
     rts
 
 ; --- CLOSE ------------------------------------------------------------------
@@ -264,11 +264,11 @@ rs_enable:
     bne rs_set              ; (always)
 rs_disable:
     eor #$FF                ; every bit but these
-    ldx #$7F
-    stx $DD0D
-    and ENABL
+    ldx #$7F                ; bit 7 clear: the bits that are 1 go off
+    stx $DD0D               ; all CIA 2 interrupts off
+    and ENABL               ; those still wanted
 rs_set:
-    sta ENABL
+    sta ENABL               ; remember what is on
     ora #$80                ; bit 7: these sources on
     sta $DD0D
     rts
@@ -286,11 +286,11 @@ rs232_in:
     lda #0
     beq rsi_ret             ; (always)
 rsi_have:
-    lda (RIBUF),y
-    inc RIDBS
+    lda (RIBUF),y           ; the oldest byte in the buffer
+    inc RIDBS               ; it has been read
 rsi_ret:
-    ldy RS_TMP
-    clc
+    ldy RS_TMP              ; Y as it was
+    clc                     ; no error
     rts
 
 ; --- the NMI side -----------------------------------------------------------
@@ -322,10 +322,10 @@ rtx_next:                   ; frame done: next byte with its start bit
     bcc rtx_put             ; (always)
 ; the buffer is empty: timer and its NMI off
 rtx_idle:
-    lda #$01
-    jsr rs_disable
-    lda #$00
-    sta $DD0E
+    lda #$01                ; the interrupt of timer A
+    jsr rs_disable          ; mask it
+    lda #$00                ; and the timer
+    sta $DD0E               ; stopped
     rts
 
 ; A = count of 1 bits -> A = the parity bit (0/1) for the command's parity
@@ -349,21 +349,21 @@ rsp_fixed:
 ; The frame starts as all 1s, which is what stop bits are; so only a 0 parity
 ; bit has to be put in.
 rs_frame:
-    ldx RS_WL
-    ora rs_wl_mask,x
-    sta RS_TXL
-    lda #$FF
-    sta RS_TXH
-    lda M51CDR
+    ldx RS_WL               ; X = the word length index
+    ora rs_wl_mask,x        ; 1s above the data bits: stop bits
+    sta RS_TXL              ; low byte of the frame
+    lda #$FF                ; the rest of the frame
+    sta RS_TXH              ; all 1s
+    lda M51CDR              ; the command register
     and #$20                ; bit 5: parity on?
     beq rsf_done
     lda RS_TXL              ; count the data's 1 bits
     eor rs_wl_mask,x        ; without the filled-in 1s
-    ldy #0
+    ldy #0                  ; Y counts the 1 bits
 rsf_cnt:
-    lsr a
-    bcc rsf_c0
-    iny
+    lsr a                   ; the next bit into C
+    bcc rsf_c0              ; it is 0
+    iny                     ; one more
 rsf_c0:
     cmp #0                  ; until no bit is left
     bne rsf_cnt
@@ -430,10 +430,10 @@ rs_rx_bit:
 rrx_data:
     txa
     beq rrx_d0              ; a 0 bit: nothing to add
-    lda RS_RXM
-    ora RS_RXD
-    sta RS_RXD
-    inc RS_RX1
+    lda RS_RXM              ; this bit's place in the byte
+    ora RS_RXD              ; a 1 there
+    sta RS_RXD              ; the byte so far
+    inc RS_RX1              ; count the 1s, for the parity
 rrx_d0:
     asl RS_RXM              ; the next bit's place
 rrx_ret:

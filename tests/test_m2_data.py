@@ -3,6 +3,7 @@
 import os
 import sys
 
+# The modules under test are in tools/.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 
 from cbm_float import CbmFloat
@@ -23,6 +24,7 @@ def test_known_encodings():
     assert CbmFloat().to_bytes() == bytes(5)
 
 
+# One example for each operation, with signs.
 def test_arithmetic():
     assert abs(f(1.0).add(f(2.0)).to_float() - 3.0) < 1e-6
     assert abs(f(2.0).mul(f(3.0)).to_float() - 6.0) < 1e-6
@@ -35,12 +37,15 @@ def test_arithmetic():
     assert f(-3.0).cmp(f(2.0)) == -1
 
 
+# Whole numbers there and back.
 def test_int_conversion():
     assert CbmFloat.from_int(42).to_int() == 42
     assert CbmFloat.from_int(-7).to_int() == -7
     assert CbmFloat.from_int(0).to_bytes() == bytes(5)
 
 
+# A few tokens by their published value, and the number of them ($80-$CB and
+# pi).
 def test_token_table():
     assert TOKENS[0x80] == "END"
     assert TOKENS[0xCB] == "GO"
@@ -56,20 +61,25 @@ def test_token_table():
     assert PRINT_ABBREV["?"] == 0x99
 
 
+# Whole statements as the bytes that end up in memory.
 def test_token_bytes_per_prg():
     from basic_line import tokenize
-    assert tokenize("SYS 2061") == bytes([0x9E, 0x20, 0x32, 0x30, 0x36, 0x31])
+    assert tokenize("SYS 2061") == bytes([0x9E, 0x20, 0x32, 0x30, 0x36, 0x31])  # "2061" stays text
     assert tokenize("GO TO") == bytes([0xCB, 0x20, 0xA4])
     assert tokenize("PRINT POS(0)") == bytes([0x99, 0x20, 0xB9, 0x28, 0x30, 0x29])
     assert tokenize("MID$") == bytes([0xCA])
 
 
+# The messages are there, and none twice.
 def test_error_table():
     assert "SYNTAX ERROR" in ERRORS
     assert "UNDEF'D STATEMENT" in ERRORS
     assert len(ERRORS) == len(set(ERRORS))
 
 
+# Run every function here whose name starts with test_, in the order of the
+# names, and count the failures. The exit code is 1 when one failed, which
+# stops make.
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0

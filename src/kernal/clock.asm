@@ -15,9 +15,9 @@ do_settim:
 ; RDTIM: read the jiffy clock.
 ; Out: A = low byte, X = middle, Y = high (the order SETTIM takes).
 do_rdtim:
-    lda $A2
-    ldx $A1
-    ldy $A0
+    lda $A2                 ; low byte (counts jiffies)
+    ldx $A1                 ; middle byte (256 jiffies)
+    ldy $A0                 ; high byte
     rts
 
 ; UDTIM: one tick. The IRQ calls this 60 times a second; a program that
@@ -39,7 +39,7 @@ udt_day:
     bcc udt_stop            ; below it: the time stands
 ; a full day has gone by: start again from midnight
 udt_zero:
-    lda #0
+    lda #0                  ; midnight: all three bytes 0
     sta $A2
     sta $A1
     sta $A0

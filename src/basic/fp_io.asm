@@ -21,7 +21,7 @@ fp_qint:
     bpl fq_fill
     dex                     ; X = $FF: -1
 fq_fill:
-    stx $62
+    stx $62                 ; the same byte in all four
     stx $63
     stx $64
     stx $65
@@ -42,25 +42,25 @@ fq_bytes:
     lda $65
     ora FPTMP
     sta FPTMP               ; remember what falls out
-    lda $64
+    lda $64                 ; one byte to the right
     sta $65
-    lda $63
+    lda $63                 ; the next one
     sta $64
-    lda $62
+    lda $62                 ; and the next
     sta $63
-    lda #0
+    lda #0                  ; zeros come in at the top
     sta $62
-    txa
+    txa                     ; the places that are left
     sbc #8                  ; (C set from the CPX)
     tax
-    jmp fq_bytes
+    jmp fq_bytes            ; a whole byte again?
 fq_bits:
-    dex
-    bmi fq_shifted
-    lsr $62
-    ror $63
-    ror $64
-    ror $65
+    dex                     ; one place less
+    bmi fq_shifted          ; none left
+    lsr $62                 ; all 32 bits one place right
+    ror $63                 ; the bit that falls out
+    ror $64                 ; of one byte
+    ror $65                 ; goes into the next
     bcc fq_bits             ; a 0 fell out
     inc FPTMP
     bne fq_bits
@@ -74,12 +74,12 @@ fq_shifted:
     jsr fp_inc32
 fq_neg:
 fp_neg32:                   ; $62-$65 = -$62-$65
-    sec
+    sec                     ; 0 - the number
     lda #0
-    sbc $65
+    sbc $65                 ; the lowest byte first
     sta $65
     lda #0
-    sbc $64
+    sbc $64                 ; with the borrow
     sta $64
     lda #0
     sbc $63
@@ -119,18 +119,18 @@ fp_mul10:
     jsr fp_round
     jsr fp_facarg           ; ARG = FAC
     lda FACEXP
-    beq fm10_done
+    beq fm10_done           ; 0 * 10 = 0
     clc
-    adc #2
-    bcs fm10_over
+    adc #2                  ; the exponent + 2
+    bcs fm10_over           ; too large
     sta FACEXP              ; FAC * 4
     jsr fp_add              ; FAC * 4 + FAC
     inc FACEXP              ; times 2
-    beq fm10_over
+    beq fm10_over           ; past $FF: too large
 fm10_done:
     rts
 fm10_over:
-    jmp fp_overflow
+    jmp fp_overflow         ; ?OVERFLOW
 
 ; FAC = FAC / 10 (FAC rounded first)
 fp_div10:
@@ -148,8 +148,8 @@ fp_movaf:
 fp_facarg:
     ldx #6                  ; exponent, mantissa, sign
 ffa_copy:
-    lda FACEXP+$FFFF,x
-    sta ARGEXP+$FFFF,x
+    lda FACEXP+$FFFF,x      ; (FACEXP - 1 + X)
+    sta ARGEXP+$FFFF,x      ; (ARGEXP - 1 + X)
     dex
     bne ffa_copy
     stx ARGOV               ; X = 0
@@ -163,9 +163,9 @@ fn_str:
     jsr fp_fout             ; A/Y = the text, ending in 0
 ; a new temporary string holding the zero-terminated text at A/Y
 str_text:
-    sta INDEX
-    sty INDEX+1
-    ldy #$FF
+    sta INDEX               ; its address
+    sty INDEX+1             ; high byte
+    ldy #$FF                ; Y = 0 after the INY
 st_len:
     iny                     ; look for the 0
     lda (INDEX),y

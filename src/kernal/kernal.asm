@@ -212,9 +212,9 @@ scr_home:                   ; cursor to row 0, column 0
 .org $FD2F
     .byte 0                 ; (keeps the table apart from the code before it)
 vec_defaults:
-    .word irq_main, $FE66, $FE47, $F34A, $F291, $F20E ; IRQ, BRK, NMI, OPEN, CLOSE, CHKIN
-    .word $F250, $F333, $F157, $F1CA, do_stop, do_getin ; CHKOUT, CLRCHN, CHRIN, CHROUT, STOP, GETIN
-    .word $F32F, $FE66, $F4A5, $F5ED ; CLALL, warm start, LOAD, SAVE
+    .word irq_main, $FE66, $FE47, $F34A, $F291, $F20E
+    .word $F250, $F333, $F157, $F1CA, do_stop, do_getin
+    .word $F32F, $FE66, $F4A5, $F5ED
 .org $FD15
 
 ; RESTOR: put the default vectors back. It is VECTOR with C clear and X/Y
@@ -451,8 +451,8 @@ scnkey_impl:
     sta LSTX                ; LSTX = 64: the previous key has been let go
 ; leave with column 7 selected, where the STOP check reads
 scn_col7:
-    lda #$7F
-    sta $DC00
+    lda #$7F                ; bit 7 low: column 7
+    sta $DC00               ; selected on CIA 1 port A
     rts
 scn_some:
     ldx #0                  ; column 0
@@ -585,10 +585,10 @@ scn_same:
     ldx #3                  ; otherwise only the four in rpt_codes
 sr_find:
     cmp rpt_codes,x         ; compare the key's code
-    beq scn_rpt
-    dex
+    beq scn_rpt             ; it is one of those that repeat
+    dex                     ; the next of them
     bpl sr_find
-    rts
+    rts                     ; not one of them: no repeat
 scn_rpt:
     lda DELAY               ; still in the first, longer pause?
     beq sr_count
@@ -735,9 +735,9 @@ ch_ctl_next:
 ch_colour:
     ldx #15                 ; 16 colours, last one first
 ch_colour_find:
-    cmp colour_codes,x
-    beq ch_colour_got
-    dex
+    cmp colour_codes,x      ; is it this colour's code?
+    beq ch_colour_got       ; yes: X is the colour number
+    dex                     ; try the next one
     bpl ch_colour_find
     rts                     ; (N set from the DEX: X = $FF)
 ch_colour_got:
@@ -925,10 +925,10 @@ ch_ins_loop:
 ; the cursor cell becomes a space in the current colour
 ch_ins_gap:
     inc INSRT               ; one more character to fill in
-    lda #$20
-    sta (PNT),y
-    lda COLOR
-    sta (USER),y
+    lda #$20                ; a space
+    sta (PNT),y             ; on the screen at the cursor
+    lda COLOR               ; the current colour
+    sta (USER),y            ; for its cell in colour RAM
 ch_ins_done:
     rts
 ; PNT ($D1) and USER ($F3) point at the cursor row's screen and colour line
@@ -1302,11 +1302,11 @@ kbd_chrin:
     jsr kc_main             ; A = the next character of the line
 kc_regs:                    ; X and Y as they were
     sta SCRTMP              ; keep A while the stack is unwound
-    pla
+    pla                     ; X as it was
     tax
-    pla
+    pla                     ; Y as it was
     tay
-    lda SCRTMP
+    lda SCRTMP              ; A = the character
     clc                     ; no error
     rts
 .pin $E628, kc_reread
@@ -1366,10 +1366,10 @@ kc_first:
     inc ROW                 ; leave the cursor on the second row
 kc_trim:                    ; without the trailing spaces
     lda (PNT),y             ; (PNT),y reaches both rows, up to Y = 79
-    cmp #$20
-    bne kc_end
-    dey
-    bpl kc_trim
+    cmp #$20                ; a space?
+    bne kc_end              ; no: this is the last character
+    dey                     ; one column to the left
+    bpl kc_trim             ; down to column 0
 kc_end:
     iny                     ; one past the last character
     sty INDX
@@ -1413,16 +1413,16 @@ kc_q:                       ; reversed inside quotes: a control code
 ; A quote turns quote mode over; also used by the printing side.
 kc_got:
     cmp #$22                ; the quote character
-    bne kc_out
-    pha
-    lda QTSW
-    eor #1
+    bne kc_out              ; no quote
+    pha                     ; keep the character
+    lda QTSW                ; the quote flag
+    eor #1                  ; turned round: in or out of quotes
     sta QTSW
-    pla
+    pla                     ; the character again
 kc_out:
     cmp #$DE                ; pi reads as $FF, the code BASIC knows it by
-    bne kc_nopi
-    lda #$FF
+    bne kc_nopi             ; no
+    lda #$FF                ; the code BASIC has for it
 kc_nopi:
     rts
 kc_done:
@@ -1548,11 +1548,11 @@ stop_ret:
 .org $FEBC
 nmi_exit:
     pla                     ; Y, X and A as the handler pushed them
-    tay
+    tay                     ; Y back
     pla
-    tax
-    pla
-    rti
+    tax                     ; X back
+    pla                     ; A back
+    rti                     ; back to the interrupted program
 
 ; the routines behind the RAM vectors, where memory maps put them: programs
 ; jump to them, and patch or compare the vectors
@@ -1697,11 +1697,11 @@ cold_ready:
 .org $FF48
 irq_entry:
     pha                     ; save A, X and Y
-    txa
+    txa                     ; X
     pha
-    tya
+    tya                     ; Y
     pha
-    tsx
+    tsx                     ; X = the stack pointer
     lda $0104,x             ; P, below the three registers on the stack
     and #$10                ; the B flag tells BRK from an interrupt
     bne brk_dispatch

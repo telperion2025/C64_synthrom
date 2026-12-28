@@ -30,11 +30,11 @@ gt_body:
     bcc gt_num
     jmp syntax_err          ; anything else is ?SYNTAX ERROR
 gt_num:
-    jsr fac_byte
-    jmp gt_store
+    jsr fac_byte            ; FAC = the digit
+    jmp gt_store            ; into the variable
 gt_str:
-    tax
-    beq gt_empty
+    tax                     ; X = the character; 0: none
+    beq gt_empty            ; no key: an empty string
     jsr chr_str             ; a one-character string
     jmp gt_store
 gt_empty:

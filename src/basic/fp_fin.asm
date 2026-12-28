@@ -79,10 +79,10 @@ fi_edig:
     bcs fi_edone
     and #$0F                ; FOEXP = FOEXP * 10 + digit; past two digits
     sta FPTMP               ; it is held at 60 (beyond any float)
-    lda FOEXP
-    cmp #10
-    bcc fi_emul
-    lda #60
+    lda FOEXP               ; the exponent so far
+    cmp #10                 ; two digits already?
+    bcc fi_emul             ; no
+    lda #60                 ; enough to overflow, or to become 0
     sta FOEXP
     bne fi_enext
 fi_emul:
@@ -90,11 +90,11 @@ fi_emul:
     asl a                   ; * 4
     adc FOEXP               ; * 5 (C clear: small numbers)
     asl a                   ; * 10
-    adc FPTMP
+    adc FPTMP               ; + the digit
     sta FOEXP
 fi_enext:
-    jsr CHRGET
-    jmp fi_edig
+    jsr CHRGET              ; the next character
+    jmp fi_edig             ; a digit, too?
 fi_edone:
     txa                     ; was there a minus?
     bpl fi_scale
@@ -106,18 +106,18 @@ fi_edone:
 fi_scale:
     lda FOEXP               ; places = exponent - digits after the point
     sec
-    sbc FOIDX
-    sta FOEXP
+    sbc FOIDX               ; - the digits after the point
+    sta FOEXP               ; how many tens are missing
 fi_up:
-    lda FOEXP
+    lda FOEXP               ; still to do
     beq fi_sgn              ; 0: it is in place
-    bmi fi_down
-    jsr fp_mul10
+    bmi fi_down             ; negative: divide
+    jsr fp_mul10            ; FAC * 10
     dec FOEXP
     jmp fi_up
 fi_down:
-    jsr fp_div10
-    inc FOEXP
+    jsr fp_div10            ; FAC / 10
+    inc FOEXP               ; up to 0
     bne fi_down
 fi_sgn:
     bit FOFLAG              ; V = bit 6, the minus sign

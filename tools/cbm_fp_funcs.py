@@ -11,6 +11,8 @@ import math
 from cbm_float import CbmFloat
 
 
+# Make a CBM float function from a Python one: convert, compute in double
+# precision, round to the 5-byte format.
 def _wrap(fn):
     def f(x):
         return CbmFloat.from_float(fn(x.to_float()))
@@ -26,6 +28,8 @@ tan = _wrap(math.tan)
 atn = _wrap(math.atan)
 
 
+# A stand-in generator (a linear congruential one) with values from 0 up to 1.
+# It is not the sequence the ROM gives.
 class Rnd:
     def __init__(self, seed=1.0):
         self.state = seed
@@ -35,6 +39,8 @@ class Rnd:
         return self.state / (2.0 ** 31)
 
 
+# RND(x). With no clock in the model, x = 0 and x > 0 both take the next
+# number.
 def rnd(x, rng=None):
     rng = rng or Rnd()
     if x.to_float() == 0:

@@ -10,8 +10,8 @@ c_chrget:
     bpl c_chrget
     ldx #3                  ; the conversion vectors at $03-$06
 c_adray:
-    lda adray_init,x
-    sta ADRAY1,x
+    lda adray_init,x        ; low and high bytes of both
+    sta ADRAY1,x            ; into $03-$06
     dex
     bpl c_adray
     lda #$4C                ; USR: JMP to ?ILLEGAL QUANTITY until set
@@ -37,10 +37,10 @@ c_adray:
     sty PTRA+1
     inx                     ; the program starts one byte further on
     bne c_bot
-    iny
+    iny                     ; a carry into the high byte
 c_bot:
-    stx TXTTAB
-    sty TXTTAB+1
+    stx TXTTAB              ; low byte
+    sty TXTTAB+1            ; high byte
     lda #0                  ; the byte before the program must be 0
     tay
     tax                     ; (programs use X = 0)
@@ -49,8 +49,8 @@ c_bot:
 init_vec:
     ldx #11                 ; the BASIC vectors $0300-$030B
 c_vec:
-    lda vec_init,x
-    sta IERROR,x
+    lda vec_init,x          ; six addresses
+    sta IERROR,x            ; into the RAM vectors
     dex
     bpl c_vec
     rts

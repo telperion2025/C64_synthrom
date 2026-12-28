@@ -20,10 +20,13 @@ import subprocess
 import sys
 import time
 
+# Where everything is. All files the harness makes go into build/, which git
+# ignores.
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 BUILD = os.path.join(ROOT, "build")
 KERNAL = os.path.join(BUILD, "synth-kernal.bin")
 BASIC = os.path.join(BUILD, "synth-basic.bin")
+# all pixels off: screens are read from RAM, not from pixels
 CHARGEN = os.path.join(BUILD, "blank-chargen.bin")
 SYNTH_CHARGEN = os.path.join(BUILD, "synth-chargen.bin")
 FONT_SRC = os.path.join(ROOT, "src", "chargen", "font.txt")
@@ -40,6 +43,7 @@ if STOCK:
     BASIC = os.path.join(STOCK, "basic-901226-01.bin")
 
 
+# Let the system pick a free TCP port: bind to port 0 and see what came out.
 def free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -56,15 +60,20 @@ def screen_code_to_ascii(b):
     if 0x01 <= b <= 0x1A:
         return chr(0x40 + b)
     if 0x1B <= b <= 0x1F:
-        return "[\\]^_"[b - 0x1B]
+        return "[\\]^_"[b - 0x1B]  # (the C64 has a pound sign, an arrow up and an arrow left here)
     if 0x20 <= b <= 0x3F:
         return chr(b)
-    return "?"
+    return "?"  # a graphics character
 
 
+# Used as `with Vice() as v:`. Entering starts an X server and the emulator,
+# connects to its monitor and lets the machine boot; leaving kills both.
+# Between calls the machine is stopped, whenever a monitor command was the
+# last thing sent; resume() lets it run.
 class Vice:
     """One headless x64sc session driven over the remote monitor."""
 
+    # kernal, basic: other ROMs than the ones under test
     def __init__(self, extra_args=(), boot_s=4.0, kernal=None, basic=None):
         self.kernal = kernal or KERNAL
         self.basic = basic or BASIC
@@ -79,6 +88,7 @@ class Vice:
         if not os.path.exists(CHARGEN):
             with open(CHARGEN, "wb") as f:
                 f.write(bytes(4096))
+        # the output of VICE and of the X server
         self.log = open(os.path.join(BUILD, "vice-%d.log" % self.port), "w")
         # Own X server (not xvfb-run) so key events can be sent to VICE's
         # window with xdotool. Xvfb leads a new process group; x64sc joins
@@ -87,27 +97,31 @@ class Vice:
         self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1024x768x24",
                                       "-nolisten", "tcp"],
                                      stdout=self.log, stderr=subprocess.STDOUT,
-                                     process_group=0)
+                                     process_group=0)  # a group of its own, so that close() gets all
         self.pgid = self.xvfb.pid
         env = dict(os.environ, DISPLAY=self.display)
-        deadline = time.time() + 10
+        deadline = time.time() + 10  # wait until the X server answers
         while subprocess.run(["xdpyinfo"], env=env, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL).returncode:
             if time.time() > deadline:
                 self.close()
                 raise RuntimeError("Xvfb did not start on %s" % self.display)
             time.sleep(0.1)
+        # No settings of the user, no sound, and full speed (-warp).
         cmd = ["x64sc", "-default", "-config", "/dev/null",
                "-kernal", self.kernal, "-basic", self.basic, "-chargen", CHARGEN,
                "-sounddev", "dummy", "-warp",
                "-remotemonitor", "-remotemonitoraddress",
                "ip4://127.0.0.1:%d" % self.port] + self.extra_args
+        # no drive unless the case asks for one: it takes long to boot
         if "-drive8type" not in self.extra_args:
             cmd += ["-drive8type", "0"]
         self.env = env
         self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=self.log, env=env,
                                      stderr=subprocess.STDOUT, process_group=self.pgid)
         deadline = time.time() + 30
+        # VICE opens the monitor port some time after it starts: try until it
+        # answers, or give up after 30 seconds or when VICE has ended.
         while True:
             try:
                 self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=2)
@@ -117,10 +131,12 @@ class Vice:
                     self.close()
                     raise RuntimeError("x64sc remote monitor did not come up")
                 time.sleep(0.2)
-        self._drain(0.5)
-        self.resume(self.boot_s)
+        self._drain(0.5)  # the monitor's greeting
+        self.resume(self.boot_s)  # the machine boots to READY.
         return self
 
+    # A display number no living X server uses. Old lock files of servers that
+    # were killed are cleared away.
     @staticmethod
     def _free_display():
         for n in range(90, 400):
@@ -128,7 +144,7 @@ class Vice:
             if os.path.exists(lock):
                 try:
                     pid = int(open(lock).read().strip())
-                    os.kill(pid, 0)
+                    os.kill(pid, 0)  # signal 0 only asks whether the process exists
                     continue                    # a live X server owns it
                 except (ValueError, ProcessLookupError, PermissionError, OSError):
                     pass                        # stale lock from a killed Xvfb
@@ -171,6 +187,8 @@ class Vice:
         self.xvfb = None
 
     # -- monitor ---------------------------------------------------------
+    # Read what the monitor sends until it has been quiet for quiet_s seconds.
+    # (There is no reliable end mark: the prompt comes without a newline.)
     def _drain(self, quiet_s):
         out = b""
         self.sock.settimeout(quiet_s)
@@ -191,16 +209,20 @@ class Vice:
 
     def resume(self, seconds):
         """Let the machine run (warp) for roughly this many host seconds."""
-        self.sock.sendall(b"x\n")
+        self.sock.sendall(b"x\n")  # x: leave the monitor
         time.sleep(seconds)
         self._drain(0.2)
 
+    # Memory from start to end, end included, as bytes. The monitor prints
+    # lines like ">C:0400  20 20 ...  text"; only as many numbers as are
+    # wanted are taken from each, so that the text at the end is never read as
+    # data.
     def mem(self, start, end):
         out = self.cmd("m %04x %04x" % (start, end))
         data = {}
         for ln in out.splitlines():
             k = ln.find(">C:")
-            if k < 0:
+            if k < 0:  # other output in between
                 continue
             ln = ln[k:]
             addr = int(ln[3:7], 16)
@@ -213,9 +235,11 @@ class Vice:
             raise RuntimeError("monitor read short at $%04x" % missing[0])
         return bytes(data[a] for a in range(start, end + 1))
 
+    # Write bytes to memory.
     def poke(self, addr, values):
         self.cmd("> %04x %s" % (addr, " ".join("%02x" % v for v in values)))
 
+    # The line with the CPU registers.
     def regs(self):
         out = self.cmd("r")
         for ln in out.splitlines():
@@ -223,8 +247,10 @@ class Vice:
                 return ln
         return out
 
+    # The text screen as 25 strings, without the spaces at the end.
     def screen(self):
         raw = self.mem(0x0400, 0x07E7)
+        # 40 columns to a row
         return ["".join(screen_code_to_ascii(b) for b in raw[r * 40:(r + 1) * 40]).rstrip()
                 for r in range(25)]
 
@@ -234,8 +260,8 @@ class Vice:
         text = text.replace("\n", "\r")
         while text:
             chunk, text = text[:10], text[10:]
-            self.poke(0x0277, [ord(c) for c in chunk])
-            self.poke(0x00C6, [len(chunk)])
+            self.poke(0x0277, [ord(c) for c in chunk])  # the keyboard buffer
+            self.poke(0x00C6, [len(chunk)])  # the number of keys in it: the ROM sees them now
             self.resume(run_s)
 
     def press_keys(self, keys, hold_s=0.15, gap_s=0.15):
@@ -281,6 +307,7 @@ class Vice:
             time.sleep(gap_s)
         time.sleep(0.5)
 
+    # Format 2 of the monitor's screenshot command is PNG.
     def screenshot(self, path):
         self.cmd('screenshot "%s" 2' % path, quiet_s=1.0)
 
@@ -293,19 +320,23 @@ def read_png_rgb(path):
         data = f.read()
     assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
     pos, idat, w = 8, b"", 0
+    # A PNG is a list of chunks: length, type, data, checksum.
     while pos < len(data):
         n, typ = struct.unpack(">I4s", data[pos:pos + 8])
         body = data[pos + 8:pos + 8 + n]
         if typ == b"IHDR":
             w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
             assert depth == 8 and ctype in (2, 6) and not interlace, "unsupported PNG"
-            bpp = 3 if ctype == 2 else 4
+            bpp = 3 if ctype == 2 else 4  # bytes per pixel
         elif typ == b"IDAT":
-            idat += body
+            idat += body  # the picture may come in several pieces
         pos += 12 + n
     raw = zlib.decompress(idat)
     stride = w * bpp
     rows, prev = [], bytearray(stride)
+    # Each row starts with a byte that says how it was filtered: the bytes are
+    # differences to the left neighbour (a), the row above (b), both, or the
+    # Paeth predictor, which picks a, b or c (above left).
     for y in range(h):
         ft = raw[y * (stride + 1)]
         line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
@@ -324,7 +355,7 @@ def read_png_rgb(path):
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
                 line[i] = (line[i] + pr) & 0xFF
-        rows.append([tuple(line[x * bpp:x * bpp + 3]) for x in range(w)])
+        rows.append([tuple(line[x * bpp:x * bpp + 3]) for x in range(w)])  # drop the alpha byte
         prev = line
     return rows
 
@@ -339,6 +370,8 @@ DOS1541_CANDIDATES = [
 ]
 
 
+# Raised by a case that cannot run on this machine. It is reported as SKIP,
+# not as passed.
 class Skip(Exception):
     pass
 
@@ -358,7 +391,7 @@ def test_disk():
     prg = os.path.join(BUILD, "testfile.prg")
     with open(prg, "wb") as f:
         f.write(bytes([0x00, 0x30]) + TESTFILE)
-    for f in (path,):
+    for f in (path,):  # a new disk each time: cases write to it
         if os.path.exists(f):
             os.unlink(f)
     r = subprocess.run(["c1541", "-format", "synth,01", "d64", path,
@@ -371,6 +404,8 @@ def test_disk():
 TESTFILE = bytes((i * 7 + 3) & 0xFF for i in range(700))
 
 
+# VICE options for a real 1541 with its own processor, and no shortcut that
+# would do the KERNAL's work.
 def drive_args(disk=True):
     args = ["-drive8type", "1541", "-drive8truedrive", "+virtualdev8",
             "-dos1541", dos1541()]
@@ -387,6 +422,7 @@ def run_stub(v, body, timeout_s=30):
     return wait_stub(v, timeout_s)
 
 
+# The first half of run_stub(): assemble, write into memory, start.
 def start_stub(v, body):
     src = os.path.join(BUILD, "stub-%d.asm" % v.port)
     out = os.path.join(BUILD, "stub-%d.bin" % v.port)
@@ -398,23 +434,28 @@ def start_stub(v, body):
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "asm6502.py"), src, "-o", out],
                    check=True, stdout=subprocess.DEVNULL)
     code = open(out, "rb").read()
+    # without the zeros at the end (a few more, in case the code ends in one)
     end = len(code.rstrip(b"\x00")) + 3
-    v.poke(0xC100, [0] * 16)
+    v.poke(0xC100, [0] * 16)  # clear the finished mark and the results
     for i in range(0, end, 32):
         v.poke(0xC000 + i, list(code[i:min(end, i + 32)]))
     v.cmd("g c000", quiet_s=0.2)
 
 
+# The second half: look once a second whether the mark is there; then return
+# the 15 result bytes behind it.
 def wait_stub(v, timeout_s=30, flag=0xC100, value=0xAA):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         time.sleep(1.0)
         if v.mem(flag, flag)[0] == value:
             return v.mem(0xC101, 0xC10F)
-        v.resume(0)
+        v.resume(0)  # looking has stopped the machine: go on
     raise AssertionError("stub did not finish; PC: %s" % v.regs())
 
 
+# Pieces of 6502 code for the stubs. This one is SETLFS and SETNAM; the text
+# after "name:" is the file name.
 SETUP = """
     lda #{lfn}
     ldx #{dev}
@@ -426,6 +467,8 @@ SETUP = """
     jsr $FFBD
 """
 
+# Store what a call left: A, X, Y, the flags and ST, in the order the cases
+# look at them.
 SAVE_RESULTS = """
     php
     sta $C101
@@ -438,12 +481,16 @@ SAVE_RESULTS = """
 """
 
 
+# A stub that calls LOAD ($FFD5). verify=1 compares instead; xy is the address
+# for secondary address 0.
 def load_stub(name, sa=1, verify=0, xy=0x0000, dev=8):
     return (SETUP.format(lfn=1, dev=dev, sa=sa, nlen=len(name)) +
             "    lda #%d\n    ldx #$%02X\n    ldy #$%02X\n    jsr $FFD5\n" % (verify, xy & 0xFF, xy >> 8) +
             SAVE_RESULTS + "    jmp stub_end\nname:\n    .text \"%s\"\nstub_end:" % name)
 
 
+# The carry flag in the stored results: set means an error, with its number in
+# A.
 def _carry(res):
     return res[3] & 1
 
@@ -455,6 +502,7 @@ def case_disk_load_byte_exact(v):
     assert not _carry(res), "LOAD returned carry set, A=%d" % res[0]
     end = res[1] | (res[2] << 8)
     assert end == 0x3000 + len(TESTFILE), "end address $%04X" % end
+    # bit 6 EOI must be set; bits 0, 1 (timeouts) and 7 (no device) not
     assert res[4] & 0x40 and not res[4] & 0x83, "ST=$%02X" % res[4]
     got = v.mem(0x3000, 0x3000 + len(TESTFILE) - 1)
     bad = [i for i in range(len(TESTFILE)) if got[i] != TESTFILE[i]]
@@ -464,15 +512,18 @@ def case_disk_load_byte_exact(v):
 def case_disk_load_to_xy_and_verify(v):
     """SA=0 loads at X/Y; VERIFY matches, then reports a changed byte."""
     res = run_stub(v, load_stub("TESTFILE", sa=0, xy=0x4000))
+    # X/Y is the address after the last byte
     assert not _carry(res) and (res[1] | res[2] << 8) == 0x4000 + len(TESTFILE), res.hex()
     assert v.mem(0x4000, 0x4000 + len(TESTFILE) - 1) == TESTFILE, "payload differs"
     res = run_stub(v, load_stub("TESTFILE", sa=0, xy=0x4000, verify=1))
     assert not _carry(res) and not res[4] & 0x10, "verify of equal data: ST=$%02X" % res[4]
-    v.poke(0x4123, [v.mem(0x4123, 0x4123)[0] ^ 0xFF])
+    v.poke(0x4123, [v.mem(0x4123, 0x4123)[0] ^ 0xFF])  # change one byte in memory ...
     res = run_stub(v, load_stub("TESTFILE", sa=0, xy=0x4000, verify=1))
+    # ... and VERIFY has to notice: ST bit 4
     assert res[4] & 0x10, "verify missed a changed byte: ST=$%02X" % res[4]
 
 
+# Error 4 is FILE NOT FOUND.
 def case_disk_file_not_found(v):
     res = run_stub(v, load_stub("NOSUCHFILE"))
     assert _carry(res) and res[0] == 4, "want carry set, A=4; got A=%d P=$%02X" % (res[0], res[3])
@@ -480,8 +531,12 @@ def case_disk_file_not_found(v):
 
 def case_disk_save_then_load(v):
     """SAVE $3000-$30FF as SAVED, then LOAD it back at $5000 (SA=0)."""
+    # (Only the first 32 bytes are set; the rest of the page is saved as it
+    # is.)
     v.poke(0x3000, list(TESTFILE[:32]))
     body = (SETUP.format(lfn=1, dev=8, sa=0, nlen=5) +
+            # SAVE ($FFD8): A is the zero page pointer to the start, X/Y the
+            # end.
             "    lda #$00\n    sta $FB\n    lda #$30\n    sta $FC\n"
             "    lda #$FB\n    ldx #$00\n    ldy #$31\n    jsr $FFD8\n" + SAVE_RESULTS +
             "    jmp stub_end\nname:\n    .text \"SAVED\"\nstub_end:")
@@ -508,7 +563,7 @@ def case_disk_command_channel(v):
 
 def _dir_listing(v):
     """LOAD"$",8 and LIST: the listing lines (between LIST and READY.)."""
-    _basic(v, 'LOAD"$",8', timeout_s=120)
+    _basic(v, 'LOAD"$",8', timeout_s=120)  # the drive's work included
     out = _basic(v, "LIST", 60)
     end = [j for j, ln in enumerate(out) if ln.strip() == "READY."]
     return [ln.rstrip() for ln in out[1:end[0] if end else len(out)] if ln.strip()]
@@ -520,7 +575,7 @@ def case_disk_directory(v):
     hand (SYNTH_ORACLE_ROMS), exactly as the stock ROM lists it."""
     ours = _dir_listing(v)
     assert len(ours) == 3 and '"TESTFILE"' in ours[1] and "BLOCKS FREE" in ours[2], "\n".join(ours)
-    if ORACLE:
+    if ORACLE:  # the exact text only where the stock ROMs are there
         with Vice(extra_args=drive_args(), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
                   basic=os.path.join(ORACLE, "basic-901226-01.bin")) as s:
             stock = _dir_listing(s)
@@ -539,6 +594,7 @@ def case_disk_basic_save_load(v):
     assert out[1].strip() == "DISK" and out[2].strip() == "42", "\n".join(out)
 
 
+# Writes lines of 88 and 89 characters and reads each one back.
 LONG_LINE_PROG = [
     '10 A$="' + "A" * 40 + '"',
     '20 OPEN2,8,2,"LONG,S,W"',
@@ -550,7 +606,7 @@ LONG_LINE_PROG = [
 ]
 
 
-def _long_line_run(v):
+def _long_line_run(v):  # type it in, RUN, and give the screen up to READY.
     v.type_keys("\r".join(LONG_LINE_PROG) + "\r", run_s=2.0)
     out = [ln.rstrip() for ln in _basic(v, "RUN", timeout_s=240)]
     return out[:out.index("READY.") + 1]
@@ -577,6 +633,7 @@ def case_disk_device_not_present(v):
 
 # --- datasette (VICE plays and records .TAP files) -----------------------
 
+# Write pulses to a .TAP file in build/.
 def tape_file(name, pulses):
     import tape
     path = os.path.join(BUILD, name)
@@ -589,6 +646,7 @@ def tape_args(path):
     return ["+virtualdev1", "-1", path]
 
 
+# Write a longer block, 32 bytes a command.
 def poke_block(v, addr, data):
     for i in range(0, len(data), 32):
         v.poke(addr + i, list(data[i:i + 32]))
@@ -606,13 +664,14 @@ def tape_test_tap():
     return tape_file("vice-test.tap", p)
 
 
-SECOND = TESTFILE[::-1][:300]
+SECOND = TESTFILE[::-1][:300]  # a second file with other data: the first one backwards, 300 bytes
 
 
 def tape_play_args():
     return tape_args(tape_test_tap())
 
 
+# An (almost) empty tape to record on.
 def blank_tape():
     import tape
     return tape_file("vice-rec.tap", [tape.SHORT] * 8)
@@ -627,9 +686,10 @@ def tape_reload(v, path):
     (Rewinding needs the motor, which the KERNAL runs only while the
     machine is running; re-attaching is deterministic.)"""
     v.cmd('attach "%s" 1' % path, quiet_s=1.0)
-    v.cmd("tapectrl 1")
+    v.cmd("tapectrl 1")  # 1 is PLAY, 4 RECORD, 0 STOP
 
 
+# LOAD from device 1.
 def tape_load(v, name, sa, xy=0x0000, verify=0):
     return run_stub(v, load_stub(name, sa=sa, dev=1, xy=xy, verify=verify), timeout_s=180)
 
@@ -646,10 +706,11 @@ def case_tape_load_own_address(v):
     assert not _carry(res), _regs(res)
     end = res[1] | (res[2] << 8)
     assert end == 0x3000 + len(TESTFILE), "end address $%04X" % end
-    assert not res[4] & 0xBF, _regs(res)
+    assert not res[4] & 0xBF, _regs(res)  # any ST bit but EOI is an error
     got = v.mem(0x3000, 0x3000 + len(TESTFILE) - 1)
     bad = [i for i in range(len(TESTFILE)) if got[i] != TESTFILE[i]]
     assert not bad, "%d bytes differ, first at +%d" % (len(bad), bad[0])
+    # the header is still in the tape buffer: type 3
     assert v.mem(0x033C, 0x033C)[0] == 3, "tape buffer type $%02X" % v.mem(0x033C, 0x033C)[0]
 
 
@@ -664,6 +725,7 @@ def case_tape_load_by_name(v):
 def case_tape_load_relocated(v):
     """SA 0: a type-1 file loads at X/Y, a type-3 file at its own address."""
     import tape
+    # The same two files the other way round: type 1 first.
     p = []
     for name, start, data, kind in (("RELOC", 0x2000, SECOND, tape.T_PRG),
                                     ("TESTFILE", 0x3000, TESTFILE, tape.T_PRG_ABS)):
@@ -682,6 +744,8 @@ def case_tape_load_low_memory(v):
     """A file at $02A7-$0313, where most commercial tape loaders go: LOAD
     keeps no variables of its own there."""
     import tape
+    # $02A7-$02FF is free memory; from $0300 on are BASIC's vectors, which
+    # have to be loaded with the values they have.
     data = bytes(i * 7 + 1 & 0xFF for i in range(0x59)) + v.mem(0x0300, 0x0313)
     p = tape.block_pulses(tape.header(tape.T_PRG_ABS, 0x02A7, 0x02A7 + len(data), "LOW"), leader=0x6A00)
     p += tape.block_pulses(data, leader=0x1500)
@@ -700,7 +764,7 @@ def case_tape_verify(v):
     res = tape_load(v, "TESTFILE", sa=1, verify=1)
     assert not _carry(res) and not res[4] & 0x10, "verify of equal data: " + _regs(res)
     v.poke(0x3123, [TESTFILE[0x123] ^ 0xFF])
-    tape_reload(v, os.path.join(BUILD, "vice-test.tap"))
+    tape_reload(v, os.path.join(BUILD, "vice-test.tap"))  # back to the start for the second round
     res = tape_load(v, "TESTFILE", sa=1, verify=1)
     assert not _carry(res) and res[4] & 0x10, "verify missed a changed byte: " + _regs(res)
     assert v.mem(0x3123, 0x3123)[0] == TESTFILE[0x123] ^ 0xFF, "VERIFY wrote memory"
@@ -730,7 +794,7 @@ def case_tape_worn(v):
     (the thresholds follow each byte's long pulse). Measured in VICE: ours
     loads 0.70x..1.30x like this; the stock ROM 0.88x..1.06x."""
     for speed in (0.85, 0.92, 1.08, 1.15, 1.25):
-        v.poke(0x3000, list(bytes(32)))
+        v.poke(0x3000, list(bytes(32)))  # clear the start, so that old data cannot pass
         tape_reload(v, worn_tap(speed, flutter=0.03, jitter=24))
         try:
             res = tape_load(v, "TESTFILE", sa=1)
@@ -745,7 +809,7 @@ def case_tape_prompts(v):
     """Direct-mode messages (MSGFLG bit 7): with no key down LOAD asks for
     PLAY and waits; after PLAY it says OK, SEARCHING FOR <name>, FOUND for
     each program header, then LOADING."""
-    v.poke(0x009D, [0x80])
+    v.poke(0x009D, [0x80])  # MSGFLG: messages on, as in direct mode
     start_stub(v, load_stub("SECOND", sa=1, dev=1))
     v.resume(2.0)
     s = v.screen()
@@ -753,7 +817,7 @@ def case_tape_prompts(v):
     assert v.mem(0xC100, 0xC100)[0] != 0xAA, "LOAD did not wait for PLAY"
     v.cmd("tapectrl 1")
     res = wait_stub(v, 180)
-    assert not _carry(res), _regs(res)
+    assert not _carry(res), _regs(res)  # LOAD went on after PLAY
     s = v.screen()
     for text in ("OK", "SEARCHING FOR SECOND", "FOUND TESTFILE", "FOUND SECOND", "LOADING"):
         assert _find(s, text) >= 0, "no %r on screen:\n%s" % (text, "\n".join(s))
@@ -763,6 +827,8 @@ def case_tape_prompts(v):
 # data files: OPEN 1,1,sa,"DATA" / CHROUT or GETIN / CLOSE
 FILE_DATA = bytes((i * 11 + 1) % 255 + 1 for i in range(382))   # no 0 bytes; 2 full blocks
 
+# SETLFS, SETNAM and OPEN for the data file DATA. The flags after OPEN go to
+# $C10D (and $C10C).
 TAPE_OPEN = """
     lda #1
     ldx #1
@@ -782,6 +848,7 @@ TAPE_OPEN = """
 
 def tape_write_stub(n, sa):
     """OPEN, CHKOUT, CHROUT n bytes from $C400, CLRCHN, CLOSE."""
+    # $FB/$FC counts the bytes; the address of each is that plus $C400.
     return (TAPE_OPEN.format(sa=sa, nlen=4) +
             "    ldx #1\n    jsr $FFC9\n    lda #0\n    sta $FB\n    sta $FC\n"
             "tw_loop:\n    lda $FB\n    clc\n    adc #$00\n    sta $FD\n    lda $FC\n    adc #$C4\n"
@@ -796,6 +863,9 @@ def tape_read_stub(limit=600):
     """OPEN, CHKIN, GETIN into $C400.. until ST is not 0; ST of each byte at
     $5000..; count at $C102/$C103."""
     return (TAPE_OPEN.format(sa=0, nlen=4) +
+            # Stop at once when OPEN failed. Else each byte goes to $C400 +
+            # count and its ST to $5000 + count ($C4 + $8C is $50, past the
+            # byte's end).
             "    lda $C10D\n    lsr a\n    bcs tr_end\n"
             "    ldx #1\n    jsr $FFC6\n    lda #0\n    sta $FB\n    sta $FC\n"
             "tr_loop:\n    jsr $FFE4\n    pha\n    lda $FB\n    sta $FD\n    lda $FC\n    clc\n    adc #$C4\n"
@@ -811,11 +881,12 @@ def tape_read_stub(limit=600):
 def tape_read_back(v, want):
     res = run_stub(v, tape_read_stub(), timeout_s=240)
     assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN for reading failed: A=$%02X" % res[0]
-    n = res[1] | res[2] << 8
+    n = res[1] | res[2] << 8  # the count
     got = v.mem(0xC400, 0xC400 + n - 1)
     st = v.mem(0x5000, 0x5000 + n - 1)
     assert got == want, "read %d bytes, want %d; first difference at %s" % (
         n, len(want), next((i for i in range(min(n, len(want))) if got[i] != want[i]), "end"))
+    # Only the last byte may come with EOI.
     assert st[-1] == 0x40 and not any(st[:-1]), "ST per byte: last $%02X, others %s" % (
         st[-1], sorted(set(st[:-1])))
 
@@ -839,23 +910,25 @@ def case_tape_file_write(v):
     import tape
     data = FILE_DATA[:300]
     poke_block(v, 0xC400, data)
-    v.cmd("tapectrl 4")
+    v.cmd("tapectrl 4")  # press RECORD
     res = run_stub(v, tape_write_stub(len(data), sa=2), timeout_s=240)
-    v.cmd("tapectrl 0")
+    v.cmd("tapectrl 0")  # press STOP
     assert not v.mem(0xC10D, 0xC10D)[0] & 1, "OPEN for writing failed: A=$%02X" % res[0]
     flush_tape(v)
     path = os.path.join(BUILD, "vice-rec.tap")
-    blocks = tape.decode_blocks(tape.read_tap(path))
+    blocks = tape.decode_blocks(tape.read_tap(path))  # what is on the tape, read by the Python model
     assert all(ok for _, _, ok in blocks), "bad checksum on tape"
-    firsts = [d for cd, d, ok in blocks if cd == 0x89]
+    firsts = [d for cd, d, ok in blocks if cd == 0x89]  # the first copies
+    # every block has its repeat
     assert [cd for cd, _, _ in blocks] == [0x89, 0x09] * len(firsts), "copies %r" % blocks
     assert firsts[0][0] == 4 and firsts[0][5:21] == b"DATA" + b" " * 12, "header %s" % firsts[0][:21].hex()
-    assert firsts[-1][0] == 5, "no end-of-tape header"
+    assert firsts[-1][0] == 5, "no end-of-tape header"  # 5: end of tape
     assert tape.data_file_bytes(firsts[1:-1]) == data, "data blocks differ"
     tape_reload(v, path)
     tape_read_back(v, data)
 
 
+# The monitor's cycle counter ("sw"), which counts emulated cycles.
 def _stopwatch(v):
     import re
     m = re.search(r"Stopwatch:\s*(\d+)", v.cmd("sw").replace(",", ""))
@@ -869,7 +942,7 @@ def case_tape_found_pause(v):
     to LOADING on screen, of which 9.9 s is the pause).
     Timed in emulated cycles at real speed, polling the screen."""
     v.poke(0x009D, [0x80])
-    v.cmd("warp off")
+    v.cmd("warp off")  # real speed: the pause is about time
     v.cmd("tapectrl 1")
     start_stub(v, load_stub("TESTFILE", sa=1, dev=1))
     v.cmd("sw reset")
@@ -881,9 +954,10 @@ def case_tape_found_pause(v):
         if found is None and _find(s, "FOUND TESTFILE") >= 0:
             found = _stopwatch(v)
             motor = v.mem(0x0001, 0x0001)[0]
+            # $01 bit 5 set: motor off
             assert motor & 0x20, "motor still on after FOUND ($01=$%02X)" % motor
         if found is not None and _find(s, "LOADING") >= 0:
-            pause = (_stopwatch(v) - found) / 985248.0
+            pause = (_stopwatch(v) - found) / 985248.0  # cycles to seconds (PAL: 985,248 a second)
             v.cmd("warp on")
             print("    FOUND to LOADING: %.1f s" % pause)
             assert 8.5 < pause < 12.5, "FOUND pause %.1f s" % pause
@@ -893,6 +967,9 @@ def case_tape_found_pause(v):
 
 
 # data files: OPEN 1,1,sa,"DATA" / CHROUT or GETIN / CLOSE
+# From here to case_tape_file_write the code repeats the block above word for
+# word. Python uses the later definition; the two are the same, so which one
+# runs makes no difference.
 FILE_DATA = bytes((i * 11 + 1) % 255 + 1 for i in range(382))   # no 0 bytes; 2 full blocks
 
 TAPE_OPEN = """
@@ -988,6 +1065,7 @@ def case_tape_file_write(v):
     tape_read_back(v, data)
 
 
+# A stub that calls SAVE for start..end-1.
 def save_stub(name, start, end, sa=0, dev=1):
     return (SETUP.format(lfn=1, dev=dev, sa=sa, nlen=len(name)) +
             "    lda #$%02X\n    sta $FB\n    lda #$%02X\n    sta $FC\n" % (start & 0xFF, start >> 8) +
@@ -1003,7 +1081,7 @@ def tape_save(v, sa=0):
     poke_block(v, 0x3000, SAVE_DATA)
     v.cmd("tapectrl 4")
     res = run_stub(v, save_stub("SAVED", 0x3000, 0x3000 + len(SAVE_DATA), sa=sa), timeout_s=180)
-    v.cmd("tapectrl 0")
+    v.cmd("tapectrl 0")  # STOP, or the recording would go on
     return res
 
 
@@ -1021,13 +1099,15 @@ def case_tape_save_format(v):
     res = tape_save(v, sa=3)
     assert not _carry(res), "SAVE carry set, A=%d ST=$%02X" % (res[0], res[4])
     flush_tape(v)
-    pulses = tape.read_tap(os.path.join(BUILD, "vice-rec.tap"))
+    pulses = tape.read_tap(os.path.join(BUILD, "vice-rec.tap"))  # look at the file VICE wrote
     blocks = tape.decode_blocks(pulses)
+    # what each block should be: countdown, length, checksum
     kinds = [(cd, len(d), ok) for cd, d, ok in blocks]
     want = [(0x89, 192, True), (0x09, 192, True), (0x89, 300, True), (0x09, 300, True),
             (0x89, 192, True), (0x09, 192, True)]
     assert kinds == want, "blocks on tape: %r" % kinds
     hdr = blocks[0][1]
+    # Type 3, start $3000, end $312C (one past the last byte).
     assert hdr[:5] == bytes([3, 0x00, 0x30, 0x2C, 0x31]), "header %s" % hdr[:5].hex()
     assert hdr[5:21] == b"SAVED" + b" " * 11, "name field %r" % hdr[5:21]
     assert blocks[2][1] == SAVE_DATA, "data block differs"
@@ -1053,6 +1133,7 @@ def case_tape_stock_recorded(v):
     (OPEN 1,1,2, 300 bytes); ours LOADs the program and reads the file."""
     if not ORACLE:
         raise Skip("no stock ROMs to record with (set SYNTH_ORACLE_ROMS)")
+    # The stock ROM records in a VICE of its own ...
     import tape
     path = tape_file("vice-stockrec.tap", [tape.SHORT] * 8)
     data = FILE_DATA[:300]
@@ -1065,6 +1146,7 @@ def case_tape_stock_recorded(v):
         run_stub(s, tape_write_stub(len(data), sa=2), timeout_s=240)
         s.cmd("tapectrl 0")
         flush_tape(s)
+    # ... and ours reads that tape.
     tape_reload(v, path)
     res = tape_load(v, "SAVED", sa=0, xy=0x5000)
     assert not _carry(res) and (res[1] | res[2] << 8) == 0x5000 + len(SAVE_DATA), _regs(res)
@@ -1082,6 +1164,8 @@ WILD_DRAX = ("draxcaught.tap",
              "d5ff0ca480ba2bd4088fa027ffd50669eb169fcbbee6f12f99950e89311fc4af")
 
 
+# Fetch a file once and keep it; its SHA-256 has to be the pinned one, whether
+# it was just fetched or found in build/wild.
 def fetch_wild(entry):
     import hashlib
     import urllib.request
@@ -1114,6 +1198,8 @@ WILD_GAMEFW = ("gameframework-example.d64",
                "8e462065a0d537647ef0191df811316a49525427339aea5b7cf3d70fe7fa90d4")
 
 
+# Boot a disk as a user would, let it run for `seconds` and return the
+# picture.
 def _boot_disk(v, disk, seconds, shot):
     v.cmd("attach \"%s\" 8" % disk, quiet_s=1.0)
     v.type_keys('LOAD"*",8,1\r', run_s=1.0)
@@ -1131,7 +1217,7 @@ def case_disk_wild_game(v):
     same game booted on the stock ROMs."""
     disk = fetch_wild(WILD_GAMEFW)
     ours = _boot_disk(v, disk, 25, os.path.join(BUILD, "vice-wild-game.png"))
-    colours = {px for row in ours for px in row}
+    colours = {px for row in ours for px in row}  # all colours in the picture
     assert len(colours) >= 4, "screen looks blank: %d colours" % len(colours)
     if ORACLE:
         with Vice(extra_args=drive_args(disk=False), kernal=os.path.join(ORACLE, "kernal-901227-03.bin"),
@@ -1153,25 +1239,26 @@ def case_tape_wild_drax(v):
     import tape
     path = fetch_wild(WILD_DRAX)
     pulses = tape.read_tap(path)
-    blocks = tape.decode_blocks(pulses)
+    blocks = tape.decode_blocks(pulses)  # first copy of the header is block 0; its data is block 2
     hdr, prg = blocks[0][1], blocks[2][1]
-    start = hdr[1] | hdr[2] << 8
+    start = hdr[1] | hdr[2] << 8  # the load address from the header
     v.cmd("tapectrl 0")
     v.cmd('attach "%s" 1' % path, quiet_s=1.0)
     s = _basic(v, "LOAD", press=1)
     assert _find(s, "FOUND DRAX CAUGHT") >= 0 and _find(s, "ERROR") < 0, "\n".join(s)
     assert v.mem(start, start + len(prg) - 1) == prg, "program differs"
-    end = v.mem(0x2D, 0x2E)
+    end = v.mem(0x2D, 0x2E)  # VARTAB: BASIC knows where the program ends
     assert end[0] | end[1] << 8 == start + len(prg), "VARTAB $%02X%02X" % (end[1], end[0])
-    v.poke(start, [0, 0])
+    v.poke(start, [0, 0])  # spoil the program before the second load
     tape_reload(v, tape_file("vice-wild-worn.tap", tape.worn(pulses, speed=0.9, flutter=0.03,
                                                                    jitter=24)))
     res = tape_load(v, "DRAX", sa=1)
     assert not _carry(res) and not res[4] & 0xBF, "worn: " + _regs(res)
     assert v.mem(start, start + len(prg) - 1) == prg, "worn: program differs"
-    v.cmd("g 080b")
+    v.cmd("g 080b")  # (SYS 2059)
     v.resume(4.0)
     s = v.screen()
+    # The first letter of the title is a graphics character on the screen.
     assert _find(s, "AUGHT IN THE") >= 0 and _find(s, "$1000-$2412") >= 0, "\n".join(s)
 
 
@@ -1181,7 +1268,7 @@ def case_basic_saved_loads_on_stock(v):
     if not ORACLE:
         raise Skip("no stock ROMs to load with (set SYNTH_ORACLE_ROMS)")
     v.type_keys("10 PRINT \"HELLO\"\r20 PRINT 2+3\r", run_s=1.0)
-    _basic(v, 'SAVE"PROG"', press=4)
+    _basic(v, 'SAVE"PROG"', press=4)  # 4: RECORD
     v.cmd("tapectrl 0")
     flush_tape(v)
     rec = os.path.join(BUILD, "vice-rec.tap")
@@ -1209,6 +1296,7 @@ def _basic(v, line, timeout_s=180, press=None):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         s = v.screen()
+        # the line as typed; the last one counts
         at = [j for j, ln in enumerate(s) if ln.strip() == line]
         if at and any(ln.strip() == "READY." for ln in s[at[-1]:]):
             return s[at[-1]:]
@@ -1241,6 +1329,7 @@ def case_basic_save_load(v):
     v.cmd('attach "%s" 1' % rec, quiet_s=1.0)
     s = _basic(v, 'VERIFY"PROG"', press=1)
     tail = [ln.strip() for ln in s]
+    # (the OK after PLAY does not count, so look only behind SEARCHING)
     assert "OK" in tail[tail.index("SEARCHING FOR PROG"):] and \
         not any("ERROR" in ln for ln in tail), "\n".join(s)
     v.type_keys("30 PRINT 1\r", run_s=1.0)       # now memory differs from the tape
@@ -1252,6 +1341,7 @@ def case_basic_save_load(v):
 
 # --- cases ---------------------------------------------------------------
 
+# The first row that contains the text, or -1.
 def _find(lines, text):
     for i, ln in enumerate(lines):
         if text in ln:
@@ -1259,6 +1349,7 @@ def _find(lines, text):
     return -1
 
 
+# The first five rows of the screen after power-on.
 def case_boot_banner_ready(v):
     s = v.screen()
     rows = [ln.strip() for ln in s[:5]]
@@ -1267,6 +1358,7 @@ def case_boot_banner_ready(v):
     assert _find(s, "READY.") >= 0, "\n".join(s)
 
 
+# The clock at $A0-$A2 has the high byte first.
 def case_jiffy_clock_advances(v):
     a = v.mem(0xA0, 0xA2)
     v.resume(1.0)
@@ -1277,6 +1369,7 @@ def case_jiffy_clock_advances(v):
     assert tb - ta > 10, "jiffy clock advanced only %d" % (tb - ta)
 
 
+# A number typed in direct mode; the answer has its sign column first.
 def case_print_expression(v):
     v.type_keys("PRINT 2+3\r")
     s = v.screen()
@@ -1287,6 +1380,7 @@ def case_print_expression(v):
     assert s[i + 2].strip() == "" and "READY." in s[i + 3], "\n".join(s)
 
 
+# A stored line is listed and run.
 def case_program_list_run(v):
     v.type_keys("10 PRINT 7\r")
     v.type_keys("LIST\r")
@@ -1302,6 +1396,7 @@ def case_program_list_run(v):
     assert s[i + 2].strip() == "" and "READY." in s[i + 3], "\n".join(s)
 
 
+# Multiplication, and a line number above 99.
 def case_multiply_and_line_numbers(v):
     v.type_keys("PRINT 12*11\r")
     s = v.screen()
@@ -1330,6 +1425,7 @@ def case_insert_line_between(v):
     assert got == ["HELLO", "2", "3", "", "READY."], "\n".join(s)
 
 
+# Fourteen PRINTs are more than the screen holds.
 def case_screen_scrolls(v):
     for n in range(14):
         v.type_keys("PRINT %d\r" % (n + 1), run_s=0.6)
@@ -1347,6 +1443,8 @@ def case_screen_is_40_columns(v):
     if os.path.exists(path):
         os.unlink(path)
     v.cmd('screenshot "%s" 2' % path, quiet_s=1.5)
+    # Take the colour in the middle of the picture as the background and
+    # measure how far it reaches both ways.
     rows = read_png_rgb(path)
     mid = rows[len(rows) // 2]
     bg = mid[len(mid) // 2]
@@ -1384,11 +1482,13 @@ def case_key_repeat(v):
     """A held SPACE repeats; a held letter does not (RPTFLG 0, the start-up
     value). In warp a tap here lasts seconds of the C64's time."""
     v.press_keys(["a", "space", "b"])
+    # what is on the screen after the last READY.
     text = " ".join(v.screen()).rsplit("READY.", 1)[1].strip()
-    assert text.count("A") == text.count("B") == 1, text
-    assert text.index("B") - text.index("A") > 2, text
+    assert text.count("A") == text.count("B") == 1, text  # the letters came once
+    assert text.index("B") - text.index("A") > 2, text  # more than one space between them
 
 
+# The rows that are not blank, with their numbers.
 def _rows(v):
     return [(i, ln.strip()) for i, ln in enumerate(v.screen()) if ln.strip()]
 
@@ -1399,14 +1499,15 @@ def case_stop_restore_warm_start(v):
     row 1; the program and its variables stay; it also breaks a RUN."""
     v.type_keys("10 PRINT 1\r20 GOTO 20\rA=5\r", run_s=1.0)
     irq = v.mem(0x0314, 0x0315)
-    v.poke(0xD020, [2])
+    v.poke(0xD020, [2])  # a red border, to see whether it is reset
     v.poke(0x0314, [0x81, 0xEA])    # IRQ through the exit only (published $EA81)
-    v.press_keys(["Prior"])
+    v.press_keys(["Prior"])  # Page Up is the RESTORE key
     assert v.mem(0xD020, 0xD020)[0] & 15 == 2, "RESTORE alone reset the border"
     assert v.mem(0x0314, 0x0315) == bytes([0x81, 0xEA]), "RESTORE alone reset $0314"
-    v.press_keys(["Escape+Prior"])
+    v.press_keys(["Escape+Prior"])  # Escape is RUN/STOP; held together
     assert v.mem(0xD020, 0xD020)[0] & 15 == 3, "border not reset"
     assert v.mem(0x0314, 0x0315) == irq, "$0314 is %s" % v.mem(0x0314, 0x0315).hex()
+    # the screen was cleared
     assert _rows(v) == [(1, "READY.")], "screen after warm start: %r" % _rows(v)
     v.type_keys("PRINT A\r", run_s=1.0)
     r = _rows(v)
@@ -1444,7 +1545,7 @@ def case_basic_break_in(v):
     IN <line>, READY.; the program is still there."""
     v.type_keys('10 PRINT "A"\r20 GOTO 10\rRUN\r', run_s=1.0)
     v.resume(1.0)
-    v.press_keys(["Escape"])
+    v.press_keys(["Escape"])  # RUN/STOP
     v.resume(1.0)
     s = [ln.strip() for ln in v.screen()]
     at = max(i for i, ln in enumerate(s) if ln.startswith("BREAK IN "))
@@ -1470,6 +1571,8 @@ def case_basic_sys_registers(v):
     v.poke(0xC000, [0xE8, 0xC8, 0x18, 0x69, 0x10, 0x38, 0x60])   # inx iny clc adc #$10 sec rts
     for line in ("POKE 780,1", "POKE 781,2", "POKE 782,3", "POKE 783,0", "SYS 49152"):
         assert _out(v, line) == [], line
+    # A = 1 + $10, X and Y one more; P has carry set, and bits 4 and 5 as PHP
+    # writes them.
     assert list(v.mem(0x030C, 0x030F)) == [0x11, 3, 4, 0x31], v.mem(0x030C, 0x030F).hex()
     assert _out(v, "PRINT PEEK(781)") == ["3"]
 
@@ -1479,14 +1582,17 @@ def case_basic_usr(v):
     routine gets x in the floating accumulator ($61-$66) and leaves the
     result there."""
     assert _out(v, "PRINT USR(3)") == [ILLQ]
+    # Adding 1 to the exponent doubles the number.
     v.poke(0xC010, [0xE6, 0x61, 0x60])                           # inc $61 (x2); rts
-    assert _out(v, "POKE 785,16") == [] and _out(v, "POKE 786,192") == []
+    assert _out(v, "POKE 785,16") == [] and _out(v, "POKE 786,192") == []  # $C010, low byte first
     assert _out(v, "PRINT USR(21)") == ["42"]
     assert _out(v, "PRINT USR(-5)+1") == ["-9"]
 
 
 def case_basic_wait(v):
     """WAIT address,mask,xor holds until (PEEK EOR xor) AND mask is not 0."""
+    # 49408 is $C100. PEEK is 2 and xor is 2, so bit 1 reads as 0: WAIT has to
+    # go on waiting. With 4 it ends.
     v.poke(0xC100, [2])
     v.type_keys("WAIT 49408,6,2\r", run_s=1.0)
     v.resume(1.0)
@@ -1498,6 +1604,7 @@ def case_basic_wait(v):
     assert "READY." in s[s.index("WAIT 49408,6,2"):], "WAIT did not end:\n" + "\n".join(s)
 
 
+# The jiffy clock as one number.
 def _jiffies(v):
     a = v.mem(0xA0, 0xA2)
     return a[0] << 16 | a[1] << 8 | a[2]
@@ -1508,8 +1615,8 @@ def case_basic_ti_string(v):
     string; another length is an illegal quantity. Like stock only the
     length is checked, so 24:00:00 wraps to 0."""
     assert _out(v, 'TI$="123456"') == []
-    set_at = (12 * 3600 + 34 * 60 + 56) * 60
-    assert 0 <= _jiffies(v) - set_at < 3600, hex(_jiffies(v))
+    set_at = (12 * 3600 + 34 * 60 + 56) * 60  # 12:34:56 in sixtieths of a second
+    assert 0 <= _jiffies(v) - set_at < 3600, hex(_jiffies(v))  # less than a minute has gone by since
     out = _out(v, "PRINT TI$")
     assert len(out) == 1 and len(out[0]) == 6 and out[0].startswith("123"), out
     assert _out(v, 'A$=TI$') == [] and _out(v, "PRINT LEN(A$)") == ["6"]
@@ -1525,6 +1632,7 @@ FP_STOCK_EP = dict(MOVFM=0xBBA2, MOVMF=0xBBD4, FADD=0xB867, FSUB=0xB850, FMULT=0
                    FDIV=0xBB0F, FOUT=0xBDDD, FIN=0xBCF3)
 
 
+# Our own routines from the label file, under the documented names.
 def _fp_ours_ep():
     lbl = {}
     for ln in open(os.path.join(BUILD, "synth-basic.lbl")):
@@ -1538,9 +1646,9 @@ def _fp_ours_ep():
 def _fp_go(v, code, blobs, res, n):
     """Load code at $2000 and data blobs with the monitor's bload, run to
     the end marker, return n bytes from res."""
-    code = list(code) + [0xA9, 0xAA, 0x8D, 0x00, 0xC1]
+    code = list(code) + [0xA9, 0xAA, 0x8D, 0x00, 0xC1]  # lda #$AA, sta $C100: the finished mark
     end = 0x2000 + len(code)
-    code += [0x4C, end & 0xFF, end >> 8]
+    code += [0x4C, end & 0xFF, end >> 8]  # jmp to itself
     for name, addr, data in [("code", 0x2000, bytes(code))] + blobs:
         path = os.path.join(BUILD, "fp-%s-%d.bin" % (name, v.port))
         with open(path, "wb") as f:
@@ -1552,14 +1660,17 @@ def _fp_go(v, code, blobs, res, n):
     return v.mem(res, res + n - 1)
 
 
-def _jsr(a):
+def _jsr(a):  # JSR a
     return [0x20, a & 0xFF, a >> 8]
 
 
-def _ld(p):
+def _ld(p):  # LDA #<p, LDY #>p: the pointer most entries take
     return [0xA9, p & 0xFF, 0xA0, p >> 8]
 
 
+# 80 pairs of numbers, always the same: exponents within 32 powers of two of
+# 1. In about a third of the pairs the second number is nearly the first with
+# the other sign, so that adding them cancels most digits.
 def _fp_vectors():
     import random
     r = random.Random(64)
@@ -1573,6 +1684,8 @@ def _fp_vectors():
     return out
 
 
+# Hold one ROM (its entries in ep) to the Python model: 80 pairs for each of
+# the four operations, then FOUT, then FIN.
 def _fp_check(v, ep, who):
     from cbm_float import CbmFloat, fout, fin
     vecs = _fp_vectors()
@@ -1583,6 +1696,7 @@ def _fp_check(v, ep, who):
         code = []
         for i in range(len(vecs)):
             p, q = 0x5000 + 10 * i, 0x6000 + 5 * i
+            # FAC = b, FAC = a op FAC, store FAC at q (LDX #<q, LDY #>q).
             code += _ld(p + 5) + _jsr(ep["MOVFM"]) + _ld(p) + _jsr(ep[op]) + \
                 [0xA2, q & 0xFF, 0xA0, q >> 8] + _jsr(ep["MOVMF"])
         raw = _fp_go(v, code, [("data", 0x5000, data)], 0x6000, 5 * len(vecs))
@@ -1596,6 +1710,8 @@ def _fp_check(v, ep, who):
     code = []
     for i in range(len(nums)):
         q = 0x6000 + 16 * i
+        # Copy 16 bytes from $0100 to q: LDX #15; LDA $0100,X; STA q,X; DEX;
+        # BPL.
         code += _ld(0x5000 + 5 * i) + _jsr(ep["MOVFM"]) + _jsr(ep["FOUT"]) + \
             [0xA2, 15, 0xBD, 0x00, 0x01, 0x9D, q & 0xFF, q >> 8, 0xCA, 0x10, 0xF7]
     raw = _fp_go(v, code, [("data", 0x5000, b"".join(nums))], 0x6000, 16 * len(nums))
@@ -1614,6 +1730,8 @@ def _fp_check(v, ep, who):
     code = []
     for i, p in enumerate(at):
         q = 0x6000 + 5 * i
+        # Point TXTPTR ($7A) at the text; $0079 (CHRGOT) reads its first
+        # character into A, as FIN expects.
         code += [0xA9, p & 0xFF, 0x85, 0x7A, 0xA9, p >> 8, 0x85, 0x7B] + _jsr(0x0079) + \
             _jsr(ep["FIN"]) + [0xA2, q & 0xFF, 0xA0, q >> 8] + _jsr(ep["MOVMF"])
     raw = _fp_go(v, code, [("text", 0x4000, blob)], 0x6000, 5 * len(texts))
@@ -1664,18 +1782,22 @@ cs_pages:
     return v.mem(0x0000, 0x07FF)
 
 
+# What the start-up calls must have set up.
 def _check_cart_start(m):
-    word = lambda a: m[a] | m[a + 1] << 8
+    word = lambda a: m[a] | m[a + 1] << 8  # two bytes, low byte first
     assert word(0x0314) == 0xEA31, "IRQ vector $%04X" % word(0x0314)
+    # memory from $0800 to $A000, screen at $0400
     assert m[0x0282] == 0x08 and word(0x0283) == 0xA000 and m[0x0288] == 0x04, m[0x0281:0x0289].hex()
     assert m[0x02A6] == 1, "PAL machine not seen ($02A6 = %d)" % m[0x02A6]
     assert m[0x0400:0x07E8] == b" " * 1000, "screen not cleared"
     assert m[0x0286] == 0x0E and m[0x0289] == 10, "text colour, keyboard buffer size"
     assert m[0x00CC] != 0, "the cursor would flash over the cartridge's screen"
     assert word(0x00D1) == 0x0400 and word(0x00F3) == 0xD800 and m[0xD3] == m[0xD6] == 0, "cursor not home"
+    # the BASIC vectors point into the BASIC or KERNAL ROM
     assert all(0xA0 <= hi < 0xC0 or hi >= 0xE0 for hi in m[0x0301:0x030C:2]), m[0x0300:0x030C].hex()
-    assert m[0x0310] == 0x4C, "USR jump"
+    assert m[0x0310] == 0x4C, "USR jump"  # a JMP
     assert word(0x2B) == 0x0801 and word(0x37) == word(0x33) == 0xA000, "BASIC memory bounds"
+    # INC $7A, its first instruction
     assert m[0x73:0x75] == bytes([0xE6, 0x7A]), "CHRGET not in zero page"
 
 
@@ -1698,6 +1820,7 @@ def case_cart_start_entries(v):
     jsr $E453
     jsr $E3BF
 """)
+    # The parts one by one, as Impossible Mission does.
     _check_cart_start(m)
     m = _cart_start(v, """
     jsr $FDA3
@@ -1707,7 +1830,9 @@ def case_cart_start_entries(v):
     jsr $E453
     jsr $E3BF
 """)
+    # The whole routines.
     _check_cart_start(m)
+    # And from there into BASIC, through its warm start vector.
     start_stub(v, "    jsr $E518\n    jsr $E422\n    lda #$AA\n    sta $C100\n    jmp ($A002)")
     v.resume(1.5)
     v.type_keys("PRINT 6*7\r")
@@ -1724,8 +1849,8 @@ def case_restore_cartridge(v):
     v.poke(0xC1F0, [0])
     v.poke(0x8002, [0x00, 0xC2, 0xC3, 0xC2, 0xCD, 0x38, 0x30])  # $C200, "CBM80"
     v.press_keys(["Prior"])
-    v.poke(0x8004, [0])
-    assert v.mem(0xC1F0, 0xC1F0)[0] == 1, "cartridge NMI vector not used"
+    v.poke(0x8004, [0])  # take the signature away again
+    assert v.mem(0xC1F0, 0xC1F0)[0] == 1, "cartridge NMI vector not used"  # the handler counted once
 
 
 def case_reset_cartridge(v):
@@ -1750,6 +1875,7 @@ def _screen_cells(path):
     A pixel is ink when it differs from the background colour."""
     rows = read_png_rgb(path)
     border = rows[0][0]
+    # The text window is all that is not border colour.
     ys = [y for y, r in enumerate(rows) if any(px != border for px in r)]
     xs = [x for x in range(len(rows[0])) if any(r[x] != border for r in rows)]
     y0, x0 = ys[0], xs[0]
@@ -1760,6 +1886,7 @@ def _screen_cells(path):
     for r in range(25):
         for c in range(40):
             cells[(r, c)] = bytes(
+                # One byte for each pixel row, the left pixel in bit 7.
                 sum(0x80 >> x for x in range(8) if rows[y0 + r * 8 + y][x0 + c * 8 + x] != bg)
                 for y in range(8))
     return cells
@@ -1779,10 +1906,11 @@ def _font_case(set_no):
         v.poke(0x00CC, [1])                 # cursor blink off
         for base in range(0, 1000, 64):
             n = min(64, 1000 - base)
+            # Codes 0-255 in reading order, then spaces.
             v.poke(0x0400 + base, [base + i if base + i < 256 else 0x20 for i in range(n)])
             v.poke(0xD800 + base, [1] * n)
         v.resume(0.5)                       # let the VIC draw a frame
-        cur = v.mem(0x00D1, 0x00D6)
+        cur = v.mem(0x00D1, 0x00D6)  # (only for the message)
         path = os.path.join(BUILD, "vice-font-set%d.png" % set_no)
         if os.path.exists(path):
             os.unlink(path)
@@ -1792,7 +1920,7 @@ def _font_case(set_no):
         for code in range(256):
             want = bytes(glyphs[(set_no, code & 0x7F)])
             if code & 0x80:
-                want = bytes(b ^ 0xFF for b in want)
+                want = bytes(b ^ 0xFF for b in want)  # the upper half is the reversed lower half
             got = cells[(code // 40, code % 40)]
             if got != want:
                 bad.append("$%02X" % code)
@@ -1811,10 +1939,10 @@ def case_keyboard_cbm_ctrl_keys(v):
     CTRL+9 turns reverse on, SHIFT+C= switches the character set."""
     v.press_keys(["Tab+k", "Control_L+9", "a"])
     raw = v.mem(0x0400, 0x07E7)
-    row = v.mem(0x00D6, 0x00D6)[0]
+    row = v.mem(0x00D6, 0x00D6)[0]  # the row the cursor is in
     line = list(raw[row * 40:row * 40 + 40])
     assert line[:2] == [0x61, 0x81], "cursor line: %s" % " ".join("%02X" % b for b in line[:8])
-    before = v.mem(0xD018, 0xD018)[0]
+    before = v.mem(0xD018, 0xD018)[0]  # $D018 bit 1 picks the character set
     v.press_keys(["Shift_L+Tab"])
     after = v.mem(0xD018, 0xD018)[0]
     assert before ^ after == 0x02, "$D018 %02X -> %02X" % (before, after)
@@ -1830,6 +1958,7 @@ def _entry_point_case(i):
     return case
 
 
+# One case for each probe in tools/m0_survey.py.
 def _entry_point_cases():
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import m0_survey
@@ -1884,7 +2013,7 @@ def run_acceptance(v, name):
         v.type_keys(answer + "\r", run_s=2.0)
     s = v.screen()
     start = max(i for i, ln in enumerate(s) if ln.strip() == "RUN")
-    out = []
+    out = []  # the lines after RUN
     for ln in s[start + 1:]:
         t = ln.strip()
         if t == "READY.":
@@ -1896,6 +2025,7 @@ def run_acceptance(v, name):
     return out, s
 
 
+# A case that compares the output of one program with its .expected file.
 def _acceptance_case(name):
     def case(v):
         with open(os.path.join(ACCEPTANCE, name + ".expected")) as f:
@@ -1910,6 +2040,7 @@ ACCEPTANCE_CASES = [_acceptance_case(f[:-6]) for f in sorted(os.listdir(ACCEPTAN
                     if f.endswith(".basic")]
 
 
+# The cases that need no drive, tape or modem.
 CASES = [
     case_boot_banner_ready,
     case_jiffy_clock_advances,
@@ -1951,6 +2082,8 @@ DISK_CASES = [
     (case_disk_device_not_present, lambda: []),
 ]
 
+# The tape cases; the play arguments attach the test tape, the rec ones an
+# empty tape to record on.
 TAPE_CASES = [
     (case_tape_load_own_address, tape_play_args),
     (case_tape_load_by_name, tape_play_args),
@@ -1991,7 +2124,7 @@ class Modem:
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
-    def _run(self):
+    def _run(self):  # take one connection and collect all that comes in
         self.srv.settimeout(120)
         try:
             self.conn, _ = self.srv.accept()
@@ -2004,7 +2137,7 @@ class Modem:
                 return
             if not d:
                 return
-            with self.lock:
+            with self.lock:  # the main thread reads it at the same time
                 self.got += d
 
     def send(self, data, gap_s=0.0):
@@ -2015,7 +2148,7 @@ class Modem:
             time.sleep(0.1)
         for b in data:
             self.conn.sendall(bytes([b]))
-            if gap_s:
+            if gap_s:  # leave time between the bytes
                 time.sleep(gap_s)
 
     def received(self):
@@ -2031,9 +2164,11 @@ class Modem:
                 pass
 
 
-MODEM = None
+MODEM = None  # the modem of the case that is running
 
 
+# A new modem for each case, and the VICE options that connect the user port
+# to it at this speed.
 def rs232_args(baud):
     def args():
         global MODEM
@@ -2048,6 +2183,7 @@ def rs232_args(baud):
 # control register: baud index in bits 3-0 (6 = 300, 8 = 1200, 10 = 2400)
 BAUD_CODE = {300: 6, 1200: 8, 2400: 10}
 
+# OPEN 2,2,0 with a two-byte name: control and command register.
 RS_OPEN = """
     lda #2
     ldx #2
@@ -2082,6 +2218,7 @@ def case_rs232_open_state(v):
             "    lda $0283\n    sta $C109\n    lda $0284\n    sta $C10A\n"
             "    jmp rs_end\n" + data + "rs_end:")
     r = run_stub(v, body)
+    # top: the end of memory before OPEN.
     top = before[0] | before[1] << 8
     if not STOCK:
         # (the stock ROM returns from this OPEN with carry set and A = 0,
@@ -2103,7 +2240,7 @@ def case_rs232_keeps_jiffy_clock(v):
             "    jmp rs_end\n" + data + "rs_end:")
     run_stub(v, body)
     a = v.mem(0xA0, 0xA2)
-    v.cmd("sw reset")
+    v.cmd("sw reset")  # count cycles from here
     v.resume(1.5)
     out = v.cmd("sw")
     b = v.mem(0xA0, 0xA2)
@@ -2112,10 +2249,12 @@ def case_rs232_keeps_jiffy_clock(v):
     assert m, "no stopwatch reading: %r" % out
     cycles = int(m.group(1) or m.group(2))
     jiffies = ((b[0] << 16) | (b[1] << 8) | b[2]) - ((a[0] << 16) | (a[1] << 8) | a[2])
-    rate = jiffies / (cycles / 985248.0)
+    rate = jiffies / (cycles / 985248.0)  # jiffies a second of the C64's time
     assert 55 < rate < 65, "jiffy clock at %.1f Hz (%d jiffies in %d cycles)" % (rate, jiffies, cycles)
 
 
+# Send a text at this speed and see it arrive. The stub waits until the
+# transmit buffer is empty ($029D has caught up with $029E).
 def _rs_send_case(baud):
     msg = b"HELLO, MODEM 0123456789\r"
 
@@ -2128,7 +2267,7 @@ def _rs_send_case(baud):
                 "    jmp rs_end\n" + data +
                 "rsmsg:\n    .text \"%s\"\n    .byte 13,0\nrs_end:" % msg[:-1].decode())
         run_stub(v, body, timeout_s=60)
-        deadline = time.time() + 20
+        deadline = time.time() + 20  # the last byte may still be on its way
         while time.time() < deadline and len(MODEM.received()) < len(msg):
             v.resume(0.5)
         got = MODEM.received()
@@ -2137,6 +2276,8 @@ def _rs_send_case(baud):
     return case
 
 
+# Receive a text at this speed. The stub sets $C10F to $55 when it is ready,
+# so that nothing is sent too early.
 def _rs_receive_case(baud):
     msg = b"ABC xyz 789!"
 
@@ -2167,6 +2308,9 @@ def _rs_receive_case(baud):
     return case
 
 
+# Open with command register `cmd`, send `text` and wait a little. Results:
+# status after OPEN, status after sending, and the transmit buffer's read and
+# write index.
 def _rs_xline_send(v, cmd, text):
     code, data = rs_open(BAUD_CODE[1200], cmd)
     body = (code + "    lda $0297\n    sta $C101\n    ldx #2\n    jsr $FFC9\n")
@@ -2188,14 +2332,14 @@ def case_rs232_xline_cts(v):
     assert MODEM.received() == b"", "sent without CTS: %r" % MODEM.received()
     assert r[1] & 0x10, "status $%02X, want bit 4 (CTS missing)" % r[1]
     assert (r[3] - r[2]) & 0xFF == 2, "transmit buffer %d..%d, want 2 bytes waiting" % (r[2], r[3])
-    v.cmd('resourceset "RsUserCTSInv" "0"')
+    v.cmd('resourceset "RsUserCTSInv" "0"')  # switch CTS on
     run_stub(v, "    ldx #2\n    jsr $FFC9\n    lda #$43\n    jsr $FFD2\n    jsr $FFCC\n")
     deadline = time.time() + 20
     while time.time() < deadline and len(MODEM.received()) < 3:
         v.resume(0.5)
     assert MODEM.received() == b"ABC", "after CTS on: %r" % MODEM.received()
     v.cmd('resourceset "RsUserCTSInv" "1"')
-    run_stub(v, "    lda #2\n    jsr $FFC3\n")
+    run_stub(v, "    lda #2\n    jsr $FFC3\n")  # CLOSE, before the next OPEN
     _rs_xline_send(v, 0x00, "D")
     deadline = time.time() + 20
     while time.time() < deadline and len(MODEM.received()) < 4:
@@ -2213,6 +2357,7 @@ def case_rs232_xline_dsr(v):
     assert ddr & 0x06 == 0x06 and port & 0x06 == 0x06, "port B $%02X, DDR $%02X" % (port, ddr)
 
 
+# The line at 1200 baud with one of the handshake lines inverted.
 def rs232_line_args(flag):
     base = rs232_args(1200)
     return lambda: base() + [flag]
@@ -2245,6 +2390,9 @@ RS232_CASES = [
 ]
 
 
+# Check that the tools and the images are there, choose the cases whose name
+# contains one of the arguments (all of them without any), and run each in a
+# VICE of its own.
 def main(argv):
     for tool in ("x64sc", "Xvfb", "xdpyinfo", "xdotool"):
         if subprocess.run(["which", tool], stdout=subprocess.DEVNULL).returncode:
@@ -2254,6 +2402,9 @@ def main(argv):
         if not os.path.exists(img):
             print("vice-test: %s missing; run make build" % img)
             return 2
+    # Each entry is a case and a function that gives its VICE options (list()
+    # is no options). The function is called just before the case runs,
+    # because some make the disk or tape image.
     plan = [(c, list) for c in CASES + _entry_point_cases()] + FONT_CASES + DISK_CASES + TAPE_CASES + RS232_CASES
     selected = [(c, a) for c, a in plan if not argv or any(x in c.__name__ for x in argv)]
     failed = skipped = 0
